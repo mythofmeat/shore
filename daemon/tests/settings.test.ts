@@ -203,6 +203,20 @@ test("a model that advertises its efforts or its adaptive thinking is offered ju
   ]).toEqual([["low high off", false], ["adaptive off", false], ["off", true]]);
 });
 
+test("off is offered to a model that can think unless its list says that it can't stop, and then it is refused", () => {
+  const levels = { effort: { supported: true, levels: ["low"] } };
+  const off = (thinking: DiscoveredModelSupport["thinking"]) => validateSetting("anthropic", "reasoning_effort", "off", { ...levels, ...(thinking === undefined ? {} : { thinking }) }) === undefined;
+  expect([
+    off(undefined), off({ adaptive: true }), off({ adaptive: true, disabled: true, between_tools: false }), off({ adaptive: true, disabled: false, between_tools: true }),
+    off({ adaptive: false, enabled: false, disabled: false, between_tools: false }),
+    off({ adaptive: true, disabled: false, between_tools: false }), off({ enabled: true, disabled: false }),
+  ]).toEqual([true, true, true, true, true, false, false]);
+  expect([
+    settingApplicability("anthropic", "reasoning_effort", { effort: { supported: false, levels: [] }, thinking: { enabled: true, disabled: true } }),
+    settingApplicability("anthropic", "reasoning_effort", { effort: { supported: false, levels: [] }, thinking: { enabled: true, disabled: false } }),
+  ]).toEqual(["honored", "rejected"]);
+});
+
 test("a setting is checked against its model: unknown keys and cleared values pass, ones the model can't take are named, and bad values say why", () => {
   expect([
     validateSetting("openai", "warmth", 5),

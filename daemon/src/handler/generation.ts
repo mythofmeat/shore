@@ -696,7 +696,7 @@ function callContext(
   call: { options?: ProviderOptions },
 ): CallContext {
   const forensics = config.app.daemon.cache_forensics ? config.dirs.cache : undefined;
-  const effort = resolvedReasoningEffort(call.options);
+  const effort = call.options?.reasoning_effort;
   const wake = autonomous ? deps.registry.listThreads(charName).find((each) => each.id === thread)?.wake : undefined;
   return {
     ...(deps.ledgerPath === undefined ? {} : { ledger: deps.ledgerPath }),
@@ -715,9 +715,4 @@ function callContext(
 
 function toolLimits(config: LoadedConfig): ToolLimitsView {
   return toolLimitsFrom(config.app.tools);
-}
-
-function resolvedReasoningEffort(opts: ProviderOptions | undefined): string | undefined {
-  if (opts?.reasoning_effort !== undefined) return opts.reasoning_effort;
-  return opts?.thinking_enabled === false ? "off" : undefined;
 }

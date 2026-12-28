@@ -853,6 +853,11 @@
       "daemon/tests/settings.test.ts: a model that advertises its efforts or its adaptive thinking is offered just those, and no others once it names its efforts",
       "daemon/tests/settings.test.ts: a reasoning effort outside what a closed list allows is refused with the list, and any effort goes where others are allowed"
     ],
+    "A Claude model can't do without thinking": [
+      "daemon/tests/thinking_off.test.ts: a Claude model that always thinks isn't offered off, and goes on with its own effort when off is chosen for it",
+      "daemon/tests/settings.test.ts: off is offered to a model that can think unless its list says that it can't stop, and then it is refused",
+      "daemon/tests/discovery.test.ts: the efforts and kinds of thinking an Anthropic model offers are the ones its capabilities mark supported"
+    ],
     "A Gemini model refuses an effort": [
       "daemon/tests/llm_generate.test.ts: a thinking level Google says the model doesn't take fails the call as Google said, and is remembered against that model",
       "daemon/tests/thinking_levels.test.ts: a Gemini model that refused xhigh and minimal is offered only the levels left, keeps the rest of what is known about it, and a saved xhigh no longer passes",
@@ -860,11 +865,15 @@
       "daemon/tests/generation_model.test.ts: a reply leaves out a saved setting that its model doesn't take, an effort that Google has refused among them, and says so once for as long as the config stays as it is"
     ],
     "The user turns thinking off": [
-      "daemon/tests/anthropic_adapter.test.ts: no thinking opts → nothing",
+      "daemon/tests/request.test.ts: each of a model's reasoning and vendor settings is handed over when it is set and left out when it is not",
+      "daemon/tests/openai.test.ts: a reasoning effort is passed on, with off sent as none",
       "daemon/tests/vercel_adapter.test.ts: thinking turned off says so, whatever else is set",
       "daemon/tests/vercel_adapter.test.ts: thinking off, or an effort of off, asks for no reasoning",
       "daemon/tests/openai.test.ts: nano-gpt is sent max_tokens, an event-stream Accept header when streaming, and reasoning off when thinking is",
       "daemon/tests/zai_adapter.test.ts: thinking turned off says so and drops the effort and the clearing"
+    ],
+    "The user turns thinking off for a Claude model": [
+      "daemon/tests/thinking_off.test.ts: a Claude model with the effort off is told not to think in the way it takes, even with a budget set, and as most models take it when its list doesn't say"
     ],
     "A budget counts more than an effort": [
       "daemon/tests/anthropic_adapter.test.ts: an explicit budget wins over an effort",
@@ -900,6 +909,9 @@
     ],
     "Something said before the thinking has changed": [
       "daemon/tests/thinking_binding.test.ts: is sent once more with the invalid thinking left to the API to drop, and the log says what the API found"
+    ],
+    "Thinking is turned off when that happens": [
+      "daemon/tests/thinking_binding.test.ts: is sent once more without any earlier thinking when thinking is off, since the API can't be asked to drop it then"
     ],
     "The next message in that conversation": [
       "daemon/tests/thinking_binding.test.ts: isn't refused again on later requests, while other threads and models start out as usual"

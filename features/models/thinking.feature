@@ -36,6 +36,11 @@ Feature: Thinking
         | openrouter | low, high and off |
         | gemini     | low and high      |
 
+    Scenario: A Claude model can't do without thinking
+      Given Anthropic's list says that "claude-opus-5-6" always thinks
+      When the user chooses an effort for "anthropic:claude-opus-5-6"
+      Then off is not among the efforts to choose from, and is refused
+
     Scenario: A Gemini model refuses an effort
       Given ada's model is a model of the provider "gemini", with the effort xhigh
       When Google answers that the model doesn't support this level
@@ -51,13 +56,23 @@ Feature: Thinking
       Then the request <request>
 
       Examples:
-        | provider   | request                  |
-        | anthropic  | doesn't ask for thinking |
-        | openrouter | asks for no reasoning    |
-        | nanogpt    | asks for no reasoning    |
-        | deepseek   | turns thinking off       |
-        | moonshotai | turns thinking off       |
-        | zai-api    | turns thinking off       |
+        | provider   | request               |
+        | openai     | asks for no reasoning |
+        | openrouter | asks for no reasoning |
+        | nanogpt    | asks for no reasoning |
+        | deepseek   | turns thinking off    |
+        | moonshotai | turns thinking off    |
+        | zai-api    | turns thinking off    |
+
+    Scenario Outline: The user turns thinking off for a Claude model
+      Given ada's model is "anthropic:<model>", with the effort off and "reasoning_budget_tokens = 4096"
+      When the user sends a message
+      Then the request <request>, and the budget isn't sent
+
+      Examples:
+        | model             | request                                                       |
+        | claude-haiku-5-5  | turns thinking off                                            |
+        | claude-sonnet-5-5 | turns off all thinking but its short notes between tool calls |
 
     Scenario Outline: A budget counts more than an effort
       Given ada's model is a model of the provider "<provider>"
@@ -151,6 +166,13 @@ Feature: Thinking
       Given a message before a reply with thinking has changed in "Garden"
       When Anthropic refuses the next request because that thinking no longer fits
       Then Shore sends the request again and has Anthropic drop that thinking
+      And the user gets the reply
+
+    Scenario: Thinking is turned off when that happens
+      Given a message before a reply with thinking has changed in "Garden"
+      And ada's model has the effort off
+      When Anthropic refuses the next request because that thinking no longer fits
+      Then Shore sends the request again without any earlier thinking
       And the user gets the reply
 
     Scenario: The next message in that conversation

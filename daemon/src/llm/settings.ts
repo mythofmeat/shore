@@ -10,7 +10,7 @@ import { keepaliveToString, parseCacheKeepalive, parseKeepalivePings, parsePosit
 import { acceptsCacheTtl } from "./cache_capability.ts";
 import type { DiscoveredModelSupport } from "./discovery.ts";
 import { isHarness } from "./harness.ts";
-import { GEMINI_THINKING_MODES, isGeminiThinkingMode, REASONING_OFF, SDK_VARIANTS, sdkFromWire, type Sdk } from "./types.ts";
+import { GEMINI_THINKING_MODES, isGeminiThinkingMode, REASONING_OFF, SDK_VARIANTS, sdkFromWire, type Sdk, type ThinkingOff } from "./types.ts";
 
 import type { ModelSettingApplicability as SettingApplicability, ModelSettingEditor as SettingEditor, ModelSettingKind as SettingKind, ModelSettingSchemaEntry as SettingSchemaEntry } from "../protocol/operations.ts";
 export type { SettingApplicability, SettingSchemaEntry };
@@ -182,6 +182,19 @@ function adapterSupportsOff(sdk: Sdk): boolean {
   return sdk !== "gemini" && !isHarness(sdk);
 }
 
+export function thinkingOff(support: DiscoveredModelSupport | undefined): ThinkingOff | undefined {
+  return (["disabled", "between_tools"] as const).find((type) => support?.thinking?.[type] === true);
+}
+
+function alwaysThinks(support: DiscoveredModelSupport | undefined): boolean {
+  const thinking = support?.thinking;
+  return thinking?.disabled === false && thinkingOff(support) === undefined && (thinking.adaptive === true || thinking.enabled === true);
+}
+
+function canTurnThinkingOff(sdk: Sdk, support: DiscoveredModelSupport | undefined): boolean {
+  return adapterSupportsOff(sdk) && !alwaysThinks(support);
+}
+
 function adapterEffortSuggestions(sdk: Sdk): readonly string[] {
   switch (sdk) {
     case "anthropic": return ANTHROPIC_EFFORT;
@@ -208,7 +221,7 @@ export function reasoningSuggestions(sdk: Sdk, support?: DiscoveredModelSupport)
     ...(support?.thinking?.adaptive === true ? ["adaptive"] : []),
   ];
   const base = explicit ? advertised : adapterEffortSuggestions(sdk);
-  return unique([...base, ...(adapterSupportsOff(sdk) ? [REASONING_OFF] : [])]);
+  return unique([...base, ...(canTurnThinkingOff(sdk, support) ? [REASONING_OFF] : [])]);
 }
 
 export function withoutRefusedEfforts(
@@ -256,7 +269,7 @@ function reasoningApplicability(sdk: Sdk, support?: DiscoveredModelSupport): Set
   if (
     support?.effort?.supported === false &&
     support.thinking?.adaptive !== true &&
-    !adapterSupportsOff(sdk)
+    !canTurnThinkingOff(sdk, support)
   ) return "rejected";
   return "honored";
 }

@@ -16,7 +16,7 @@ import {
   placeContinuationBreakpoints,
 } from "../src/llm/providers/anthropic.ts";
 import { assistantTurnStart, messageBreakpoints, type PlacementTurn } from "../src/llm/cache_placement.ts";
-import type { SidecarRequest } from "../src/llm/types.ts";
+import type { ProviderOptions, SidecarRequest } from "../src/llm/types.ts";
 import { resolvedModelFromParts } from "../src/config/models.ts";
 import { settingSchema } from "../src/llm/settings.ts";
 import { collect, tickingClock, timedChunks } from "./support/stream.ts";
@@ -225,6 +225,13 @@ describe("thinking params per model", () => {
     );
     expect(r.thinking).toEqual({ type: "enabled", budget_tokens: 4096 });
   });
+  test("thinking that isn't wanted is turned off where the model is known to allow it, and isn't mentioned where that isn't known, so that the call can't fail for it", () => {
+    const params = (options: ProviderOptions): unknown => buildThinkingParams({ thinking_enabled: false, ...options }, "claude-x", 32000);
+    expect([params({ thinking_off: "disabled" }), params({ thinking_off: "between_tools" }), params({}), params({ reasoning_effort: "off" }), params({ reasoning_effort: "off", reasoning_budget_tokens: 4096 })]).toEqual([
+      { thinking: { type: "disabled" } }, { thinking: { type: "between_tools" } }, {}, { thinking: { type: "disabled" } }, { thinking: { type: "disabled" } },
+    ]);
+  });
+
   test("no thinking opts → nothing", () => {
     expect(buildThinkingParams({}, "anthropic/claude-opus-4.8", 8192)).toEqual({});
   });

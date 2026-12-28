@@ -96,9 +96,12 @@ export interface ShellLimits {
 }
 
 
+export type ThinkingOff = "disabled" | "between_tools";
+
 export interface ProviderOptions {
   reasoning_effort?: string;
   thinking_enabled?: boolean;
+  thinking_off?: ThinkingOff;
   reasoning_budget_tokens?: number;
   cache_ttl?: string;
   openrouter_routing?: unknown;

@@ -1,7 +1,7 @@
 import { shoreLog } from "../log.ts";
 import { MODEL_FIELDS } from "./surface.ts";
 
-import { settingApplicability, validateSetting, withoutRefusedEfforts } from "../llm/settings.ts";
+import { settingApplicability, thinkingOff, validateSetting, withoutRefusedEfforts } from "../llm/settings.ts";
 import type { DiscoveredModel, DiscoveredModelSupport } from "../llm/discovery.ts";
 import { discoveredMediaInputs, mediaSupportFor, type MediaInputs } from "../llm/media_support.ts";
 import { isGeminiThinkingMode, SDK_VARIANTS, sdkFromWire, type GeminiThinkingMode, type Sdk } from "../llm/types.ts";
@@ -144,6 +144,7 @@ export function toRequestModel(model: ResolvedModel): RequestResolvedModel {
     ...opt("top_p", model.topP),
     ...opt("reasoning_effort", model.reasoningEffort),
     ...opt("reasoning_budget_tokens", model.reasoningBudgetTokens),
+    ...opt("thinking_off", thinkingOff(model.support)),
     ...opt("cache_ttl", model.cacheTtl),
     ...opt("cache_keepalive", keepaliveString(model.cacheKeepalive)),
     ...opt("cache_keepalive_pings", model.cacheKeepalivePings),

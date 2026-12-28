@@ -106,7 +106,9 @@ describe("the settings a provider is handed with a request", () => {
     expect(providerOptionsFor(withSettings({ openrouter_routing: null }))).toBeUndefined();
     const each: [Partial<ResolvedModel>, ProviderOptions][] = [
       [{ reasoning_effort: "high" }, { reasoning_effort: "high" }],
-      [{ reasoning_effort: "off" }, { thinking_enabled: false }],
+      [{ reasoning_effort: "off" }, { reasoning_effort: "off", thinking_enabled: false }],
+      [{ reasoning_effort: "off", thinking_off: "between_tools" }, { reasoning_effort: "off", thinking_enabled: false, thinking_off: "between_tools" }],
+      [{ reasoning_effort: "high", thinking_off: "disabled" }, { reasoning_effort: "high" }],
       [{ reasoning_budget_tokens: 2048 }, { reasoning_budget_tokens: 2048 }],
       [{ reasoning_budget_tokens: 0 }, { reasoning_budget_tokens: 0 }],
       [{ cache_ttl: "1h" }, { cache_ttl: "1h" }],

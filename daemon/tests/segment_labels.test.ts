@@ -5,6 +5,7 @@ import { join } from "node:path";
 
 import { TurnAutonomyBridge } from "../src/autonomy/registration.ts";
 import type { AppConfig } from "../src/config/app.ts";
+import type { LoadedConfig } from "../src/config/loader.ts";
 import type { ModelCatalog } from "../src/config/models.ts";
 import { threadDataDir } from "../src/config/dirs.ts";
 import { Diagnostics } from "../src/diagnostics.ts";
@@ -222,14 +223,32 @@ test("a label is asked for without the chat model's effort or thinking budget, w
   });
 });
 
+async function askedOfPinned(config: LoadedConfig): Promise<SidecarRequest[]> {
+  const sent: SidecarRequest[] = [];
+  const ask = await prepareLabelCall("ada", "main", [said("user", [words("hello")])], {
+    config, generate: async (request) => { sent.push(request); return { model: "m", content: "A label", content_blocks: [], finish_reason: "stop", usage: { input_tokens: 1, output_tokens: 1, cache_read_tokens: 0, cache_creation_tokens: 0 }, timing: { total_ms: 1, time_to_first_token_ms: 1 } }; },
+  }, config, { model: "pinned" });
+  expect(await ask?.()).toBe("A label");
+  return sent;
+}
+
+test("a model that has its thinking turned off, or that is known to allow it, is asked for a label with its thinking off", async () => {
+  await world(async ({ config }) => {
+    const pinned = required(config.models.chat.get("chat.pinned"));
+    const optionsWith = async (settings: Partial<typeof pinned>): Promise<unknown> => {
+      config.models.chat.set("chat.pinned", { ...pinned, ...settings });
+      return (await askedOfPinned(config)).map((request) => request.provider_options);
+    };
+    expect(await optionsWith({ reasoningEffort: "off" })).toEqual([{ reasoning_effort: "off", thinking_enabled: false }]);
+    expect(await optionsWith({ support: { thinking: { adaptive: true, disabled: true } } })).toEqual([{ thinking_enabled: false, thinking_off: "disabled" }]);
+  }, (_app, models) => {
+    Object.assign(required(models.chat.get("chat.pinned")), { sdk: "openai" });
+  });
+});
+
 test("a model whose provider has no cache lifetime to set is asked for a label with none", async () => {
   await world(async ({ config }) => {
-    const sent: SidecarRequest[] = [];
-    const ask = await prepareLabelCall("ada", "main", [said("user", [words("hello")])], {
-      config, generate: async (request) => { sent.push(request); return { model: "m", content: "A label", content_blocks: [], finish_reason: "stop", usage: { input_tokens: 1, output_tokens: 1, cache_read_tokens: 0, cache_creation_tokens: 0 }, timing: { total_ms: 1, time_to_first_token_ms: 1 } }; },
-    }, config, { model: "pinned" });
-    expect(await ask?.()).toBe("A label");
-    expect(sent.map((request) => [request.sdk, request.provider_options])).toEqual([["openai", { thinking_enabled: false }]]);
+    expect((await askedOfPinned(config)).map((request) => [request.sdk, request.provider_options])).toEqual([["openai", { thinking_enabled: false }]]);
   }, (_app, models) => {
     Object.assign(required(models.chat.get("chat.pinned")), { sdk: "openai", cacheTtl: "1h" });
   });

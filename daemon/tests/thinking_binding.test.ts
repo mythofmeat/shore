@@ -52,7 +52,11 @@ function strictAnthropic(options: { refuse?: (body: Body) => string | undefined 
       const invalid = body.messages.flatMap(({ content }, at) => content.flatMap((block, index) =>
         block["type"] === "thinking" && block["signature"] !== prefixSignature(body, at) ? [`messages.${String(at)}.content.${String(index)}`] : []));
       const drops = (beta?.split(",") ?? []).includes("thinking-binding-controls-2026-08-01") && body.thinking?.block_binding?.prefix_mismatch_behavior === "drop_block";
-      const refusal = options.refuse?.(body) ?? (invalid.length > 0 && !drops ? `${required(invalid[0])}: ${REFUSAL}` : undefined);
+      const off = body.thinking?.type === "disabled" || body.thinking?.type === "between_tools";
+      const extra = off ? Object.keys(required(body.thinking)).find((key) => key !== "type") : undefined;
+      const refusal = options.refuse?.(body) ??
+        (extra === undefined ? undefined : `thinking.${required(body.thinking).type}.${extra}: Extra inputs are not permitted`) ??
+        (invalid.length > 0 && !drops ? `${required(invalid[0])}: ${REFUSAL}` : undefined);
       if (refusal !== undefined) {
         return answer(400, Response.json({ type: "error", error: { type: "invalid_request_error", message: refusal } }, { status: 400 }));
       }
@@ -151,6 +155,31 @@ describe("a conversation whose past changed under Claude's thinking", () => {
     expect(server.seen.at(-1)?.body.thinking).toEqual({ type: "enabled", budget_tokens: 2048, block_binding: { prefix_mismatch_behavior: "drop_block" } });
     await new AnthropicProvider().generate(await changedHistory(server.url, { provider_options: {} }));
     expect(server.seen.at(-1)?.body.thinking).toEqual({ type: "adaptive", block_binding: { prefix_mismatch_behavior: "drop_block" } });
+  });
+
+  test("is sent once more without any earlier thinking when thinking is off, since the API can't be asked to drop it then", async () => {
+    for (const type of ["disabled", "between_tools"] as const) {
+      const server = strictAnthropic();
+      const ctx = context();
+      const first = await reply(request(server.url, [said("before")], { context: ctx }));
+      const onlyThought: WireMessage = { ...first, content: first.content.filter((block) => block.type !== "text") };
+      const hidden: WireMessage = { ...first, content: [{ type: "redacted_thinking", data: "opaque" }, { type: "text", text: "Hm." }] };
+      const changed = request(server.url, [said("after"), first, said("and?"), onlyThought, hidden, said("and now?")], { context: ctx, provider_options: { thinking_enabled: false, thinking_off: type } });
+
+      expect((await new AnthropicProvider().generate(changed)).content).toBe("Hello");
+      expect(server.statuses()).toEqual([200, 400, 200]);
+      const sent = required(server.seen.at(-1));
+      expect([sent.beta, sent.body.thinking]).toEqual([null, { type }]);
+      expect(sent.body.messages.map(({ role, content }) => [role, content.map((block) => block["text"])])).toEqual([
+        ["user", ["after"]], ["assistant", ["Hello"]], ["user", ["and?"]], ["assistant", ["Hm."]], ["user", ["and now?"]],
+      ]);
+      expect(ctx.thinking_dropped).toBe(3);
+
+      await new AnthropicProvider().generate(changed);
+      expect(server.statuses()).toEqual([200, 400, 200, 200]);
+      await new AnthropicProvider().generate({ ...changed, provider_options: { reasoning_effort: "high" } });
+      expect(server.seen.at(-1)).toMatchObject({ beta: "thinking-binding-controls-2026-08-01", status: 200, body: { thinking: { type: "adaptive" } } });
+    }
   });
 
   test("isn't refused again on later requests, while other threads and models start out as usual", async () => {

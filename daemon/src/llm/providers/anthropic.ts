@@ -22,11 +22,12 @@ import type {
   SidecarRequest,
   StreamEvent,
   SystemContent,
+  ThinkingOff,
   ToolDefinition,
   Usage,
   WireMessage,
 } from "../types.ts";
-import { streamErrorEvent, withStopDetails } from "../types.ts";
+import { REASONING_OFF, streamErrorEvent, withStopDetails } from "../types.ts";
 import {
   ANTHROPIC_CACHE_CONTROL_LIMIT,
   recordCacheCall,
@@ -620,7 +621,8 @@ function clampEnabledBudget(requested: number, maxTokens: number): number | unde
 
 type ThinkingParam =
   | { type: "adaptive"; display: ThinkingDisplay }
-  | { type: "enabled"; budget_tokens: number };
+  | { type: "enabled"; budget_tokens: number }
+  | { type: ThinkingOff };
 
 export function buildThinkingParams(
   opts: ProviderOptions,
@@ -629,7 +631,11 @@ export function buildThinkingParams(
   display: ThinkingDisplay = "summarized",
 ): { thinking?: ThinkingParam; outputConfig?: { effort: NonNullable<OutputConfig["effort"]> } } {
   const effort = opts.reasoning_effort;
-  const namedEffort = effort !== undefined && effort !== "adaptive" && effort !== "off"
+  if (opts.thinking_enabled === false) {
+    const type = opts.thinking_off ?? (effort === REASONING_OFF ? "disabled" : undefined);
+    return type === undefined ? {} : { thinking: { type } };
+  }
+  const namedEffort = effort !== undefined && effort !== "adaptive"
     ? effort as NonNullable<OutputConfig["effort"]>
     : undefined;
   const wantsAdaptive = effort === "adaptive" || namedEffort !== undefined;
