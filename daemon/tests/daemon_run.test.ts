@@ -1614,6 +1614,7 @@ describe("stopping everything", () => {
       expect(await answer(writer, "keepalive_ping_now", {})).toMatchObject({ type: "error", message: HALTED_MESSAGE });
       expect(await answer(writer, "compact", { keep_turns: 0 })).toMatchObject({ type: "error", message: HALTED_MESSAGE });
       expect(await answer(writer, "compact", { dry_run: true })).not.toMatchObject({ message: HALTED_MESSAGE });
+      expect(await answer(writer, "finish_sign_in", { provider: "claude_agent", credential: "ren", code: "code#state" })).toMatchObject({ type: "error", code: "not_found" });
       expect(await answer(writer, "status", {})).toMatchObject({ data: { halted_since: since } });
       expect(calls).toHaveLength(1);
     } finally {

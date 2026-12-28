@@ -51,6 +51,7 @@ Feature: Pausing and resuming Shore
         | reads a thread                                |
         | asks for the status                           |
         | changes a setting                             |
+        | signs in to a provider's account              |
         | asks what a compaction would do, as a dry run |
 
     Scenario: The API key isn't blamed for a call that was cut off

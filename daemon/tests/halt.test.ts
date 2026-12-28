@@ -142,6 +142,7 @@ test("a command calls a model as its arguments make it, an unknown one calls non
   expect(commandCallsProvider({ name: "compact", args: { dry_run: true } })).toBe(false);
   expect([true, false].map((handover) => commandCallsProvider({ name: "compact", args: { handover } }))).toEqual([true, false]);
   expect(commandCallsProvider({ name: "status", args: {} })).toBe(false);
+  expect(["start_sign_in", "finish_sign_in", "cancel_sign_in"].map((name) => commandCallsProvider({ name, args: { provider: "claude_agent" } })), "a sign-in asks no model").toEqual([false, false, false]);
   expect(commandCallsProvider({ name: "no_such_command", args: {} })).toBe(false);
   expect(commandCallsProvider({ name: "compact" } as never)).toBe(true);
   expect(commandCallsProvider({ name: "compact", args: null })).toBe(true);

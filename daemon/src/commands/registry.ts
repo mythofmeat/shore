@@ -451,7 +451,7 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
     provider: providerField, credential: { label: "Login", hint: "Existing login name, or name for a new login (defaults to account email)" },
     add: { label: "New login", hint: "Create a new login instead of re-authenticating an existing one" },
   } }, (context, args) => startSignIn(adminContext(context), args)),
-  finish_sign_in: register("finish_sign_in", { ...providerWrite, effects: ["config_write", "provider_call"], label: "Complete sign-in", fields: {
+  finish_sign_in: register("finish_sign_in", { ...providerWrite, label: "Complete sign-in", fields: {
     provider: providerField, credential: { label: "Login", hint: "Login name returned by start_sign_in" },
     code: { label: "Code", hint: "Authorization code from the sign-in page", secret: true },
   } }, (context, args) => finishSignIn(adminContext(context), args)),
