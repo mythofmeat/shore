@@ -290,18 +290,21 @@ describe("the activity heatmap", () => {
 });
 
 describe("reminders", () => {
-  test("the row counts the reminders and says when the next one rings", () => {
+  test("the row counts the reminders and says when the next one rings, and how many wait while wakes are paused", () => {
     expect(remindersRow([], NOW)).toEqual(["none", "plain"]);
     expect(remindersRow([{ id: 1, at: at(3_660) }, { id: 2, at: at(7_200) }], NOW)).toEqual(["2 · next in 1h 1m", "plain"]);
     expect(remindersRow([{ id: 1, at: at(0) }], NOW)).toEqual(["1 · next due now", "plain"]);
     expect(remindersRow([{ id: 1, at: at(-60) }], NOW)).toEqual(["1 · next due now", "plain"]);
     expect(remindersRow([{ id: 1, at: "whenever" }], NOW)).toEqual(["1 · next due now", "plain"]);
+    const waiting = { id: 3, at: at(-60), wake_paused: "the plan is full" };
+    expect(remindersRow([waiting, { id: 1, at: at(3_660) }, { id: 2, at: at(7_200) }], NOW)).toEqual(["3 · next in 1h 1m · 1 paused", "plain"]);
+    expect(remindersRow([waiting, { ...waiting, id: 4 }], NOW)).toEqual(["2 · 2 paused", "plain"]);
   });
 
-  test("the section lists each reminder by number with when it rings, how often, and the first line of its note", () => {
+  test("the section lists each reminder by number with when it rings, how often, whether it waits while wakes are paused, and the first line of its note", () => {
     const stamp = new Date(2026, 10, 17, 9, 5).toISOString();
-    expect(words(remindersSection(PLAIN, [{ id: 3, at: stamp, every: "1d", note: "Trim the lamp.\nAnd the wick." }, { id: 12, at: "later", note: "" }], "ada"))).toEqual([
-      rule("reminders"), "#3 2026-11-17 09:05 · every 1d Trim the lamp.", "#12 later",
+    expect(words(remindersSection(PLAIN, [{ id: 3, at: stamp, every: "1d", note: "Trim the lamp.\nAnd the wick." }, { id: 12, at: "later", note: "" }, { id: 13, at: stamp, note: "Water.", wake_paused: "the plan is full" }], "ada"))).toEqual([
+      rule("reminders"), "#3 2026-11-17 09:05 · every 1d Trim the lamp.", "#12 later", "#13 2026-11-17 09:05 · paused Water.",
     ]);
     expect(words(remindersSection(PLAIN, [], "bo"))).toEqual([rule("reminders"), "(no reminders scheduled)"]);
   });

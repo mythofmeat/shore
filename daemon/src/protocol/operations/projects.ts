@@ -96,6 +96,7 @@ export const ReminderView = Type.Object({
   changed_by: Omittable(Ref(ProjectAuthor)),
   failed: Omittable(Ref(ReminderFailure)),
   wake_failed: Omittable(Ref(ReminderWakeFailure)),
+  wake_paused: Omittable(Type.String()),
 });
 export type ReminderView = Static<typeof ReminderView>;
 

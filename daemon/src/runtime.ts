@@ -37,6 +37,7 @@ import type { HistoryListener } from "./engine/conversation.ts";
 import type { Message } from "./engine/types.ts";
 import type { ServerMessage } from "./protocol/server.ts";
 import type { ToolTurn } from "./handler/generation.ts";
+import { wakePause } from "./handler/wake_pause.ts";
 import type { ToolContextDeps } from "./handler/tool_context.ts";
 import { Diagnostics } from "./diagnostics.ts";
 import { closeWorkspaceHelpers } from "./tools/character_workspace.ts";
@@ -257,6 +258,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<ShoreRunti
     config: (character) => registry.effectiveConfig(character),
     threads: (character) => registry.listThreads(character),
     createThread: async (character, id, threadOptions) => { await registry.createThread(character, id, threadOptions); },
+    paused: async (character, thread) => await wakePause(registry.effectiveConfig(character), character, thread, options.env),
     wake: async (character, thread, text, limitMs, again) => {
       if (wake === undefined) throw new Error("Shore can't start a wake before it takes messages");
       return await wake(character, thread, text, limitMs, again);

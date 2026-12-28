@@ -122,12 +122,13 @@ describe("each reminder and project command line sends the daemon exactly this c
 });
 
 describe("reminder listings", () => {
-  test("say when each rings, how often, where, what it checks and how its last check failed, beside the first line of its note", () => {
+  test("say when each rings, how often, where, what it checks, how its last check failed and why its wake waits, beside the first line of its note", () => {
     expect(reminderFacts(reminder(1))).toBe(localTimestamp(AT));
     expect(reminderFacts(reminder(2, { every: "1d", project: "garden", check: "./dry.sh", failed: { at: AT, text: "exit 1\nmore" } }))).toBe(
       `${localTimestamp(AT)} · every 1d · in garden · checks \`./dry.sh\` · last check failed: exit 1`,
     );
     expect(reminderFacts(reminder(3, { wake_failed: { at: AT, text: "no internet\nat all", thread: "water" } }))).toBe(`${localTimestamp(AT)} · trying again, the last wake failed: no internet`);
+    expect(reminderFacts(reminder(4, { every: "1d", wake_paused: "the plan is full" }))).toBe(`${localTimestamp(AT)} · every 1d · paused: the plan is full`);
     expect(reminderList(PLAIN, { character: "ada", reminders: [reminder(1, { note: "Water the plants.\nAll of them." }), reminder(12, { every: "2h" })] })).toBe([
       `── reminders · ada ${"─".repeat(41)}`,
       `  #1   ${localTimestamp(AT).padEnd(27)}  Water the plants.`,

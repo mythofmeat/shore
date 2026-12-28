@@ -77,9 +77,10 @@ Feature: Waking a character
       Then ada wakes for the reminder
 
       Examples:
-        | held back          | allowed again          |
-        | wakes are disabled | wakes are enabled      |
-        | Shore is stopped   | the user resumes Shore |
+        | held back                   | allowed again          |
+        | wakes are disabled          | wakes are enabled      |
+        | Shore is stopped            | the user resumes Shore |
+        | a spent budget pauses wakes | the budget starts over |
 
   Rule: A wake runs for at most half an hour, unless wakes.time_limit says otherwise
 

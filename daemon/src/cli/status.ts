@@ -77,9 +77,11 @@ export function activitySection(screen: Screen, activity: unknown): string {
 
 export function remindersRow(reminders: readonly unknown[], now: Date): readonly [string, Tint] {
   if (reminders.length === 0) return ["none", "plain"];
-  const at = parseTimestamp(text(reminders[0], "at"));
+  const due = reminders.filter((reminder) => present(reminder, "wake_paused") === undefined);
+  const at = parseTimestamp(text(due[0], "at"));
   const next = at === undefined || at <= now ? "next due now" : `next in ${compactDuration(Math.trunc((at.getTime() - now.getTime()) / 1000))}`;
-  return [`${String(reminders.length)} ${DOT} ${next}`, "plain"];
+  const paused = reminders.length - due.length;
+  return [[String(reminders.length), ...(due.length === 0 ? [] : [next]), ...(paused === 0 ? [] : [`${String(paused)} paused`])].join(` ${DOT} `), "plain"];
 }
 
 export function remindersSection(screen: Screen, reminders: readonly unknown[], _character: string): string {
@@ -88,7 +90,7 @@ export function remindersSection(screen: Screen, reminders: readonly unknown[], 
   const rows = new Rows();
   for (const reminder of reminders) {
     const every = text(reminder, "every");
-    rows.add(`#${String(whole(reminder, "id"))}`, `${localTimestamp(text(reminder, "at"))}${every === "" ? "" : ` ${DOT} every ${every}`}`, { note: text(reminder, "note").split("\n")[0] ?? "" });
+    rows.add(`#${String(whole(reminder, "id"))}`, `${localTimestamp(text(reminder, "at"))}${every === "" ? "" : ` ${DOT} every ${every}`}${present(reminder, "wake_paused") === undefined ? "" : ` ${DOT} paused`}`, { note: text(reminder, "note").split("\n")[0] ?? "" });
   }
   return drawn + rows.drawn(screen);
 }

@@ -168,7 +168,7 @@ const PLAN_LIMIT_DESCRIPTIONS: Record<string, string> = {
 };
 
 const WAKE_DESCRIPTIONS: Record<string, string> = {
-  enabled: "Enable character reminders set via `shore self reminder add` (one-shot or recurring). Reminders with a `--check` command run the check first without calling the model and wake only on output, or on failure for one-shot reminders. One-shot reminders are kept until a wake succeeds, retried in the same thread after 1m and then at doubling intervals up to 1h. Disabled by default.",
+  enabled: "Enable character reminders set via `shore self reminder add` (one-shot or recurring). Reminders with a `--check` command run the check first without calling the model and wake only on output, or on failure for one-shot reminders. One-shot reminders are kept until a wake succeeds or five have failed, retried in the same thread after 1m, 2m, 4m, and 8m. Reminders that come due while a budget or plan limit pauses wakes wait until it no longer does. Disabled by default.",
   check_time_limit: "Maximum runtime for a reminder check command or pinned project command before termination. Defaults to 60s.",
   time_limit: "Maximum runtime for a wake turn before termination. Defaults to 30m.",
 };

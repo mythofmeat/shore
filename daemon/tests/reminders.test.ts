@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 import {
   ReminderError, adoptAlarms, afterRinging, reminderErrorText, requireEdit, withReminderEdit, remindersFile, changeReminders, cleanNote, dueReminders, everyKey, MAX_NOTE_LENGTH, nextAfter, parseEvery, parseWhen,
-  readReminders, requireEvery, requireWhen, retryDelayMs, upcoming, wakeBegun, wakeFailed, withNewReminder, withoutReminder, writeReminders, type ReminderRecord, type RemindersIndex,
+  readReminders, requireEvery, requireWhen, retryDelayMs, upcoming, wakeBegun, wakeFailed, wakePaused, withNewReminder, withoutReminder, writeReminders, type ReminderRecord, type RemindersIndex,
 } from "../src/engine/reminders.ts";
 import { reminderViews } from "../src/commands/projects.ts";
 import { Texts } from "../src/texts/texts.ts";
@@ -285,12 +285,41 @@ describe("the reminders of a character", () => {
     expect(wakeBegun(index([other]), 1, { thread: "water", rang: "", tries: 1 }, NOW)).toEqual({ index: index([other]), reminder: undefined });
   });
 
-  test("the list a client gets says that a wake failed, when, why and where, and nothing else about it", () => {
+  test("a reminder whose wake waits stays on the list and due since when it was, with why, and that is gone once the wake begins", () => {
+    const [one, other] = [reminder(1, "2026-11-18T14:00:00.000Z", { every: "1h" }), reminder(2, "2026-11-18T20:00:00.000Z")];
+    const waking = { rang: "2026-11-18T14:30:00.000Z", tries: 0, output: "dry" };
+    const waiting = wakePaused(index([one, other]), 1, { ...waking, running: "a daemon that crashed" }, "the plan is full");
+    expect(waiting.reminder).toEqual({ ...one, waking: { ...waking, paused: "the plan is full" } });
+    expect([waiting.index.reminders, upcoming(waiting.index).map((each) => each.id)]).toEqual([[required(waiting.reminder), other], [1, 2]]);
+    expect(wakeBegun(waiting.index, 1, { ...required(waiting.reminder?.waking), thread: "water", tries: 1 }, NOW).reminder?.waking).not.toHaveProperty("paused");
+    expect(afterRinging(waiting.index, 1, NOW, "UTC").reminders[0]).toEqual({ ...one, at: "2026-11-18T15:00:00.000Z" });
+    expect(wakePaused(index([other]), 1, waking, "x")).toEqual({ index: index([other]), reminder: undefined });
+  });
+
+  test("a reminder that waits and is moved, or given another check, is set anew, while its thread is kept if it has one, and any other change leaves it waiting", () => {
+    const waking = { rang: "2026-11-18T14:30:00.000Z", tries: 0, output: "dry", paused: "the plan is full" };
+    const set = reminder(3, "2026-11-18T14:00:00.000Z", { every: "1d", check: "./dry", cwd: "beds", waking });
+    const { paused: _paused, ...tried } = { ...waking, thread: "water", tries: 2 };
+    const opened = { ...set, waking: { ...tried, paused: waking.paused } };
+    const wakingAfter = (kept: ReminderRecord, edit: Parameters<typeof withReminderEdit>[2]) => withReminderEdit(index([kept]), 3, edit, "user", NOW).reminder.waking;
+    for (const edit of [{ at: NOW + DAY }, { check: "./wet" }, { check: null }, { cwd: "shed" }]) {
+      expect([wakingAfter(set, edit), wakingAfter(opened, edit)]).toEqual([undefined, tried]);
+    }
+    for (const edit of [{ note: "Water" }, { every: null }, { project: "garden" }]) {
+      expect([wakingAfter(set, edit), wakingAfter(opened, edit)]).toEqual([waking, opened.waking]);
+    }
+  });
+
+  test("the list a client gets says that a wake failed, when, why and where, and why one waits, and nothing else about it", () => {
     const waking = { thread: "water", rang: "2026-11-18T14:30:00.000Z", tries: 1, output: "secret", failed: { at: "2026-11-18T14:35:00.000Z", text: "no internet" } };
     const plain = reminder(1, "2026-11-18T14:00:00.000Z");
     const { failed: _failed, ...unfinished } = waking;
-    expect(reminderViews(index([plain, { ...plain, id: 2, waking }, { ...plain, id: 3, waking: { ...unfinished, running: "a daemon that crashed" } }]))).toEqual([
-      plain, { ...plain, id: 2, wake_failed: { at: "2026-11-18T14:35:00.000Z", text: "no internet", thread: "water" } }, { ...plain, id: 3 },
+    const wake_failed = { at: "2026-11-18T14:35:00.000Z", text: "no internet", thread: "water" };
+    expect(reminderViews(index([
+      plain, { ...plain, id: 2, waking }, { ...plain, id: 3, waking: { ...unfinished, running: "a daemon that crashed" } },
+      { ...plain, id: 4, waking: { rang: waking.rang, tries: 0, paused: "the plan is full" } }, { ...plain, id: 5, waking: { ...waking, paused: "the plan is full" } },
+    ]))).toEqual([
+      plain, { ...plain, id: 2, wake_failed }, { ...plain, id: 3 }, { ...plain, id: 4, wake_paused: "the plan is full" }, { ...plain, id: 5, wake_failed, wake_paused: "the plan is full" },
     ]);
   });
 

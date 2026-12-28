@@ -20,7 +20,7 @@ import {
 import type { LoadedConfig } from "../config/loader.ts";
 import type { ResolvedModel } from "../config/models.ts";
 import { credentialEntry } from "../handler/tool_context.ts";
-import { describeCandidateSource, isKeylessSdk, KEYLESS_CANDIDATE, keyCandidatesFor, readCandidateEnv } from "./credentials.ts";
+import { describeCandidateSource, isKeylessSdk, KEYLESS_CANDIDATE, keyCandidatesFor, readCandidateEnv, type KeyCandidate } from "./credentials.ts";
 import { noteCredentialStanding, standingForFailure } from "./credential_standing.ts";
 import { claudeLoginForCalls } from "../ledger/plan_limits.ts";
 import { MissingApiKey, thinkingEnabled } from "./request.ts";
@@ -113,7 +113,7 @@ export function resolveModelForRequest(
   return undefined;
 }
 
-function ensureCallContext(request: SidecarRequest, deps: GenerateDeps): void {
+function ensureCallContext(request: SidecarRequest, deps: Pick<GenerateDeps, "config">): void {
   const character = request.context?.character;
   request.context ??= {
     ledger: rustJoin(deps.config.dirs.data, "shore.db"),
@@ -146,6 +146,27 @@ function providerFor(request: SidecarRequest, deps: GenerateDeps): SidecarProvid
   const provider = deps.providers[request.sdk];
   if (provider === undefined) throw new Error(`unsupported sdk: ${request.sdk}`);
   return withCallCapture(provider, deps.callStore);
+}
+
+function candidatesFor(request: SidecarRequest, resolved: KeySource, config: LoadedConfig): KeyCandidate[] {
+  if (isKeylessSdk(request.sdk)) return [{ ...KEYLESS_CANDIDATE, name: claudeLoginForCalls().name }];
+  const entry = config.providers.get(resolved.providerKey);
+  return keyCandidatesFor(request.sdk, resolved.providerKey, entry === undefined ? undefined : credentialEntry(entry), resolved.apiKeyEnv);
+}
+
+export async function blockOnEveryKey(request: SidecarRequest, resolved: KeySource, deps: Pick<GenerateDeps, "config" | "env">): Promise<CallBlock | undefined> {
+  ensureCallContext(request, deps);
+  let last: CallBlock | undefined;
+  for (const candidate of candidatesFor(request, resolved, deps.config)) {
+    const apiKey = isKeylessSdk(request.sdk) ? "" : readCandidateEnv(candidate, deps.env ?? process.env);
+    if (apiKey === undefined) continue;
+    const call = { ...request, api_key: apiKey, context: { ...required(request.context), api_key_name: candidate.name } };
+    await prepareCallAccounting(call);
+    const block = budgetBlockFor(call);
+    if (block?.api_key === undefined) return block;
+    last = block;
+  }
+  return last;
 }
 
 interface StreamedGenerateOptions {
@@ -185,17 +206,9 @@ export async function runGeneration(
     sleep: deps.sleep ?? ((ms) => new Promise((resolve) => { setTimeout(resolve, ms); })),
     ...(options.onRetry === undefined ? {} : { onRetry: options.onRetry }),
   };
-  const entry = deps.config.providers.get(resolved.providerKey);
-  const candidates = isKeylessSdk(request.sdk)
-    ? [{ ...KEYLESS_CANDIDATE, name: claudeLoginForCalls().name }]
-    : options.useRequestKey
-      ? [{ name: "request", env: "", warn_on_fallback: false }]
-      : keyCandidatesFor(
-          request.sdk,
-          resolved.providerKey,
-          entry === undefined ? undefined : credentialEntry(entry),
-          resolved.apiKeyEnv,
-        );
+  const candidates = options.useRequestKey === true && !isKeylessSdk(request.sdk)
+    ? [{ name: "request", env: "", warn_on_fallback: false }]
+    : candidatesFor(request, resolved, deps.config);
 
   let replaySafe = true;
   let toolLoopUsed = false;
@@ -257,7 +270,7 @@ export async function runGeneration(
     if ("err" in outcome) throw outcome.err.kind === "stream_errored" ? outcome.err.cause ?? outcome.err : outcome.err;
     return outcome.ok;
   };
-  const tracked = entry !== undefined && !isKeylessSdk(request.sdk) && options.useRequestKey !== true;
+  const tracked = deps.config.providers.get(resolved.providerKey) !== undefined && !isKeylessSdk(request.sdk) && options.useRequestKey !== true;
   const result = await streamWithCredentialFallback(
     resolved.providerKey,
     candidates,

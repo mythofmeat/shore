@@ -3,6 +3,7 @@ import { afterAll, afterEach, expect, setSystemTime, spyOn, test } from "bun:tes
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
+import { newUsageBudget } from "../src/config/app.ts";
 import { readReminders, writeReminders, type ReminderRecord } from "../src/engine/reminders.ts";
 import { systemToText } from "../src/llm/types.ts";
 import { shoreLog } from "../src/log.ts";
@@ -10,6 +11,7 @@ import { NotificationService } from "../src/notifications.ts";
 import { required } from "../src/util/required.ts";
 import { restoreTestEnv } from "./support/env.ts";
 import { at, T0, textOf, withCharacter } from "./support/character_world.ts";
+import { openLedger } from "./support/ledger_fixture.ts";
 import { until } from "./support/until.ts";
 
 afterAll(restoreTestEnv);
@@ -161,6 +163,37 @@ test("a reminder that goes off once is kept while the model can't be reached, an
       logged.mockRestore();
       notified.mockRestore();
     }
+  });
+});
+
+test("reminders that come due while a spent budget pauses wakes open no thread and call no model, are listed with why they wait, and each wakes the character once when the budget starts over", async () => {
+  await withCharacter(async ({ runtime, data, script, say, command }) => {
+    const ring = async (minutes: number) => { at(minutes); await runtime.reminders.ring("ada", Date.now()); };
+    const db = openLedger(join(data, "shore.db"));
+    db.query(
+      `INSERT INTO calls (ts, character, provider, api_key_name, model, call_type, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens,
+         total_ms, ttft_ms, finish_reason, thinking_enabled, cost_source, total_cost)
+       VALUES (?1, 'ada', 'anthropic', 'default', 'claude-dearer', 'message', 10, 5, 0, 0, 100, 10, 'end_turn', 1, 'pricing_catalog', 5.0)`,
+    ).run(new Date(T0).toISOString());
+    db.close();
+    const listed = async () => (await command("list_reminders", {}) as unknown as { data: { reminders: { id: number; at: string; wake_paused?: string }[] } }).data.reminders;
+    const threads = () => runtime.registry.listThreads("ada").filter((record) => record.wake !== undefined).map((record) => [record.id, record.wake?.at]);
+    const due = new Date(T0 - 60_000).toISOString();
+    writeReminders(data, "ada", { version: 1, next_id: 3, reminders: [once(), { id: 2, at: due, every: "1h", note: "Water the beans", created_at: due, created_by: "user" }] });
+    for (const minutes of [0, 1, 20, 61, 600]) await ring(minutes);
+    const why = "budget \"daily\" is over its day limit ($5.00/$5.00); resets 2026-10-31 12:00 AM";
+    expect((await listed()).map((reminder) => [reminder.id, reminder.at, reminder.wake_paused])).toEqual([[1, due, why], [2, due, why]]);
+    expect([threads(), script.wakes.length]).toEqual([[], 0]);
+    await say("hello");
+    expect(script.replies.length, "the user is still answered").toBe(1);
+    await ring(12 * 60);
+    expect(threads()).toEqual([[TOLD, new Date(T0).toISOString()], ["water-the-beans", new Date(T0 + 12 * 60 * 60_000).toISOString()]]);
+    const late = script.wakes.map(textOf).filter((text) => text.includes(`waking you failed until now (${why}).`));
+    expect([late.length > 0, late.filter((text) => text.includes("Water the beans"))], "only the one that goes off once says it is late").toEqual([true, []]);
+    expect((await listed()).map((reminder) => [reminder.id, reminder.at, reminder.wake_paused])).toEqual([[2, new Date(T0 + (12 * 60 + 59) * 60_000).toISOString(), undefined]]);
+  }, (app) => {
+    app.usage = { timezone: "utc" };
+    app.budgets = [{ ...newUsageBudget(), name: "daily", cost_usd: 5, limit_action: "pause_wakes" }];
   });
 });
 

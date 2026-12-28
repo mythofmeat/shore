@@ -32,7 +32,8 @@
       "daemon/tests/budget.test.ts: a call a subscription pays for is never stopped"
     ],
     "What each action stops": [
-      "daemon/tests/ledger_budget.test.ts: each action stops the calls it names and nothing else"
+      "daemon/tests/ledger_budget.test.ts: each action stops the calls it names and nothing else",
+      "daemon/tests/wake_pause.test.ts: a character's wakes are paused while a budget that stops them is spent, which it names, and no longer once the budget has room"
     ],
     "A refused message says which budget is spent": [
       "daemon/tests/budget_gate.test.ts: an over-budget chat turn never reaches the provider",
@@ -49,17 +50,30 @@
     "A new thread is still named while background calls are paused": [
       "daemon/tests/thread_titles.test.ts: when the title can't be had the first words name the thread, and a thread given a label, or not made to be named, is never sent for one"
     ],
-    "A repeating reminder comes due during the pause": [
-      "daemon/tests/reminder_clock.test.ts: again and again, whose wake fails, still looks for what was written, logs why, goes off next at its usual time, and doesn't stop the next reminder"
+    "A reminder comes due during the pause": [
+      "daemon/tests/wake_pause.test.ts: a character's wakes are paused while a budget that stops them is spent, which it names, and no longer once the budget has room",
+      "daemon/tests/reminder_clock.test.ts: that goes off once waits on the list, with why and without a thread, until they no longer are, and then wakes the character, saying it is late and why",
+      "daemon/tests/reminder_wakes.test.ts: reminders that come due while a spent budget pauses wakes open no thread and call no model, are listed with why they wait, and each wakes the character once when the budget starts over"
     ],
-    "A reminder that goes off once comes due during the pause": [
-      "daemon/tests/reminder_clock.test.ts: waits longer after each failure and stops retrying after 5 failures"
+    "The pause ends": [
+      "daemon/tests/reminder_clock.test.ts: that goes off once waits on the list, with why and without a thread, until they no longer are, and then wakes the character, saying it is late and why",
+      "daemon/tests/reminder_wakes.test.ts: reminders that come due while a spent budget pauses wakes open no thread and call no model, are listed with why they wait, and each wakes the character once when the budget starts over",
+      "daemon/tests/wake_pause.test.ts: a character's wakes are paused while a budget that stops them is spent, which it names, and no longer once the budget has room"
     ],
-    "The pause ends before the reminder is given up": [
-      "daemon/tests/reminder_wakes.test.ts: a reminder that goes off once is kept while the model can't be reached, and tried again in the same thread with one opening that says it is late, until a wake goes through"
+    "A repeating reminder would have gone off several times during the pause": [
+      "daemon/tests/reminder_clock.test.ts: again and again waits too, wakes the character once however often it would have gone off, as if it had only just come due, and goes off next at its usual time"
+    ],
+    "A wake that has failed is not tried again during the pause": [
+      "daemon/tests/reminder_clock.test.ts: and whose wake had failed waits without using up a try, and is then tried again in its thread"
     ],
     "A reminder's check runs although wakes are paused": [
-      "daemon/tests/reminder_clock.test.ts: wakes the character only when the check prints something, which the opening shows, and a quiet check moves the reminder on without a thread"
+      "daemon/tests/reminder_clock.test.ts: has its check run, waits only when that calls for a wake, and isn't checked again before the character has woken with what it printed"
+    ],
+    "A reminder is moved while it waits": [
+      "daemon/tests/reminders.test.ts: a reminder that waits and is moved, or given another check, is set anew, while its thread is kept if it has one, and any other change leaves it waiting"
+    ],
+    "A budget for one key does not pause wakes while another key can be used": [
+      "daemon/tests/wake_pause.test.ts: a budget for one key pauses them only when no other key is left to use"
     ],
     "A reply passes two thresholds at once": [
       "daemon/tests/budget.test.ts: each threshold is announced once, by the highest one just passed, with the reset in local time",
@@ -233,27 +247,32 @@
       "daemon/tests/plan_limits.test.ts: a refused call counts its window as fully used, whatever share it reports"
     ],
     "A window that has started over holds nothing back": [
-      "daemon/tests/plan_limits.test.ts: the login list shows each window that has a reading, and one past its reset as unused"
+      "daemon/tests/plan_limits.test.ts: the login list shows each window that has a reading, and one past its reset as unused",
+      "daemon/tests/wake_pause.test.ts: a full window of a Claude plan pauses the wakes that would run on it, by the model of the thread, else of its project, else of the character, until the window starts over"
     ],
     "Claude's windows are remembered over a restart": [
       "daemon/tests/plan_limits.test.ts: each signed-in login's cached readings come back on restart, while a login not signed in yet starts with none"
     ],
     "Only background calls wait for a new reading": [
-      "daemon/tests/ledger_record.test.ts: a background Claude call waits for plan limits five minutes old to be read again, while a foreground call never waits"
+      "daemon/tests/ledger_record.test.ts: a background Claude call waits for plan limits five minutes old to be read again, while a foreground call never waits",
+      "daemon/tests/wake_pause.test.ts: a plan last read more than five minutes ago is read again first"
     ],
     "A window is full and the user has set nothing": [
       "daemon/tests/ledger_budget.test.ts: each action stops the calls it names and nothing else",
+      "daemon/tests/wake_pause.test.ts: a full window of a Claude plan pauses the wakes that would run on it, by the model of the thread, else of its project, else of the character, until the window starts over",
       "daemon/tests/keepalive.test.ts: a ping on the Claude subscription checks the plan first, and one past a plan limit is skipped and names it"
     ],
     "The user sets a lower limit that stops every call": [
       "daemon/tests/plan_limits.test.ts: a Claude call over a plan limit that blocks is refused, naming the limit and when it resets"
     ],
     "Calls that the plan doesn't pay for go on": [
-      "daemon/tests/plan_limits.test.ts: a Claude call over a plan limit that blocks is refused, naming the limit and when it resets"
+      "daemon/tests/plan_limits.test.ts: a Claude call over a plan limit that blocks is refused, naming the limit and when it resets",
+      "daemon/tests/wake_pause.test.ts: a full window of a Claude plan pauses the wakes that would run on it, by the model of the thread, else of its project, else of the character, until the window starts over"
     ],
     "A window of agy's stops only the models that it is for": [
       "daemon/tests/agy_plan_limits.test.ts: a group of agy's limits covers a model when the model's id names one of the group's families",
-      "daemon/tests/agy_plan_limits.test.ts: an agy call over a limit of its models' group that blocks is refused, naming the limit and when it resets"
+      "daemon/tests/agy_plan_limits.test.ts: an agy call over a limit of its models' group that blocks is refused, naming the limit and when it resets",
+      "daemon/tests/wake_pause.test.ts: a full window of agy's pauses only the wakes whose model it is for"
     ],
     "A window passes its thresholds": [
       "daemon/tests/plan_limits.test.ts: plan limit warnings fire once per threshold per window, the limit itself included once over it, and only for windows with a reset time"

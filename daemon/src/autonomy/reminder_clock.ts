@@ -1,10 +1,10 @@
 import { shoreLog } from "../log.ts";
 import { resolveDisplayName } from "../config/app.ts";
 import type { LoadedConfig } from "../config/loader.ts";
-import { afterRinging, changeReminders, dueReminders, goesOffAgain, readReminders, wakeBegun, wakeFailed, type ReminderRecord, type ReminderWaking } from "../engine/reminders.ts";
+import { afterRinging, changeReminders, dueReminders, goesOffAgain, readReminders, wakeBegun, wakeFailed, wakePaused, type ReminderRecord, type ReminderWaking } from "../engine/reminders.ts";
 import { formatWallClock } from "../engine/wall_clock.ts";
 import { readProjects } from "../engine/projects.ts";
-import type { NewThread, ThreadRecord } from "../engine/threads.ts";
+import type { ModelledThread, NewThread, ThreadRecord } from "../engine/threads.ts";
 import type { WakeEnd, WakeStanding } from "../engine/wake_standing.ts";
 import { hostZone } from "../ledger/zoned.ts";
 import { describeError } from "../llm/errors.ts";
@@ -17,6 +17,7 @@ export interface ReminderClockDeps {
   config: (character: string) => LoadedConfig;
   threads: (character: string) => readonly ThreadRecord[];
   createThread: (character: string, id: string, options: NewThread) => Promise<void>;
+  paused: (character: string, thread: ModelledThread) => Promise<string | undefined>;
   wake: (character: string, thread: string, text: string, limitMs: number, again: boolean) => Promise<WakeEnd>;
   ready: (character: string, thread: string, opener: string) => Promise<WakeStanding>;
   standing: (character: string, thread: string) => Promise<WakeStanding>;
@@ -84,8 +85,10 @@ export class ReminderClock {
   async ring(character: string, now: number): Promise<void> {
     const config = this.#deps.config(character);
     if (!config.app.wakes.enabled) return;
-    const data = config.dirs.data;
-    for (const reminder of dueReminders(readReminders(data, character), now)) {
+    const due = () => dueReminders(readReminders(config.dirs.data, character), now);
+    for (const { id } of due()) {
+      const reminder = due().find((each) => each.id === id);
+      if (reminder === undefined) continue;
       try {
         await this.#ringOne(character, config, reminder, now);
       } catch (error) {
@@ -103,51 +106,83 @@ export class ReminderClock {
   async #ringOne(character: string, config: LoadedConfig, reminder: ReminderRecord, now: number): Promise<void> {
     const ringing = { character, config, reminder };
     if (reminder.waking !== undefined) {
-      await this.#tryWaking(ringing, reminder.waking, now);
+      await this.#wakeUnlessPaused(ringing, reminder.waking, now);
       return;
     }
     const checked = await this.#check(config, character, reminder);
     const failed = checked?.kind === "failed" ? checked.problem : undefined;
     const output = checked?.kind === "printed" ? checked.output : undefined;
-    const rang = new Date(now).toISOString();
-    if (!goesOffAgain(reminder) && checked?.kind !== "quiet") {
-      await this.#tryWaking(ringing, { rang, tries: 0, ...(output === undefined ? {} : { output }), ...(failed === undefined ? {} : { check_failed: failed }) }, now);
+    if (checked?.kind === "quiet" || (failed !== undefined && goesOffAgain(reminder))) {
+      await this.#moveOn(ringing, now, failed);
       return;
     }
-    await changeReminders(config.dirs.data, character, (index) => ({ index: afterRinging(index, reminder.id, now, this.#zone(), failed), value: undefined }));
-    this.#deps.changed(character);
-    if (checked !== undefined && checked.kind !== "printed") return;
-    const thread = this.#freshThread(ringing);
-    await this.#open(ringing, thread, rang);
-    await this.#wake(ringing, thread, this.#opener(ringing, { now, output }), false);
+    const rang = new Date(now).toISOString();
+    await this.#wakeUnlessPaused(ringing, { rang, tries: 0, ...(output === undefined ? {} : { output }), ...(failed === undefined ? {} : { check_failed: failed }) }, now);
   }
 
-  async #tryWaking(ringing: Ringing, begun: Omit<ReminderWaking, "thread"> & { thread?: string }, now: number): Promise<void> {
+  async #wakeUnlessPaused(ringing: Ringing, waking: ReminderWaking, now: number): Promise<void> {
+    const { character, config, reminder } = ringing;
+    const kept = this.#deps.threads(character).find((record) => record.id === waking.thread && record.archived === undefined);
+    const why = await this.#pausedFor(ringing, kept);
+    if (why === undefined) {
+      if (goesOffAgain(reminder) && waking.thread === undefined) await this.#wakeOnce(ringing, waking, now);
+      else await this.#tryWaking(ringing, waking, kept, now);
+      return;
+    }
+    if (why === waking.paused) return;
+    await changeReminders(config.dirs.data, character, (index) => ({ index: wakePaused(index, reminder.id, waking, why).index, value: undefined }));
+    this.#deps.changed(character);
+    shoreLog.info(`shore: reminder ${String(reminder.id)} for ${character} waits, since wakes are paused: ${why}`);
+  }
+
+  async #pausedFor(ringing: Ringing, kept: ThreadRecord | undefined): Promise<string | undefined> {
+    const { character } = ringing;
+    if (kept !== undefined && await this.#deps.standing(character, kept.id) === "answered") return undefined;
+    return await this.#deps.paused(character, kept ?? { project: this.#project(ringing)?.id });
+  }
+
+  async #moveOn({ character, config, reminder }: Ringing, now: number, failed?: string): Promise<boolean> {
+    const there = await changeReminders(config.dirs.data, character, (index) => ({
+      index: afterRinging(index, reminder.id, now, this.#zone(), failed), value: index.reminders.some((each) => each.id === reminder.id),
+    }));
+    this.#deps.changed(character);
+    return there;
+  }
+
+  async #wakeOnce(ringing: Ringing, { paused: _paused, ...waited }: ReminderWaking, now: number): Promise<void> {
+    if (!await this.#moveOn(ringing, now)) return;
+    const waking = { ...waited, rang: new Date(now).toISOString() };
+    const thread = this.#freshThread(ringing);
+    await this.#open(ringing, thread, waking.rang);
+    await this.#wake(ringing, thread, this.#openerOf(ringing, waking, now), false);
+  }
+
+  async #tryWaking(ringing: Ringing, begun: ReminderWaking, kept: ThreadRecord | undefined, now: number): Promise<void> {
     const { character, config, reminder } = ringing;
     const data = config.dirs.data;
-    const kept = this.#deps.threads(character).find((record) => record.id === begun.thread && record.archived === undefined);
-    const waking: ReminderWaking = { ...begun, thread: kept?.id ?? this.#freshThread(ringing), tries: begun.tries + 1 };
+    const thread = kept?.id ?? this.#freshThread(ringing);
+    const tries = begun.tries + 1;
     const held = await changeReminders(data, character, (index) => {
-      const next = wakeBegun(index, reminder.id, waking, now);
+      const next = wakeBegun(index, reminder.id, { ...begun, thread, tries }, now);
       return { index: next.index, value: next.reminder };
     });
     if (held === undefined) return;
     this.#deps.changed(character);
     let end: WakeEnd;
     try {
-      end = await this.#wakeIn(ringing, waking, kept, now);
+      end = await this.#wakeIn(ringing, begun, thread, kept, now);
     } catch (error) {
       end = { kind: "failed", problem: describeError(error) };
     }
     if (end.kind === "over") {
       await changeReminders(data, character, (index) => ({ index: afterRinging(index, reminder.id, now, this.#zone()), value: undefined }));
+      if (goesOffAgain(reminder)) this.#deps.changed(character);
       return;
     }
     const problem = cut(Texts.of(config), end.kind === "failed" ? end.problem.trim() : OUT_OF_TIME, CHECK_ERROR_CHARS);
-    if (waking.tries >= MAX_WAKE_RETRIES || SAFEGUARD_BLOCK.test(problem)) {
-      await changeReminders(data, character, (index) => ({ index: afterRinging(index, reminder.id, now, this.#zone(), problem), value: undefined }));
-      this.#deps.changed(character);
-      shoreLog.error(`shore: reminder ${String(reminder.id)} for ${character} failed ${String(waking.tries)} times (${problem}); stopping retries`);
+    if (tries >= MAX_WAKE_RETRIES || SAFEGUARD_BLOCK.test(problem)) {
+      await this.#moveOn(ringing, now, problem);
+      shoreLog.error(`shore: reminder ${String(reminder.id)} for ${character} failed ${String(tries)} times (${problem}); stopping retries`);
       return;
     }
     const again = await changeReminders(data, character, (index) => {
@@ -158,11 +193,9 @@ export class ReminderClock {
     shoreLog.error(`shore: reminder ${String(reminder.id)} for ${character} failed: ${problem}${again === undefined ? "" : `; retrying at ${again.at}`}`);
   }
 
-  async #wakeIn(ringing: Ringing, waking: ReminderWaking, kept: ThreadRecord | undefined, now: number): Promise<WakeEnd> {
+  async #wakeIn(ringing: Ringing, waking: ReminderWaking, thread: string, kept: ThreadRecord | undefined, now: number): Promise<WakeEnd> {
     const { character, config, reminder } = ringing;
-    const { thread } = waking;
-    const late = waking.tries === 1 ? undefined : { now, problem: waking.failed?.text };
-    const opener = this.#opener(ringing, { now: Date.parse(waking.rang), output: waking.output, failed: waking.check_failed, late });
+    const opener = this.#openerOf(ringing, waking, now);
     if (kept === undefined) await this.#open(ringing, thread, waking.rang);
     const told = kept === undefined || kept.quiet === true ? undefined : await this.#deps.wrote(character, thread);
     const standing = kept === undefined ? "unopened" : await this.#deps.ready(character, thread, opener);
@@ -172,9 +205,9 @@ export class ReminderClock {
     }
     const texts = Texts.of(config);
     const text = standing === "cut_off"
-      ? texts.always("reminder_wake_again", { id: String(reminder.id), now: formatWallClock(texts, now, this.#zone()), problem: waking.failed?.text })
+      ? texts.always("reminder_wake_again", { id: String(reminder.id), now: formatWallClock(texts, this.#time(now), this.#zone()), problem: waking.failed?.text })
       : standing === "unopened" ? opener : "";
-    const end = await this.#wake(ringing, thread, text, waking.tries > 1, told);
+    const end = await this.#wake(ringing, thread, text, waking.tries > 0, told);
     if (end.kind !== "out_of_time") return end;
     const reached = await this.#deps.standing(character, thread);
     return reached === "unopened" || reached === "unanswered" ? end : { kind: "over" };
@@ -182,6 +215,10 @@ export class ReminderClock {
 
   #zone(): string {
     return this.#deps.zone?.() ?? hostZone();
+  }
+
+  #time(rung: number): number {
+    return Math.max(rung, (this.#deps.now ?? Date.now)());
   }
 
   #project({ character, config, reminder }: Ringing): { id: string; name: string } | undefined {
@@ -192,9 +229,13 @@ export class ReminderClock {
     return threadIdFromText(reminder.note, this.#deps.threads(character).map((record) => record.id));
   }
 
-  #opener(ringing: Ringing, extra: Pick<WakeOpening, "now" | "output" | "failed" | "late">): string {
+  #openerOf(ringing: Ringing, waking: ReminderWaking, now: number): string {
     const { config, reminder } = ringing;
-    return wakeOpener(Texts.of(config), reminder, { ...extra, zone: this.#zone(), user: resolveDisplayName(config.app.chat, this.#deps.env), project: this.#project(ringing)?.name });
+    return wakeOpener(Texts.of(config), reminder, {
+      now: Date.parse(waking.rang), output: waking.output, failed: waking.check_failed,
+      late: waking.tries === 0 && waking.paused === undefined ? undefined : { now: this.#time(now), problem: waking.paused ?? waking.failed?.text },
+      zone: this.#zone(), user: resolveDisplayName(config.app.chat, this.#deps.env), project: this.#project(ringing)?.name,
+    });
   }
 
   async #open(ringing: Ringing, thread: string, at: string): Promise<void> {

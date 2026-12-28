@@ -9,8 +9,6 @@ import { cacheHasLapsed, thinkingEnabled } from "../llm/request.ts";
 import { keepaliveWindowSecs } from "../config/keepalive.ts";
 
 import type { LoadedConfig } from "../config/loader.ts";
-import { findEffectiveModel } from "../config/effective_catalog.ts";
-import { configView, resolveActiveModelAndOverlay } from "../config/preferences.ts";
 import { effectiveSupportsImages, type ResolvedModel } from "../config/models.ts";
 import {
   countImageBlocks,
@@ -44,7 +42,7 @@ import { recordAttempt } from "../engine/marks.ts";
 import {
   buildGenerationRequest,
   ImagesUnsupportedError,
-  resolveGenerationModel,
+  modelFor,
   ArchivedThreadError,
   type SetupEngine,
 } from "./setup.ts";
@@ -275,14 +273,7 @@ async function runGenerationCore(
     image_data: imageData,
   };
 
-  const { model: activeModel, overlay } = resolveActiveModelAndOverlay(
-    configView(config),
-    charName,
-    (view, cacheDir, name, includeHidden) =>
-      findEffectiveModel(view, cacheDir, name, includeHidden),
-    threadChoiceOf(deps.registry.listThreads(charName), engine.thread, readProjects(deps.dataDir, charName).projects),
-  );
-  const resolved = resolveGenerationModel(activeModel, config, overlay);
+  const resolved = modelFor(config, charName, threadChoiceOf(deps.registry.listThreads(charName), engine.thread, readProjects(deps.dataDir, charName).projects));
 
   const declaredImageSupport = effectiveSupportsImages(resolved);
   const imageSupport = imageSupportFor(

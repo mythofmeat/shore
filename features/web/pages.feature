@@ -104,6 +104,11 @@ Feature: The pages beside the conversation
       Then the reminder says why waking failed and links to the thread it is tried again in
       And that thread is not listed among the wakes
 
+    Scenario: A reminder that waits while wakes are paused says so
+      Given a reminder of ada's has come due while wakes are paused
+      When the user opens Activity
+      Then the reminder says which budget or plan limit pauses wakes, and when that starts over
+
     Scenario: The newest wakes come first, 30 at a time
       Given ada has woken 40 times
       When the user opens the list All wakes

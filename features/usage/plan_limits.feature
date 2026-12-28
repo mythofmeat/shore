@@ -48,7 +48,7 @@ Feature: Plan limits
     Scenario: A window is full and the user has set nothing
       Given ada uses a Claude subscription
       When the plan's 5-hour window is full
-      Then ada's wakes are refused, as they are while a spent budget pauses them
+      Then ada's wakes wait, as they do while a spent budget pauses them
       And no ping is sent to keep a prompt cache warm
       And the user's messages and handovers are still sent to Claude
 
@@ -78,9 +78,9 @@ Feature: Plan limits
       Then <outcome>
 
       Examples:
-        | model          | outcome             |
-        | a Gemini model | the wake is refused |
-        | a Claude model | ada wakes           |
+        | model          | outcome        |
+        | a Gemini model | the wake waits |
+        | a Claude model | ada wakes      |
 
   Rule: The user is warned once at each threshold in each window
 

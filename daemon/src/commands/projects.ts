@@ -120,7 +120,11 @@ export async function renameProjectFolder(ctx: ProjectsContext, args: OperationI
 }
 
 export function reminderViews(index: RemindersIndex): ReminderView[] {
-  return upcoming(index).map(({ waking, ...reminder }) => waking?.failed === undefined ? reminder : { ...reminder, wake_failed: { ...waking.failed, thread: waking.thread } });
+  return upcoming(index).map(({ waking, ...reminder }) => ({
+    ...reminder,
+    ...(waking?.failed === undefined || waking.thread === undefined ? {} : { wake_failed: { ...waking.failed, thread: waking.thread } }),
+    ...(waking?.paused === undefined ? {} : { wake_paused: waking.paused }),
+  }));
 }
 
 export function listReminders(ctx: ProjectsContext): OperationResult<"list_reminders"> {

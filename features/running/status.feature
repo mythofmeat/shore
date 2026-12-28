@@ -15,6 +15,11 @@ Feature: The status of Shore
       And it says how many turns and tokens the conversation holds
       And it says how many reminders there are, and when the next one is due
 
+    Scenario: Reminders wait while wakes are paused
+      Given ada has a reminder that came due while wakes are paused, and another for tomorrow
+      When the user runs "shore status"
+      Then it says that one of the two is paused, and when the other is due
+
     Scenario: Shore is stopped
       Given Shore is stopped
       When the user runs "shore status"
@@ -68,13 +73,13 @@ Feature: The status of Shore
       Then it shows <what>
 
       Examples:
-        | section       | what                                                                   |
-        | running       | each piece of work, with its character, its thread and its start       |
-        | reminders     | each reminder with its number, its time, how often and its note        |
-        | activity      | at which hours of the day the user writes to this character            |
-        | mcp           | each MCP server with its state, its number of tools and its last error |
-        | tokens        | the tokens used since the conversation began, by kind                  |
-        | history_index | how many messages of the chat logs are indexed                         |
+        | section       | what                                                                        |
+        | running       | each piece of work, with its character, its thread and its start            |
+        | reminders     | each reminder with its number, time, interval and note, and if it is paused |
+        | activity      | at which hours of the day the user writes to this character                 |
+        | mcp           | each MCP server with its state, its number of tools and its last error      |
+        | tokens        | the tokens used since the conversation began, by kind                       |
+        | history_index | how many messages of the chat logs are indexed                              |
 
     Scenario: A section that Shore doesn't have
       When the user runs "shore status --section weather"

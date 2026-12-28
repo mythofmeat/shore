@@ -743,6 +743,18 @@ describe("the activity page", () => {
     expect(asked(since, "switch_thread")).toEqual([{ name: "water", resync: true }]);
   });
 
+  test("shows why a reminder that came due waits, and that alone while its wake hasn't been tried", async () => {
+    const why = "Claude 5-hour limit is at 100% (limit 100%, background work paused); resets 3:00 PM";
+    const view = await render("activity", {
+      threads: [thread("water", { label: "Watering", wake: { reminder: 2, note: "n", at: AT }, quiet: true })],
+      reminders: [reminder(1, { every: "1d", wake_paused: why }), reminder(2, { wake_paused: why, wake_failed: { at: AT, text: "no internet", thread: "water" } })],
+    });
+    expect(view.rows("Reminders").map((row) => [...row.querySelectorAll(".act-out > span")].map((span) => [span.textContent, span.className]))).toEqual([
+      [[`Set ${day(AT)}`, ""], [`Paused: ${why}`, ""]],
+      [[`Set ${day(AT)}`, ""], [`Paused: ${why}`, ""], [`Waking failed ${day(AT)}, trying again: no internet`, "act-failed"], ["In Watering", ""]],
+    ]);
+  });
+
   test("opens the thread a reminder was set in", async () => {
     const view = await render("activity", { threads: [thread("lamp", { label: "The lamp" })], reminders: [reminder(1, { created_in: "lamp" })] });
     const since = app.socket().sent.length;
@@ -1128,9 +1140,9 @@ describe("every page's icons", () => {
     await visit("#activity/triggers");
     const triggers = await render("activity", {
       threads: [thread("one", { wake: { reminder: 1, note: "n", at: ago(1000), set: AT } })],
-      reminders: [reminder(1, { every: "10m", check: "./mail", changed_at: AT, changed_by: "user", wake_failed: { at: AT, text: "no", thread: "gone" } })],
+      reminders: [reminder(1, { every: "10m", check: "./mail", changed_at: AT, changed_by: "user", wake_paused: "the plan is full", wake_failed: { at: AT, text: "no", thread: "gone" } })],
     });
-    expect(await iconsIn(triggers.host)).toEqual(["activity 22", "trigger 15", "clock 13", "chat 13", "person 13", "terminal 13", "alert 13", "chat 13"]);
+    expect(await iconsIn(triggers.host)).toEqual(["activity 22", "trigger 15", "clock 13", "chat 13", "person 13", "terminal 13", "pause 13", "alert 13", "chat 13"]);
     const archived = await render("archived", { projects: [project("garden", "Garden", { archived: AT })], threads: [thread("b", { archived: AT })] });
     expect(await iconsIn(archived.host)).toEqual(["archive 22", "folder 16", "unarchive 14", "search 15", "chat 16", "unarchive 14"]);
     await archived.rerender({}, false, true);

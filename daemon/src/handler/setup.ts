@@ -10,8 +10,10 @@ import {
 import {
   applySamplerOverlay,
   configView,
+  resolveActiveModelAndOverlay,
   samplerIsEmpty,
   type SamplerSettings,
+  type ThreadChoice,
 } from "../config/preferences.ts";
 import { toolGrants } from "../config/app.ts";
 import { characterDataDir } from "../config/dirs.ts";
@@ -83,6 +85,11 @@ export function resolveGenerationModel(
   }
 
   return samplerIsEmpty(overlay) ? base : applySamplerOverlay(base, overlay);
+}
+
+export function modelFor(config: LoadedConfig, character: string, choice: ThreadChoice): ResolvedModel {
+  const { model, overlay } = resolveActiveModelAndOverlay(configView(config), character, findEffectiveModel, choice);
+  return resolveGenerationModel(model, config, overlay);
 }
 
 export interface BuildGenerationRequestParams {

@@ -437,7 +437,10 @@
   "status.feature": {
     "Everything is in order": [
       "daemon/tests/cli_status.test.ts: names the character and says what it runs and how much history it holds",
-      "daemon/tests/cli_status.test.ts: the row counts the reminders and says when the next one rings"
+      "daemon/tests/cli_status.test.ts: the row counts the reminders and says when the next one rings, and how many wait while wakes are paused"
+    ],
+    "Reminders wait while wakes are paused": [
+      "daemon/tests/cli_status.test.ts: the row counts the reminders and says when the next one rings, and how many wait while wakes are paused"
     ],
     "Shore is stopped": [
       "daemon/tests/cli_status.test.ts: says first when shore is stopped, and how to start it again"
@@ -463,7 +466,7 @@
     ],
     "The sections": [
       "daemon/tests/cli_status.test.ts: the running section lists each piece of work and when the daemon will stop",
-      "daemon/tests/cli_status.test.ts: the section lists each reminder by number with when it rings, how often, and the first line of its note",
+      "daemon/tests/cli_status.test.ts: the section lists each reminder by number with when it rings, how often, whether it waits while wakes are paused, and the first line of its note",
       "daemon/tests/cli_status.test.ts: draws each hour on a log scale of the busiest hour",
       "daemon/tests/cli_status.test.ts: the MCP section lists each server with its state, transport, tools and last error"
     ],

@@ -511,6 +511,9 @@
     "A wake that failed is shown on its reminder": [
       "daemon/tests/dom/pages.test.tsx: shows a reminder that is being tried again with why its wake failed and the thread it is tried in, which isn't listed as a wake it kept quiet"
     ],
+    "A reminder that waits while wakes are paused says so": [
+      "daemon/tests/dom/pages.test.tsx: shows why a reminder that came due waits, and that alone while its wake hasn't been tried"
+    ],
     "The newest wakes come first, 30 at a time": [
       "daemon/tests/dom/pages.test.tsx: shows thirty wakes at first and thirty more each time Show older is pressed, which leaves the focus on the first of those, and starts over for another list",
       "daemon/tests/dom/pages.test.tsx: lists every wake there was newest first, with when, whether it wrote to you, its name if it has one, where, and what its reminder says, and opens one"

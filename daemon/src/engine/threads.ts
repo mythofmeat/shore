@@ -134,7 +134,13 @@ export function requireNameFree(index: ThreadsIndex, character: string, id: stri
 
 export type ProjectModels = readonly Pick<ProjectRecord, "id" | "name" | "chat_model" | "reasoning_effort">[];
 
-function projectOf(record: Pick<ThreadRecord, "project"> | undefined, projects: ProjectModels): ProjectModels[number] | undefined {
+export interface ModelledThread {
+  project?: string | undefined;
+  chat_model?: string | undefined;
+  reasoning_effort?: string | undefined;
+}
+
+function projectOf(record: Pick<ModelledThread, "project"> | undefined, projects: ProjectModels): ProjectModels[number] | undefined {
   return record?.project === undefined ? undefined : projects.find((each) => each.id === record.project);
 }
 
@@ -159,7 +165,7 @@ export function threadChoiceOf(
   return threadChoice(records.find((t) => t.id === thread), projects);
 }
 
-export function threadChoice(record: ThreadRecord | undefined, projects: ProjectModels): ThreadChoice {
+export function threadChoice(record: ModelledThread | undefined, projects: ProjectModels): ThreadChoice {
   const project = projectOf(record, projects);
   const model = record?.chat_model ?? project?.chat_model;
   const effort = record?.reasoning_effort ?? project?.reasoning_effort;

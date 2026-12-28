@@ -99,14 +99,16 @@ function Now({ report }: { report: StatusReport }) {
   const work = report.running?.work.filter((item) => item.character === report.character) ?? [];
   const reminders = (report.reminders ?? []).filter((reminder) => !onTrigger(reminder));
   const triggers = (report.reminders ?? []).length - reminders.length;
-  const next = reminders[0];
+  const next = reminders.find((reminder) => reminder.wake_paused === undefined);
+  const paused = (report.reminders ?? []).filter((reminder) => reminder.wake_paused !== undefined).length;
   return <SettingsSection title="Current status">
     <div className="rows padded diagnosis">
       {work.length === 0 ? <p>Idle (no active replies, wakes, or compactions).</p> : work.map((item, index) => <p key={index}>{doing(item)} for {seconds(item.running_secs * 1000)}, since {formatTime(item.started_at)}.</p>)}
       {report.running?.shutdown === null || report.running?.shutdown === undefined ? null : <p className="status-text wait">Daemon is shutting down. In-flight work has until {formatTime(report.running.shutdown.deadline)} to finish.</p>}
-      {next === undefined ? <p>No reminders scheduled.</p>
-        : <p>{reminders.length === 1 ? "1 reminder scheduled" : `${formatNumber(reminders.length)} reminders scheduled`}. Next at {formatTime(next.at)}: “{next.note}”</p>}
+      {reminders.length === 0 ? <p>No reminders scheduled.</p>
+        : <p>{reminders.length === 1 ? "1 reminder scheduled" : `${formatNumber(reminders.length)} reminders scheduled`}.{next === undefined ? "" : ` Next at ${formatTime(next.at)}: “${next.note}”`}</p>}
       {triggers === 0 ? null : <p>{triggers === 1 ? "1 reminder on a trigger." : `${formatNumber(triggers)} reminders on a trigger.`}</p>}
+      {paused === 0 ? null : <p>{paused === 1 ? "1 reminder paused." : `${formatNumber(paused)} reminders paused.`}</p>}
     </div>
   </SettingsSection>;
 }

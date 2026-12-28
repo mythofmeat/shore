@@ -22,6 +22,7 @@ export function reminderFacts(reminder: ReminderView): string {
     reminder.check === undefined ? [] : [`checks \`${reminder.check}\``],
     reminder.failed === undefined ? [] : [`last check failed: ${firstLine(reminder.failed.text)}`],
     reminder.wake_failed === undefined ? [] : [`trying again, the last wake failed: ${firstLine(reminder.wake_failed.text)}`],
+    reminder.wake_paused === undefined ? [] : [`paused: ${reminder.wake_paused}`],
   ].flat().join(DOT);
 }
 

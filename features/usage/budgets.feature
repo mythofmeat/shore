@@ -80,7 +80,7 @@ Feature: Budgets
         | api_key = "spare"        | a call with the key named "spare" | a call with any other key         |
         | model = "kimi-k3"        | a call to the model kimi-k3       | a call to any other model         |
         | call_type = "compaction" | the writing of a handover         | a message to ada                  |
-        | usage_kinds = ["wake"]   | a wake, with every call it makes  | a message to ada                  |
+        | usage_kinds = ["wake"]   | every call a wake makes           | a message to ada                  |
 
     Scenario: A call counts before its cost is known
       Given a budget of $5 with limit_action = "block", of which $4.90 is spent
@@ -106,9 +106,9 @@ Feature: Budgets
       Examples:
         | action           | message    | handover   | wake       | background |
         | warn             | goes ahead | goes ahead | goes ahead | goes ahead |
-        | block            | is refused | is refused | is refused | is refused |
-        | pause_background | goes ahead | goes ahead | is refused | is refused |
-        | pause_wakes      | goes ahead | goes ahead | is refused | goes ahead |
+        | block            | is refused | is refused | waits      | is refused |
+        | pause_background | goes ahead | goes ahead | waits      | is refused |
+        | pause_wakes      | goes ahead | goes ahead | waits      | goes ahead |
 
     Scenario: A refused message says which budget is spent
       Given ada has spent the budget "daily" of $5, which has limit_action = "block"
@@ -138,17 +138,17 @@ Feature: Budgets
       When ada replies to the first message in a new thread
       Then the thread is named from its first words, without asking the model
 
-  Rule: A wake that comes due while wakes are paused fails, as one that can't reach the model does
+  Rule: A reminder that comes due while wakes are paused waits until they no longer are
 
     Background:
       Given wakes are enabled
 
-    Scenario Outline: A repeating reminder comes due during the pause
+    Scenario Outline: A reminder comes due during the pause
       Given a budget with limit_action = "<action>" is spent
-      And ada has a reminder "Water the beans" that repeats every day
+      And ada has a reminder "Water the beans"
       When the reminder comes due
-      Then a new thread opens with the reminder, and the call to the model is refused
-      And the reminder is next due at its usual time tomorrow
+      Then no thread opens and the model is sent nothing
+      And the reminder stays on the list, which says what budget is spent and when it starts over
 
       Examples:
         | action           |
@@ -156,24 +156,43 @@ Feature: Budgets
         | pause_background |
         | block            |
 
-    Scenario: A reminder that goes off once comes due during the pause
-      Given a budget with limit_action = "pause_wakes" is spent until midnight
-      And ada has a reminder for 15:00 that does not repeat
-      When the reminder comes due
-      Then the wake is refused, and is tried again after 1, 2, 4 and 8 minutes
-      And the reminder is taken off the list after the fifth try, before the pause is over
+    Scenario: The pause ends
+      Given a reminder of ada's that does not repeat has come due during the pause
+      When the budget starts over, or the user raises it
+      Then ada wakes for the reminder
+      And the thread's opening says that the wake is late and why
 
-    Scenario: The pause ends before the reminder is given up
-      Given a wake for a reminder that does not repeat was refused because a budget was spent
-      When the budget starts over before the wake is next tried
-      Then ada wakes for the reminder in the thread that the first try opened
+    Scenario: A repeating reminder would have gone off several times during the pause
+      Given ada has a reminder due at 09:00 that repeats every hour
+      And wakes are paused from 08:30 to 12:30
+      When the pause ends
+      Then ada wakes once for the reminder
+      And the reminder is next due at 13:00
+
+    Scenario: A wake that has failed is not tried again during the pause
+      Given a wake for a reminder that does not repeat has failed once
+      When the reminder is due again during the pause
+      Then the reminder waits, and that does not count as a failure
+      And ada wakes in the thread the first wake made when the pause ends
 
     Scenario: A reminder's check runs although wakes are paused
       Given a budget with limit_action = "pause_wakes" is spent
       And ada has a repeating reminder with a check
       When the reminder comes due
       Then the check runs
-      And ada's wake is refused only if the check prints something
+      And the reminder waits only if the check prints something
+      And the check is not run again until ada has woken with what it printed
+
+    Scenario: A reminder is moved while it waits
+      Given a reminder of ada's has come due during the pause
+      When the user moves the reminder to tomorrow at 09:00
+      Then ada does not wake for it before then
+
+    Scenario: A budget for one key does not pause wakes while another key can be used
+      Given the provider of ada's model has two keys
+      And a budget with limit_action = "pause_wakes" for the first key is spent
+      When a reminder of ada's comes due
+      Then ada wakes, and the second key is used
 
   Rule: The user is warned once at each threshold in a period, and at every reply once the budget is spent
 
@@ -191,7 +210,7 @@ Feature: Budgets
     Scenario: Calls are held back before the limit
       Given a budget of $10 with warn_fractions = [0.8] and warn_action = "pause_wakes"
       When ada's calls have cost $8
-      Then ada's wakes are refused
+      Then ada's wakes wait
       And ada still replies to the user
 
   Rule: A pace spreads a budget evenly over shorter periods

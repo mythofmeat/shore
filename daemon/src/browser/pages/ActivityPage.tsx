@@ -56,6 +56,7 @@ export function ReminderRow({ reminder, state, ready, now, inProject }: { remind
         {reminder.changed_at === undefined ? null : <span><Icon name="person" size={13} />Changed {shortDay(reminder.changed_at, now)} by {reminder.changed_by === "user" ? "you" : character}</span>}
         {reminder.check === undefined ? null : <span><Icon name="terminal" size={13} />Checks <code>{reminder.check.split(/(\s+)/).map((part, index) => part.trim() === "" ? part : <span key={index}>{part}</span>)}</code></span>}
         {reminder.failed === undefined ? null : <span className="act-failed"><Icon name="alert" size={13} />Check failed {shortDay(reminder.failed.at, now)}: {reminder.failed.text.split("\n")[0]}</span>}
+        {reminder.wake_paused === undefined ? null : <span><Icon name="pause" size={13} />Paused: {reminder.wake_paused}</span>}
         {wakeFailed === undefined ? null : <>
           <span className="act-failed"><Icon name="alert" size={13} />Waking failed {shortDay(wakeFailed.at, now)}, trying again: {wakeFailed.text.split("\n")[0]}</span>
           <span><Icon name="chat" size={13} />In <button type="button" className="link-button" onClick={() => openThreadNamed(wakeFailed.thread)}>{tried === undefined ? wakeFailed.thread : threadLabel(tried)}</button></span>

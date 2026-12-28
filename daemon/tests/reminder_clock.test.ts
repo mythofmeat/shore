@@ -1,5 +1,5 @@
 import { describe, expect, spyOn, test } from "bun:test";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { runReminderCheck } from "../src/autonomy/reminder_check.ts";
@@ -10,12 +10,13 @@ import { emptyCatalog } from "../src/config/models.ts";
 import { ProviderRegistry } from "../src/config/providers.ts";
 import { readReminders, upcoming, writeReminders, type ReminderRecord } from "../src/engine/reminders.ts";
 import { writeProjects } from "../src/engine/projects.ts";
-import type { NewThread } from "../src/engine/threads.ts";
+import type { ModelledThread, NewThread } from "../src/engine/threads.ts";
 import type { WakeEnd, WakeStanding } from "../src/engine/wake_standing.ts";
 import { shoreLog } from "../src/log.ts";
 import { initializeDatabase } from "../src/storage/database.ts";
 import { Texts } from "../src/texts/texts.ts";
 import { characterWorkspace } from "../src/tools/character_workspace.ts";
+import { required } from "../src/util/required.ts";
 import { promptedAppConfig } from "./support/prompt_list.ts";
 import { testTmp } from "./support/tmp.ts";
 
@@ -40,7 +41,8 @@ async function world(options: { enabled?: boolean; checkLimitMs?: number } = {})
   const workspace = characterWorkspace(config, "ada").dir;
   await mkdir(join(workspace, "garden"), { recursive: true });
   const taken: string[] = ["main"];
-  const seen = { made: [] as [string, NewThread][], woken: [] as [string, string, number][], agains: [] as boolean[], readied: [] as [string, string][], notices: [] as [string, string][], changed: [] as string[], asked: [] as string[] };
+  const pause: { why: string | undefined } = { why: undefined };
+  const seen = { gated: [] as ModelledThread[], made: [] as [string, NewThread][], woken: [] as [string, string, number][], agains: [] as boolean[], readied: [] as [string, string][], notices: [] as [string, string][], changed: [] as string[], asked: [] as string[] };
   const wrote: Record<string, string> = {};
   const archived = new Set<string>();
   const quiet = new Set<string>();
@@ -51,6 +53,7 @@ async function world(options: { enabled?: boolean; checkLimitMs?: number } = {})
     config: () => config,
     threads: () => taken.map((id) => ({ id, created_at: ISO, ...(archived.has(id) ? { archived: ISO } : {}), ...(quiet.has(id) ? { quiet: true as const } : {}) })),
     createThread: async (_character, id, made) => { taken.push(id); quiet.add(id); seen.made.push([id, made]); },
+    paused: async (_character, thread) => { seen.gated.push(thread); return pause.why; },
     wake: async (_character, thread, text, limit, again) => {
       seen.woken.push([thread, text, limit]);
       seen.agains.push(again);
@@ -69,7 +72,7 @@ async function world(options: { enabled?: boolean; checkLimitMs?: number } = {})
     now: () => NOW + 30_000,
   };
   return {
-    config, dirs, workspace, seen, taken, wrote, deps, archived, quiet, standings,
+    config, dirs, workspace, seen, taken, wrote, deps, archived, quiet, standings, pause,
     clock: new ReminderClock(deps),
     endWith: (thread: string, ...given: (WakeEnd | Error)[]) => { ends[thread] = given; },
     whileWaking: (act: (thread: string) => void | Promise<void>) => { during = act; },
@@ -169,6 +172,27 @@ describe("a reminder going off", () => {
       expect(w.seen.agains, "each is a first try").toEqual([false, false]);
     } finally {
       logged.mockRestore();
+    }
+  });
+
+  test("that was cancelled, or moved to later, while an earlier reminder's wake ran wakes no one, whether it goes off once or again", async () => {
+    const w = await world();
+    const kept = reminder(1, "2026-11-18T09:00:00.000Z", "First", { every: "1d" });
+    const later = [reminder(4, "2026-11-18T18:00:00.000Z", "Moved", { every: "1h" }), reminder(5, "2026-11-18T18:00:00.000Z", "Moved once")];
+    w.reminders([kept, ...["Cancelled", "Cancelled once", "Moved", "Moved once"].map((note, index) => reminder(index + 2, "2026-11-18T10:00:00.000Z", note, index % 2 === 0 ? { every: "1h" } : {}))]);
+    w.whileWaking(() => { w.reminders([{ ...kept, at: "2026-11-19T09:00:00.000Z" }, ...later]); });
+    await w.clock.ring("ada", NOW);
+    expect([w.seen.woken.map(([thread]) => thread), w.left().slice(1)]).toEqual([["first"], later]);
+  });
+
+  test("that is cancelled while its check runs, or while Shore looks whether wakes are paused, wakes no one, whether it goes off once or again", async () => {
+    for (const every of [{}, { every: "1h" }]) {
+      const w = await world();
+      const gate = w.deps.paused;
+      w.deps.paused = async (character, thread) => { w.reminders([]); return await gate(character, thread); };
+      w.reminders([reminder(1, ISO, "Water", every)]);
+      await w.clock.ring("ada", NOW);
+      expect([w.seen.gated.length, w.seen.made, w.seen.woken, w.left()]).toEqual([1, [], [], []]);
     }
   });
 
@@ -339,6 +363,14 @@ describe("a reminder that goes off once", () => {
     });
   });
 
+  test("and was made to repeat while it was being tried again finishes that, and is back on the list for its next time", async () => {
+    const w = await world();
+    w.taken.push("water");
+    w.reminders([reminder(1, ISO, "Water", { every: "1h", waking: { thread: "water", rang: ISO, tries: 1, failed: { at: ISO, text: "no internet" } } })]);
+    await w.clock.ring("ada", NOW);
+    expect([w.seen.woken.map(([thread]) => thread), w.left(), w.shown(), w.seen.changed]).toEqual([["water"], [reminder(1, "2026-11-18T15:32:00.000Z", "Water", { every: "1h" })], [1], ["the list", "the list"]]);
+  });
+
   test("cancelled while its wake runs stays cancelled when that fails, and one cancelled while an earlier reminder rang isn't woken for", async () => {
     await quietly(async () => {
       const w = await world();
@@ -358,6 +390,147 @@ describe("a reminder that goes off once", () => {
       await w.clock.ring("ada", NOW);
       expect(w.left()[0]?.waking?.failed?.text).toBe(`${"x".repeat(500)}… [truncated]`);
     });
+  });
+});
+
+describe("a reminder that comes due while wakes are paused", () => {
+  const FULL = "Claude 5-hour limit is at 100% (limit 100%, background work paused); resets 2026-11-18 5:00 PM";
+  const later = (minutes: number) => NOW + minutes * 60_000;
+
+  test("that goes off once waits on the list, with why and without a thread, until they no longer are, and then wakes the character, saying it is late and why", async () => {
+    const w = await world();
+    const set = reminder(1, "2026-11-18T14:29:55.000Z", "Water");
+    w.reminders([set]);
+    w.pause.why = FULL;
+    await w.clock.ring("ada", NOW);
+    const waiting = { ...set, waking: { rang: ISO, tries: 0, paused: FULL } };
+    expect([w.left(), w.shown(), w.seen.made, w.seen.woken, w.seen.changed]).toEqual([[waiting], [1], [], [], ["the list"]]);
+    for (const minutes of [1, 30, 149]) await w.clock.ring("ada", later(minutes));
+    expect([w.left(), w.seen.changed], "it is asked about again without anyone being told of it").toEqual([[waiting], ["the list"]]);
+    w.pause.why = undefined;
+    await w.clock.ring("ada", later(150));
+    expect(w.seen.woken).toEqual([["water", opening({ id: 1, note: "Water", late: `It is now Wednesday 2026-11-18 · 5:00 PM; waking you failed until now (${FULL}).` }), 90_000]]);
+    expect([w.seen.made.map(([, made]) => made.wake?.at), w.seen.agains, w.left()]).toEqual([[ISO], [false], []]);
+  });
+
+  test("again and again waits too, wakes the character once however often it would have gone off, as if it had only just come due, and goes off next at its usual time", async () => {
+    const w = await world();
+    const set = reminder(1, "2026-11-18T14:00:00.000Z", "Water", { every: "1h" });
+    w.reminders([set]);
+    w.pause.why = FULL;
+    for (const minutes of [0, 60, 120]) await w.clock.ring("ada", later(minutes));
+    expect([w.left(), w.seen.made, w.seen.woken, w.seen.changed]).toEqual([[{ ...set, waking: { rang: ISO, tries: 0, paused: FULL } }], [], [], ["the list"]]);
+    w.pause.why = undefined;
+    await w.clock.ring("ada", later(150));
+    await w.clock.ring("ada", later(150));
+    expect(w.seen.woken.map(([thread, text]) => [thread, text])).toEqual([["water", opening({ id: 1, every: "1h", note: "Water" }).replace("2:30 PM", "5:00 PM")]]);
+    expect([w.left(), w.seen.agains, w.seen.changed.slice(1, 3)]).toEqual([[{ ...set, at: "2026-11-18T18:00:00.000Z" }], [false], ["the list", "water"]]);
+    expect(w.seen.made.map(([, made]) => made.wake?.at)).toEqual(["2026-11-18T17:00:00.000Z"]);
+  });
+
+  test("has its check run, waits only when that calls for a wake, and isn't checked again before the character has woken with what it printed", async () => {
+    const w = await world();
+    const runs = join(w.workspace, "runs");
+    const counted = `echo "$SHORE_REMINDER" >> ${runs}; grep -c "$SHORE_REMINDER" ${runs}`;
+    w.reminders([
+      reminder(1, "2026-11-18T14:00:00.000Z", "Quiet", { every: "1h", check: `echo 1 >> ${runs}` }),
+      reminder(2, "2026-11-18T14:00:00.000Z", "Prints", { every: "1h", check: counted }),
+      reminder(3, "2026-11-18T14:00:00.000Z", "Prints once", { check: counted }),
+      reminder(4, "2026-11-18T14:00:00.000Z", "Fails", { every: "1h", check: "exit 3" }),
+      reminder(5, "2026-11-18T14:00:00.000Z", "Fails once", { check: "exit 3" }),
+    ]);
+    w.pause.why = FULL;
+    await w.clock.ring("ada", NOW);
+    await w.clock.ring("ada", later(5));
+    expect((await readFile(runs, "utf8")).split("\n")).toEqual(["1", "2", "3", ""]);
+    expect(w.left().map(({ id, at, failed, waking }) => [id, at, failed?.text, waking])).toEqual([
+      [1, "2026-11-18T15:00:00.000Z", undefined, undefined],
+      [2, "2026-11-18T14:00:00.000Z", undefined, { rang: ISO, tries: 0, output: "1", paused: FULL }],
+      [3, "2026-11-18T14:00:00.000Z", undefined, { rang: ISO, tries: 0, output: "1", paused: FULL }],
+      [4, "2026-11-18T15:00:00.000Z", "exited with status 3", undefined],
+      [5, "2026-11-18T14:00:00.000Z", undefined, { rang: ISO, tries: 0, check_failed: "exited with status 3", paused: FULL }],
+    ]);
+    w.pause.why = undefined;
+    await w.clock.ring("ada", later(10));
+    const late = `It is now Wednesday 2026-11-18 · 2:40 PM; waking you failed until now (${FULL}).`;
+    expect(w.seen.woken.map(([, text]) => text)).toEqual([
+      opening({ id: 2, every: "1h", note: "Prints", output: "1" }).replace("2:30 PM", "2:40 PM"),
+      opening({ id: 3, note: "Prints once", output: "1", late }),
+      opening({ id: 5, note: "Fails once", check: "exit 3", failed: "exited with status 3", late }),
+    ]);
+    await w.clock.ring("ada", later(30));
+    expect(w.seen.woken.at(-1)?.[1], "its check runs again at its next time").toContain("[Check command output:]\n2\n");
+  });
+
+  test("and whose wake had failed waits without using up a try, and is then tried again in its thread", async () => {
+    const logged = spyOn(shoreLog, "error").mockImplementation(() => {});
+    try {
+      const w = await world();
+      w.reminders([reminder(1, ISO, "Water")]);
+      w.endWith("water", { kind: "failed", problem: "no internet" }, { kind: "failed", problem: "still none" });
+      await w.clock.ring("ada", NOW);
+      const failed = required(w.left()[0]);
+      w.pause.why = FULL;
+      for (let minutes = 2; minutes < 200; minutes += 1) await w.clock.ring("ada", later(minutes));
+      expect(w.left()).toEqual([{ ...failed, waking: { ...required(failed.waking), paused: FULL } }]);
+      w.pause.why = undefined;
+      await w.clock.ring("ada", later(200));
+      expect(w.seen.readied).toEqual([["water", opening({ id: 1, note: "Water", late: `It is now Wednesday 2026-11-18 · 5:50 PM; waking you failed until now (${FULL}).` })]]);
+      expect([w.seen.agains, w.seen.made.length]).toEqual([[false, true], 1]);
+      expect(w.left()[0]?.waking, "it failed again, and nothing says it is paused").toEqual({ thread: "water", rang: ISO, tries: 2, failed: { at: new Date(NOW + 30_000).toISOString(), text: "still none" } });
+      w.standings["water"] = "cut_off";
+      w.pause.why = FULL;
+      await w.clock.ring("ada", later(300));
+      w.pause.why = undefined;
+      await w.clock.ring("ada", later(301));
+      expect(w.seen.woken.at(-1)?.[1], "why it was cut off, not why it waited").toBe("[You were cut off here before you had finished with reminder #1 (still none). It's Wednesday 2026-11-18 · 7:31 PM, and you've been woken again. Carry on from where you stopped.]");
+      expect(w.left()).toEqual([]);
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
+  test("says why it waits now, when that has changed", async () => {
+    const w = await world();
+    w.reminders([reminder(1, ISO, "Water")]);
+    for (const why of [FULL, "budget \"daily\" is over its day limit ($5.02/$5.00); resets 2026-11-19 12:00 AM"]) {
+      w.pause.why = why;
+      await w.clock.ring("ada", later(1));
+      expect(w.left()[0]?.waking?.paused).toBe(why);
+    }
+    expect(w.seen.changed).toEqual(["the list", "the list"]);
+  });
+
+  test("is judged by the thread it will be answered in: its own once it has one, or else a new one in its project if that is live", async () => {
+    const w = await world();
+    writeProjects(w.dirs.data, "ada", { version: 1, projects: [
+      { id: "garden", name: "Garden", created_at: ISO, created_by: "user", history: [] },
+      { id: "old", name: "Old", created_at: ISO, created_by: "user", archived: ISO, history: [] },
+    ] });
+    w.taken.push("sweep", "gone");
+    w.archived.add("gone");
+    w.reminders([
+      reminder(1, ISO, "Water", { project: "garden" }),
+      reminder(2, ISO, "Dust", { project: "old" }),
+      reminder(3, ISO, "Sweep", { project: "garden", waking: { thread: "sweep", rang: ISO, tries: 1 } }),
+      reminder(4, ISO, "Mop", { project: "garden", waking: { thread: "gone", rang: ISO, tries: 1 } }),
+    ]);
+    w.pause.why = FULL;
+    await w.clock.ring("ada", NOW);
+    expect(w.seen.gated).toEqual([{ project: "garden" }, {}, { id: "sweep", created_at: ISO }, { project: "garden" }] as ModelledThread[]);
+    expect(w.left().map((each) => each.waking?.paused)).toEqual([FULL, FULL, FULL, FULL]);
+  });
+
+  test("doesn't wait when the character had already answered in its thread, since no wake is needed", async () => {
+    const w = await world();
+    w.taken.push("water");
+    w.quiet.add("water");
+    w.standings["water"] = "answered";
+    w.wrote["water"] = "Watered.";
+    w.reminders([reminder(1, ISO, "Water", { waking: { thread: "water", rang: ISO, tries: 1, running: "a daemon that crashed" } })]);
+    w.pause.why = FULL;
+    await w.clock.ring("ada", NOW);
+    expect([w.seen.woken, w.seen.notices, w.left()]).toEqual([[], [["water", "Watered."]], []]);
   });
 });
 
