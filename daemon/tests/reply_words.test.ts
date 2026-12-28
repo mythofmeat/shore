@@ -47,6 +47,7 @@ describe("the words of a reply that called tools, edited as one text", () => {
     ["the opening taken out, both lines after it changed, and a line added", ["The beds by the wall are dry.", "I'll water them now.", "One moment.", DONE].join("\n"), [CALL, `The beds by the wall are dry.\nI'll water them now.\nOne moment.${CALL}`, DONE]],
     ["a change in the first and last part, and a line added", ["Let me see.", "One moment.", DRY, DONE.replace("south", "north")].join("\n"), [`Let me see.\nOne moment.${CALL}`, `${DRY}${CALL}`, DONE.replace("south", "north")]],
     ["a line that grew, between two that were taken out", ["The bed by the wall is dry, and so is the one by the shed.", DONE].join("\n"), [CALL, `The bed by the wall is dry, and so is the one by the shed.${CALL}`, DONE]],
+    ["a line changed in its middle, and the ones after it taken out", WORDS.replace("I'll water", "I'd better soak").replace("Done.\n\n", ""), [`${LOOK}${CALL}`, `${DRY.replace("I'll water", "I'd better soak")}${CALL}`, "The beans go in the south bed."]],
     ["a line split in two", WORDS.replace("the wall is", "the wall\nis"), [`${LOOK}${CALL}`, `${DRY.replace("the wall is", "the wall\nis")}${CALL}`, DONE]],
     ["two lines joined", WORDS.replace("dry.\nI'll", "dry. I'll"), [`${LOOK}${CALL}`, `${DRY.replace("\n", " ")}${CALL}`, DONE]],
   ])("each go where the words they replace stood: %s", (_, words, expected) => {
