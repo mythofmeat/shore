@@ -127,6 +127,9 @@
     "The character replies again after some pings": [
       "daemon/tests/keepalive.test.ts: real activity gives the count back and resumes"
     ],
+    "A new thread is given its name after the first reply": [
+      "daemon/tests/keepalive.test.ts: a call on the chat model that isn't a reply, such as the one that names a new thread, leaves the ping where it was"
+    ],
     "The user opens another thread while one is kept warm": [
       "daemon/tests/cached_request_refresh.test.ts: the cache is invalidated and keepalive disarmed before refresh returns, and no rebuild has started",
       "daemon/tests/daemon_run.test.ts: stops paying to keep the archived thread warm, and leaves another thread's cache slot alone"
@@ -137,6 +140,15 @@
     "The user changes the model while a cache is kept warm": [
       "daemon/tests/keepalive.test.ts: switching away stops the old model's pings before any message",
       "daemon/tests/keepalive.test.ts: the first message on the new model arms it, and only it"
+    ],
+    "The daemon restarts before the next ping": [
+      "daemon/tests/daemon_run.test.ts: a cache that was being kept warm is pinged when it would have been, unless what the character is sent has changed",
+      "daemon/tests/keepalive.test.ts: is for the thread it was, and its ping is sent when due with that thread's request, rebuilt only then"
+    ],
+    "After the restart there is nothing left to keep warm": [
+      "daemon/tests/daemon_run.test.ts: a cache that was being kept warm is pinged when it would have been, unless what the character is sent has changed",
+      "daemon/tests/keepalive.test.ts: is refused once its warm is a whole interval old, and leaves the schedule as it was",
+      "daemon/tests/keepalive.test.ts: sends no ping when the prompt or the tools have changed since, or the thread can't be sent as it is"
     ],
     "A ping finds the cache cold": [
       "daemon/tests/keepalive.test.ts: a cold ping disarms instead of retrying"
@@ -151,7 +163,8 @@
       "daemon/tests/keepalive.test.ts: a failed ping gives up once the warm it was keeping is past the interval plus five minutes"
     ],
     "The user stops Shore while a cache is kept warm": [
-      "daemon/tests/keepalive.test.ts: sends nothing while Shore is stopped, and after a stop waits for a new reply to arm it again"
+      "daemon/tests/keepalive.test.ts: sends nothing while Shore is stopped, and after a stop waits for a new reply to arm it again",
+      "daemon/tests/keepalive.test.ts: is refused while Shore is stopped, and lets go of its thread when it is dropped"
     ],
     "The provider keeps the conversation itself": [
       "daemon/tests/keepalive.test.ts: is armed with no cadence, so a reply schedules no ping and none is ever sent, while the same request on another provider is pinged"

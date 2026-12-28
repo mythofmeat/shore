@@ -50,6 +50,11 @@ Feature: Keeping a prompt cache warm
       Then the next ping is due 55 minutes after that reply
       And three pings may follow it
 
+    Scenario: A new thread is given its name after the first reply
+      Given ada's model has cache_keepalive = "55m"
+      When ada has replied in a new thread, and the model has then given the thread a name
+      Then the next ping is still due 55 minutes after that reply
+
     Scenario: The user opens another thread while one is kept warm
       Given the cache of "Garden" is kept warm
       When the user opens "Roof"
@@ -65,6 +70,23 @@ Feature: Keeping a prompt cache warm
       Given the cache of "Garden" is kept warm
       When the user gives ada another model
       Then no ping is sent to either model until ada has replied with the new one
+
+  Rule: A cache that is kept warm still is after the daemon restarts
+
+    Scenario: The daemon restarts before the next ping
+      Given the cache of "Garden" is kept warm, and the next ping is due at 12:55
+      When the daemon restarts at 12:30
+      Then a ping is sent at 12:55, with "Garden" as it stands
+
+    Scenario Outline: After the restart there is nothing left to keep warm
+      Given the cache of "Garden" is kept warm
+      When the daemon <restarts>
+      Then no ping is sent until ada has replied again
+
+      Examples:
+        | restarts                                           |
+        | is started again only after the next ping was due  |
+        | restarts, and ada has other tools than before      |
 
   Rule: Shore stops paying for pings that do no good
 

@@ -10,7 +10,7 @@ import { shoreLog } from "./log.ts";
 import { mkdirSync, rmSync } from "node:fs";
 
 import { KeepaliveService, startKeepaliveTimer } from "./cache/keepalive.ts";
-import { LastRequestCache } from "./cache/last_request.ts";
+import { LastRequestCache, type KeepaliveReprime } from "./cache/last_request.ts";
 import { CachedRequestRefresher } from "./cache/refresh.ts";
 import { AutonomyService, startAutonomyTimer } from "./autonomy/service.ts";
 import { ReminderClock, type ReminderClockDeps } from "./autonomy/reminder_clock.ts";
@@ -210,6 +210,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<ShoreRunti
       ledgerPath: rustJoin(config.dirs.data, "shore.db"),
       runActivity: async (run) => await snapshotGate.withActivity(run),
       paused: () => halt.halted,
+      rebuild: async (character, thread) => { await reprime(character, thread); },
     },
   );
   halt.onChange((state) => { if (state.halted) keepalive.disarmAll(); });
@@ -232,20 +233,22 @@ export async function createRuntime(options: RuntimeOptions): Promise<ShoreRunti
   });
   await reconnectMcp();
 
+  const reprime = async (character: string, thread: string | undefined): Promise<KeepaliveReprime> => await cache.reprimeFromDisk(
+    character,
+    config.dirs.data,
+    registry.effectiveConfig(character),
+    {
+      mcpRegistry: mcp,
+      ...(thread === undefined ? {} : { thread }),
+      ...(options.env === undefined ? {} : { env: options.env }),
+    },
+  );
+
   const cacheRefresh = new CachedRequestRefresher({
     disarm: (character) => { keepalive.disarm(character); },
     invalidate: (character, reason) => { cache.invalidate(character, reason); },
     changesTo: (character) => cache.changesTo(character),
-    rebuild: async (character, thread) => await snapshotGate.withActivity(async () => await cache.reprimeFromDisk(
-      character,
-      config.dirs.data,
-      registry.effectiveConfig(character),
-      {
-        mcpRegistry: mcp,
-        ...(thread === undefined ? {} : { thread }),
-        ...(options.env === undefined ? {} : { env: options.env }),
-      },
-    )),
+    rebuild: async (character, thread) => await snapshotGate.withActivity(async () => await reprime(character, thread)),
   });
 
   let wake: ReminderClockDeps["wake"] | undefined;

@@ -65,8 +65,16 @@ export function takesPings(sdk: Sdk): boolean {
 
 export type PingSender = (req: SidecarRequest) => Promise<GenerateResponse>;
 
+interface KeptWarm {
+  thread: string;
+  prompt: string;
+}
+
+export type KeepaliveSchedule = KeepaliveSnapshot & KeptWarm;
+
 interface Entry {
   keepalive: CacheKeepalive;
+  kept: KeptWarm | undefined;
   prefix: KeepalivePrefix | undefined;
   inFlight: boolean;
   armedFingerprint: string | undefined;
@@ -89,15 +97,22 @@ function haltKey(req: Pick<SidecarRequest, "sdk" | "model" | "provider_key">): s
   return JSON.stringify([req.provider_key ?? req.sdk, req.sdk, req.model]);
 }
 
+function fingerprintOf(shape: unknown): string {
+  return createHash("sha256").update(JSON.stringify(shape)).digest("hex");
+}
+
 export function prefixFingerprint(req: {
   system?: SystemContent | undefined;
   messages: readonly WireMessage[];
 }): string {
-  const shape = [
+  return fingerprintOf([
     (req.system ?? []).map((b) => b.text),
     req.messages.map((m) => [m.role, JSON.stringify(m.content)]),
-  ];
-  return createHash("sha256").update(JSON.stringify(shape)).digest("hex");
+  ]);
+}
+
+export function promptFingerprint({ system, tools }: Pick<SidecarRequest, "system" | "tools">): string {
+  return fingerprintOf([(system ?? []).map((b) => b.text), tools ?? []]);
 }
 
 export function prefixIsStale(entry: {
@@ -146,10 +161,13 @@ export interface KeepaliveCallLabels {
   windowSecs?: number;
 }
 
+export type RequestRebuild = (character: string, thread: string) => Promise<void>;
+
 export interface KeepaliveServiceOptions {
   ledgerPath?: string;
   runActivity?: <T>(run: () => Promise<T>) => Promise<T>;
   paused?: () => boolean;
+  rebuild?: RequestRebuild;
 }
 
 export function buildKeepalivePing(
@@ -191,6 +209,7 @@ export class KeepaliveService {
   readonly #ledgerPath: string | undefined;
   readonly #runActivity: <T>(run: () => Promise<T>) => Promise<T>;
   readonly #paused: () => boolean;
+  readonly #rebuild: RequestRebuild;
   #sink: KeepaliveEventSink | undefined;
   readonly #halts = new Map<string, KeepaliveHalt>();
   #lastHalt: KeepaliveHalt | undefined;
@@ -205,6 +224,7 @@ export class KeepaliveService {
     this.#ledgerPath = opts.ledgerPath;
     this.#runActivity = opts.runActivity ?? (async (run) => await run());
     this.#paused = opts.paused ?? (() => false);
+    this.#rebuild = opts.rebuild ?? (async () => {});
   }
 
   #labels(entry: Entry): KeepaliveCallLabels {
@@ -262,6 +282,7 @@ export class KeepaliveService {
     const character = prefix.context?.character;
     if (character === undefined) return;
     const entry = this.#entryFor(character);
+    entry.kept = { thread: prefix.context?.thread ?? MAIN_THREAD, prompt: promptFingerprint(prefix) };
     entry.prefix = prefix;
     entry.armedFingerprint = prefixFingerprint(prefix);
     entry.lastCallFingerprint = undefined;
@@ -274,6 +295,7 @@ export class KeepaliveService {
   disarm(character: string): void {
     const entry = this.#entries.get(character);
     if (entry === undefined) return;
+    entry.kept = undefined;
     entry.prefix = undefined;
     entry.keepalive.onCacheInvalidated();
   }
@@ -296,16 +318,14 @@ export class KeepaliveService {
     }
     if (callType === "keepalive" || callType === "wake_tool_loop") return;
     const entry = this.#entryFor(character);
-    const armed = entry.prefix;
-    const elsewhere = identity !== undefined && armed !== undefined && haltKey(identity) !== haltKey(armed);
-    if (fingerprint !== undefined && armed?.model === model && !elsewhere) {
-      entry.lastCallFingerprint = fingerprint;
-    }
     if (usage !== undefined && usage.cache_read_tokens > 0 && readsFromMissedModel(entry, model, identity)) {
       entry.missedOn = undefined;
     }
-    if (elsewhere) return;
-    entry.keepalive.onCacheWarmed(model, this.#now(), callType === "message" || callType === "tool_loop");
+    if (callType !== "message" && callType !== "tool_loop") return;
+    const armed = entry.prefix;
+    if (identity !== undefined && armed !== undefined && haltKey(identity) !== haltKey(armed)) return;
+    if (fingerprint !== undefined && armed?.model === model) entry.lastCallFingerprint = fingerprint;
+    entry.keepalive.onCacheWarmed(model, this.#now());
   }
 
   #observeWake(
@@ -330,9 +350,7 @@ export class KeepaliveService {
   }
 
   warmThread(character: string): string | undefined {
-    const prefix = this.#entries.get(character)?.prefix;
-    if (prefix === undefined) return undefined;
-    return prefix.context?.thread ?? MAIN_THREAD;
+    return this.#entries.get(character)?.kept?.thread;
   }
 
   warmedAt(character: string, thread: string): number | undefined {
@@ -422,12 +440,18 @@ export class KeepaliveService {
     );
   }
 
-  restore(character: string, snapshot: KeepaliveSnapshot): boolean {
-    return this.#entryFor(character).keepalive.restore(snapshot, this.#now());
+  restore(character: string, { thread, prompt, ...snapshot }: KeepaliveSchedule): boolean {
+    if (this.#paused()) return false;
+    const entry = this.#entryFor(character);
+    if (!entry.keepalive.restore(snapshot, this.#now())) return false;
+    entry.kept = { thread, prompt };
+    return true;
   }
 
-  scheduleFor(character: string): KeepaliveSnapshot | undefined {
-    return this.#entries.get(character)?.keepalive.snapshot();
+  scheduleFor(character: string): KeepaliveSchedule | undefined {
+    const entry = this.#entries.get(character);
+    const snapshot = entry?.keepalive.snapshot();
+    return snapshot === undefined || entry?.kept === undefined ? undefined : { ...snapshot, ...entry.kept };
   }
 
   #entryFor(character: string): Entry {
@@ -435,6 +459,7 @@ export class KeepaliveService {
     if (existing !== undefined) return existing;
     const entry: Entry = {
       keepalive: new CacheKeepalive(DEFAULT_KEEPALIVE_PINGS),
+      kept: undefined,
       prefix: undefined,
       inFlight: false,
       armedFingerprint: undefined,
@@ -458,6 +483,20 @@ export class KeepaliveService {
   }
 
   async #pingInner(character: string, entry: Entry): Promise<void> {
+    const { kept } = entry;
+    if (entry.prefix === undefined && kept !== undefined) {
+      try {
+        await this.#rebuild(character, kept.thread);
+      } catch (e) {
+        shoreLog.warn(`shore: could not rebuild the cached request for ${character}: ${String(e)}`);
+      }
+    }
+    if (entry.keepalive.tick(this.#now()) !== "ping") return;
+    if (entry.kept?.prompt !== kept?.prompt) {
+      shoreLog.info(`shore: no keepalive ping for ${character} until the next reply, because the prompt or tools have changed since the last one`);
+      entry.keepalive.onCacheInvalidated();
+      return;
+    }
     const prefix = entry.prefix;
     if (prefix === undefined) return this.#skip(character, entry, "no cached request");
 

@@ -10,7 +10,10 @@ import { testTmp } from "./support/tmp.ts";
 const T0 = Date.UTC(2026, 9, 30, 12);
 const HOUR = 3_600_000;
 
+const KEPT = { thread: "main", prompt: "as it was sent" };
 const WHOLE = {
+  keepalive_thread: "main",
+  keepalive_prompt: "as it was sent",
   keepalive_model: "claude-fixture",
   keepalive_interval_ms: 240_000,
   keepalive_last_warm_at: "2026-10-30T11:00:00+00:00",
@@ -22,12 +25,12 @@ function file(fields: Record<string, unknown>): string {
 }
 
 test("what a character's keepalive keeps comes back from its state file as it was written, and nothing else is written", () => {
-  const kept: AutonomyStateFile = { keepalive: { model: "claude-fixture", identity: "key-1", intervalMs: 240_000, lastWarmAt: T0 - HOUR, lastActiveAt: T0 - HOUR - 60_000, pingsSent: 2, maxPings: 6 } };
+  const kept: AutonomyStateFile = { keepalive: { thread: "side", prompt: "as it was sent", model: "claude-fixture", identity: "key-1", intervalMs: 240_000, lastWarmAt: T0 - HOUR, lastActiveAt: T0 - HOUR - 60_000, pingsSent: 2, maxPings: 6 } };
   expect(decodeState(encodeState(kept))).toEqual(kept);
   const none: AutonomyStateFile = { keepalive: undefined };
   expect(decodeState(encodeState(none))).toEqual(none);
   expect(JSON.parse(encodeState(none))).toEqual({
-    version: STATE_VERSION, keepalive_model: null, keepalive_identity: null, keepalive_interval_ms: null,
+    version: STATE_VERSION, keepalive_thread: null, keepalive_prompt: null, keepalive_model: null, keepalive_identity: null, keepalive_interval_ms: null,
     keepalive_last_warm_at: null, keepalive_last_active_at: null, keepalive_pings_sent: null, keepalive_max_pings: null,
   });
   expect(encodeState(none)).toStartWith(`{\n  "version": ${String(STATE_VERSION)},\n`);
@@ -46,7 +49,7 @@ test("a character's state file is written when its keepalive schedule changes, a
   });
   await runner.persist();
   expect(existsSync(statePath), "nothing has changed yet").toBe(false);
-  const schedule = { model: "claude-fixture", intervalMs: 240_000, lastWarmAt: T0, lastActiveAt: T0 };
+  const schedule = { ...KEPT, model: "claude-fixture", intervalMs: 240_000, lastWarmAt: T0, lastActiveAt: T0 };
   runner.setKeepaliveSchedule(schedule);
   await runner.persist();
   expect(decodeState(encodeState({ keepalive: schedule }))).toEqual(runner.snapshot());
@@ -64,15 +67,15 @@ test("a character's state file is written when its keepalive schedule changes, a
 
 test("a state file from when Shore had wakes of its own is read for its keepalive, and the rest is let go", () => {
   const old = decodeState(JSON.stringify({ version: 4, ticks_without_user: 1, last_user_at: "2026-10-30T11:00:00+00:00", forced_dormant: true, ...WHOLE }));
-  expect(old).toEqual({ keepalive: { model: "claude-fixture", intervalMs: 240_000, lastWarmAt: T0 - HOUR, lastActiveAt: T0 - HOUR - 60_000 } });
+  expect(old).toEqual({ keepalive: { ...KEPT, model: "claude-fixture", intervalMs: 240_000, lastWarmAt: T0 - HOUR, lastActiveAt: T0 - HOUR - 60_000 } });
 });
 
-test("a saved keepalive schedule is read back only when its model, interval and both times are all there, and its counts only when they are numbers", () => {
-  expect(decodeState(file(WHOLE))?.keepalive).toEqual({ model: "claude-fixture", intervalMs: 240_000, lastWarmAt: T0 - HOUR, lastActiveAt: T0 - HOUR - 60_000 });
+test("a saved keepalive schedule is read back only when its thread, prompt, model, interval and both times are all there, and its counts only when they are numbers", () => {
+  expect(decodeState(file(WHOLE))?.keepalive).toEqual({ ...KEPT, model: "claude-fixture", intervalMs: 240_000, lastWarmAt: T0 - HOUR, lastActiveAt: T0 - HOUR - 60_000 });
   for (const missing of Object.keys(WHOLE)) {
     expect(decodeState(file(Object.fromEntries(Object.entries(WHOLE).filter(([key]) => key !== missing))))?.keepalive, missing).toBeUndefined();
   }
   expect(decodeState(file({ ...WHOLE, keepalive_last_warm_at: "not a time" }))?.keepalive).toBeUndefined();
   expect(decodeState(file({ ...WHOLE, keepalive_interval_ms: "240000" }))?.keepalive).toBeUndefined();
-  expect(decodeState(file({ ...WHOLE, keepalive_identity: 3, keepalive_pings_sent: "2", keepalive_max_pings: null }))?.keepalive).toEqual({ model: "claude-fixture", intervalMs: 240_000, lastWarmAt: T0 - HOUR, lastActiveAt: T0 - HOUR - 60_000 });
+  expect(decodeState(file({ ...WHOLE, keepalive_identity: 3, keepalive_pings_sent: "2", keepalive_max_pings: null }))?.keepalive).toEqual({ ...KEPT, model: "claude-fixture", intervalMs: 240_000, lastWarmAt: T0 - HOUR, lastActiveAt: T0 - HOUR - 60_000 });
 });

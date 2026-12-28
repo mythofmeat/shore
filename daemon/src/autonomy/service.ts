@@ -1,13 +1,9 @@
 import { shoreLog } from "../log.ts";
 
 import type { ActivityStats } from "./activity.ts";
-import {
-  type KeepaliveHalt,
-  type KeepaliveService,
-} from "../cache/keepalive.ts";
+import type { KeepaliveHalt, KeepaliveSchedule, KeepaliveService } from "../cache/keepalive.ts";
 import { CharacterAutonomy, type AutonomyExecutor } from "./runner.ts";
 import { loadState, STATE_FILENAME, type PersistedKeepalive } from "./state_file.ts";
-import type { KeepaliveSnapshot } from "../cache/schedule.ts";
 
 const AUTONOMY_TICK_MS = 10_000;
 
@@ -26,10 +22,12 @@ interface Entry {
   inFlight: boolean;
 }
 
-function toPersisted(s: KeepaliveSnapshot | undefined): PersistedKeepalive | undefined {
+function toPersisted(s: KeepaliveSchedule | undefined): PersistedKeepalive | undefined {
   return s === undefined
     ? undefined
     : {
+        thread: s.thread,
+        prompt: s.prompt,
         model: s.model,
         ...(s.identity === undefined ? {} : { identity: s.identity }),
         intervalMs: s.interval,
@@ -40,8 +38,10 @@ function toPersisted(s: KeepaliveSnapshot | undefined): PersistedKeepalive | und
       };
 }
 
-function toSnapshot(p: PersistedKeepalive): KeepaliveSnapshot {
+function toSchedule(p: PersistedKeepalive): KeepaliveSchedule {
   return {
+    thread: p.thread,
+    prompt: p.prompt,
     model: p.model,
     ...(p.identity === undefined ? {} : { identity: p.identity }),
     interval: p.intervalMs,
@@ -100,7 +100,7 @@ export class AutonomyService {
 
     const persisted = restored?.keepalive;
     if (persisted !== undefined) {
-      this.#keepalive?.restore(character, toSnapshot(persisted));
+      this.#keepalive?.restore(character, toSchedule(persisted));
     }
   }
 

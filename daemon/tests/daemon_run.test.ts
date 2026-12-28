@@ -215,19 +215,19 @@ class Client {
   }
 }
 
+async function runCommand(client: Client, name: string, args: unknown): Promise<Record<string, unknown>> {
+  client.frames.length = 0;
+  client.send({ type: "command", name, args });
+  return await client.awaitFrame("command_output");
+}
+
+async function finishTurn(client: Client, text: string): Promise<void> {
+  client.frames.length = 0;
+  client.send({ type: "message", rid: text, text, stream: true, images: [] });
+  await client.awaitFrame("request_finished");
+}
+
 describe("archiving a conversation", () => {
-  async function runCommand(client: Client, name: string, args: unknown): Promise<Record<string, unknown>> {
-    client.frames.length = 0;
-    client.send({ type: "command", name, args });
-    return await client.awaitFrame("command_output");
-  }
-
-  async function finishTurn(client: Client, text: string): Promise<void> {
-    client.frames.length = 0;
-    client.send({ type: "message", rid: text, text, stream: true, images: [] });
-    await client.awaitFrame("request_finished");
-  }
-
   const homeArrival = (client: Client): Record<string, unknown> | undefined =>
     client.frames.find((frame) => frame["type"] === "history" && frame["selected_thread"] === "main");
 
@@ -803,6 +803,50 @@ describe("going down", () => {
     await first.done;
     running.length = 0;
     expect(await page(await start(place))).toEqual({ values: { "shore.theme": "fog" } });
+  });
+
+  test("a cache that was being kept warm is pinged when it would have been, unless what the character is sent has changed", async () => {
+    for (const [change, config, pings] of [["nothing", "", 1], ["the tools", "[tools]\nenabled = [\"read\"]\n", 0]] as const) {
+      const place = await layout(MODEL_CONFIG);
+      const sent: SidecarRequest[] = [];
+      const provider = scriptedProvider("hello back");
+      const pinged: SidecarProvider = {
+        stream: (request) => { sent.push(request); return provider.stream(request); },
+        generate: async (request) => {
+          if (request.context?.call_type === "keepalive") sent.push(request);
+          return { model: request.model, content: "", content_blocks: [], finish_reason: "end_turn", usage: { input_tokens: 1, output_tokens: 1, cache_read_tokens: 4096, cache_creation_tokens: 0 }, timing: { total_ms: 1, time_to_first_token_ms: 1 } };
+        },
+      };
+      const before = await start(place, [], { anthropic: pinged });
+      const client = await Client.open(before, "ada", ["request-lifecycle"]);
+      await client.awaitFrame("history");
+      await runCommand(client, "set_model_setting", { key: "cache_keepalive", value: "55m" });
+      await finishTurn(client, "hi");
+      await runCommand(client, "create_thread", { name: "side" });
+      await finishTurn(client, "still in the first one");
+      const due = required(before.runtime.keepalive.nextPingAt("ada"));
+      client.close();
+      before.stop();
+      await before.done;
+
+      await writeFile(place.configPath, MODEL_CONFIG + config);
+      const { keepalive } = (await start(place, [], { anthropic: pinged })).runtime;
+      const restored = required(keepalive.nextPingAt("ada"));
+      expect([keepalive.warmThread("ada"), due - restored < 1000], change).toEqual(["main", true]);
+      const [, reply] = sent.splice(0);
+      const clock = spyOn(Date, "now").mockReturnValue(restored);
+      try {
+        await keepalive.tick();
+      } finally {
+        clock.mockRestore();
+      }
+      expect(sent.map((request) => [request.context?.call_type, request.context?.thread]), change).toEqual(Array.from({ length: pings }, () => ["keepalive", "main"]));
+      for (const ping of sent) {
+        expect([ping.system, ping.tools]).toEqual([required(reply).system, required(reply).tools]);
+        expect(ping.messages.slice(0, required(reply).messages.length)).toEqual(required(reply).messages);
+        expect(JSON.stringify(ping.messages)).toContain("still in the first one");
+      }
+    }
   });
 
   test("the port is free afterwards", async () => {

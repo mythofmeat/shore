@@ -12,7 +12,7 @@ interface RunnerState {
 
 function sameKeepalive(a: PersistedKeepalive | undefined, b: PersistedKeepalive | undefined): boolean {
   if (a === undefined || b === undefined) return a === b;
-  return a.model === b.model && a.identity === b.identity && a.intervalMs === b.intervalMs && a.lastWarmAt === b.lastWarmAt &&
+  return a.thread === b.thread && a.prompt === b.prompt && a.model === b.model && a.identity === b.identity && a.intervalMs === b.intervalMs && a.lastWarmAt === b.lastWarmAt &&
     a.lastActiveAt === b.lastActiveAt && a.pingsSent === b.pingsSent && a.maxPings === b.maxPings;
 }
 

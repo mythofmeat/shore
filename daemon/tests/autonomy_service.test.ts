@@ -13,8 +13,7 @@ import { emptyCatalog } from "../src/config/models.ts";
 import { ProviderRegistry } from "../src/config/providers.ts";
 import { shoreLog } from "../src/log.ts";
 import { readDocument } from "../src/storage/documents.ts";
-import type { KeepaliveService } from "../src/cache/keepalive.ts";
-import type { KeepaliveSnapshot } from "../src/cache/schedule.ts";
+import type { KeepaliveSchedule, KeepaliveService } from "../src/cache/keepalive.ts";
 import { outcomeOf } from "./support/outcome.ts";
 import { until } from "./support/until.ts";
 import { testTmp } from "./support/tmp.ts";
@@ -22,6 +21,7 @@ import { testTmp } from "./support/tmp.ts";
 const MINUTE = 60_000;
 const HOUR = 3_600_000;
 const T0 = Date.UTC(2026, 9, 30, 12);
+const KEPT = { thread: "main", prompt: "as it was sent" };
 
 interface World {
   service: AutonomyService;
@@ -142,16 +142,16 @@ test("each look puts the character's keepalive schedule in its saved state, and 
   const { service, dataDir } = await world();
   await service.runDue();
   expect(readDocument(join(dataDir, STATE_FILENAME))).toBeUndefined();
-  const schedule = { model: "claude-fixture", interval: 4 * MINUTE, last_warm_at: T0, last_active_at: T0 - MINUTE };
+  const schedule = { ...KEPT, model: "claude-fixture", interval: 4 * MINUTE, last_warm_at: T0, last_active_at: T0 - MINUTE };
   service.attachKeepalive(keepaliveFrom(() => schedule));
   await service.runDue();
-  expect(savedState(dataDir)?.keepalive).toEqual({ model: "claude-fixture", intervalMs: 4 * MINUTE, lastWarmAt: T0, lastActiveAt: T0 - MINUTE });
+  expect(savedState(dataDir)?.keepalive).toEqual({ ...KEPT, model: "claude-fixture", intervalMs: 4 * MINUTE, lastWarmAt: T0, lastActiveAt: T0 - MINUTE });
   expect(service.keepaliveHalts("ada")).toEqual([]);
 });
 
 test("a character let go has its keepalive saved and is forgotten, and news of the user for a character Shore doesn't have is let go", async () => {
   const { service, dataDir } = await world();
-  const schedule = { model: "claude-fixture", interval: 4 * MINUTE, last_warm_at: T0, last_active_at: T0 - MINUTE };
+  const schedule = { ...KEPT, model: "claude-fixture", interval: 4 * MINUTE, last_warm_at: T0, last_active_at: T0 - MINUTE };
   service.attachKeepalive(keepaliveFrom(() => schedule));
   await service.unregister("nobody");
   service.onUserMessage("nobody", T0);
@@ -164,7 +164,7 @@ test("a character let go has its keepalive saved and is forgotten, and news of t
 
 test("shutting down saves every character's keepalive", async () => {
   const { service, dataDir } = await world();
-  service.attachKeepalive(keepaliveFrom(() => ({ model: "claude-fixture", interval: 4 * MINUTE, last_warm_at: T0, last_active_at: T0 })));
+  service.attachKeepalive(keepaliveFrom(() => ({ ...KEPT, model: "claude-fixture", interval: 4 * MINUTE, last_warm_at: T0, last_active_at: T0 })));
   await service.shutdown();
   expect(savedState(dataDir)?.keepalive?.model).toBe("claude-fixture");
 });
@@ -193,7 +193,7 @@ test("the autonomy timer looks in on the characters on its own, doesn't keep the
 
 test("registering a character again saves its keepalive schedule first and hands it back to keepalive", async () => {
   const { service, dataDir } = await world();
-  const schedule = { model: "claude-fixture", interval: 4 * MINUTE, last_warm_at: T0, last_active_at: T0 - MINUTE };
+  const schedule = { ...KEPT, model: "claude-fixture", interval: 4 * MINUTE, last_warm_at: T0, last_active_at: T0 - MINUTE };
   const restored: unknown[][] = [];
   service.attachKeepalive({
     onEvent: () => {},
@@ -209,14 +209,14 @@ test("registering a character again saves its keepalive schedule first and hands
 
 test("each change to any part of the keepalive schedule is saved, its going away is saved too, and what was saved is handed back whole", async () => {
   const { service, dataDir, restart } = await world();
-  let schedule: Required<KeepaliveSnapshot> | undefined = { model: "claude-fixture", identity: "acct", interval: 4 * MINUTE, last_warm_at: T0, last_active_at: T0 - MINUTE, pings_sent: 1, max_pings: 3 };
+  let schedule: Required<KeepaliveSchedule> | undefined = { ...KEPT, model: "claude-fixture", identity: "acct", interval: 4 * MINUTE, last_warm_at: T0, last_active_at: T0 - MINUTE, pings_sent: 1, max_pings: 3 };
   const restored: unknown[][] = [];
   service.attachKeepalive(keepaliveFrom(() => schedule, restored));
-  const persisted = (from: Required<KeepaliveSnapshot>) => ({ model: from.model, identity: from.identity, intervalMs: from.interval, lastWarmAt: from.last_warm_at, lastActiveAt: from.last_active_at, pingsSent: from.pings_sent, maxPings: from.max_pings });
+  const persisted = (from: Required<KeepaliveSchedule>) => ({ thread: from.thread, prompt: from.prompt, model: from.model, identity: from.identity, intervalMs: from.interval, lastWarmAt: from.last_warm_at, lastActiveAt: from.last_active_at, pingsSent: from.pings_sent, maxPings: from.max_pings });
 
   await service.runDue();
   expect(savedState(dataDir)?.keepalive).toEqual(persisted(schedule));
-  const changes: Partial<Required<KeepaliveSnapshot>>[] = [{ model: "claude-other" }, { identity: "acct-2" }, { interval: 5 * MINUTE }, { last_warm_at: T0 + MINUTE }, { last_active_at: T0 }, { pings_sent: 2 }, { max_pings: 4 }];
+  const changes: Partial<Required<KeepaliveSchedule>>[] = [{ thread: "side" }, { prompt: "another" }, { model: "claude-other" }, { identity: "acct-2" }, { interval: 5 * MINUTE }, { last_warm_at: T0 + MINUTE }, { last_active_at: T0 }, { pings_sent: 2 }, { max_pings: 4 }];
   for (const change of changes) {
     schedule = { ...schedule, ...change };
     await service.runDue();
@@ -263,7 +263,7 @@ test("the turn bridge passes on, once the character is registered, the user's hi
 
 const savedState = (dataDir: string) => decodeState(readDocument(join(dataDir, STATE_FILENAME)) ?? "");
 
-function keepaliveFrom(schedule: () => KeepaliveSnapshot | undefined, restored: unknown[][] = []): KeepaliveService {
+function keepaliveFrom(schedule: () => KeepaliveSchedule | undefined, restored: unknown[][] = []): KeepaliveService {
   return {
     onEvent: () => {},
     scheduleFor: (character: string) => character === "ada" ? schedule() : undefined,
