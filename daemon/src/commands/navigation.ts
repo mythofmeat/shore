@@ -9,7 +9,7 @@ import {
   pathExists,
   rustJoin,
 } from "../config/dirs.ts";
-import { pendingDeferredEditPaths } from "../memory/deferred_edits.ts";
+import { pendingDeferredEditsIn } from "../memory/deferred_edits.ts";
 import type { CharacterCreated, CharacterDetails, CharacterListing, CharacterPromptView, CharacterSelection } from "../protocol/operations.ts";
 import type { CharacterInfo } from "../protocol/types.ts";
 import type { CharacterWorkspace } from "../tools/character_workspace.ts";
@@ -63,6 +63,7 @@ export interface CharacterInfoContext {
   dataDir: string;
   active: string;
   workspaceFor: (name: string) => CharacterWorkspace;
+  threadsOf: (name: string) => readonly string[];
 }
 
 export async function characterInfo(ctx: CharacterInfoContext, args: Args): Promise<CharacterDetails> {
@@ -77,7 +78,7 @@ export async function characterInfo(ctx: CharacterInfoContext, args: Args): Prom
   const workspace = ctx.workspaceFor(name);
 
   const dataDir = characterDataDir(ctx.dataDir, name);
-  const pending = await pendingDeferredEditPaths(dataDir).catch(() => []);
+  const pending = await pendingDeferredEditsIn(dataDir, ctx.threadsOf(name)).catch(() => []);
 
   return {
     name,

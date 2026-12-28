@@ -69,7 +69,7 @@
     ],
     "The user looks at a character": [
       "daemon/tests/cli_characters.test.ts: character info shows each fact on its own row, the override warned about",
-      "daemon/tests/character_navigation.test.ts: describes the named character, or the active one when none is named, with the listed prompt files its workspace has"
+      "daemon/tests/character_navigation.test.ts: describes the named character, or the active one when none is named, with the listed prompt files its workspace has and the edits that wait in its threads"
     ],
     "The user deletes a character": [
       "daemon/tests/delete_character.test.ts: takes every path that would re-seed it, and its database rows",

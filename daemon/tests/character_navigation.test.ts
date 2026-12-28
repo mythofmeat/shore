@@ -23,20 +23,21 @@ async function place(): Promise<{ config: string; data: string; workspaces: stri
 }
 
 describe("character info", () => {
-  test("describes the named character, or the active one when none is named, with the listed prompt files its workspace has", async () => {
+  test("describes the named character, or the active one when none is named, with the listed prompt files its workspace has and the edits that wait in its threads", async () => {
     const { config, data, workspaces } = await place();
     await mkdir(join(workspaces, "bo", "notes"), { recursive: true });
     await writeFile(join(workspaces, "bo", "notes", "MAP.md"), "- places");
     await mkdir(join(data, "bo"), { recursive: true });
-    await queueDeferredEdit(join(data, "bo"), "notes/MAP.md");
+    for (const [thread, path] of [["garden", "notes/MAP.md"], ["roof", "notes/MAP.md"], ["roof", "SOUL.md"], ["left", "OLD.md"]] as const) await queueDeferredEdit(join(data, "bo"), path, thread);
+    await queueDeferredEdit(join(data, "ada"), "SOUL.md", "garden");
     const ctx = {
-      configDir: config, dataDir: data, active: "ada",
+      configDir: config, dataDir: data, active: "ada", threadsOf: (name: string) => name === "bo" ? ["main", "garden", "roof"] : [],
       workspaceFor: (name: string) => new CharacterWorkspace(join(workspaces, name), undefined, ["SOUL.md", "notes/MAP.md"]),
     };
 
     expect(await characterInfo(ctx, { name: "bo" })).toEqual({
       name: "bo", active: false, config_dir: join(config, "characters", "bo"), workspace_dir: join(workspaces, "bo"),
-      prompt_files: ["notes/MAP.md"], has_config_override: true, pending_deferred_edits: ["notes/MAP.md"],
+      prompt_files: ["notes/MAP.md"], has_config_override: true, pending_deferred_edits: ["SOUL.md", "notes/MAP.md"],
       data_dir: join(data, "bo"), has_data: true,
     });
     for (const args of [{}, { name: "" }]) {
@@ -49,7 +50,7 @@ describe("character info", () => {
 
   test("refuses a name that isn't usable or a character, but describes the active one even without its folder", async () => {
     const { config, data, workspaces } = await place();
-    const ctx = { configDir: config, dataDir: data, active: "cy", workspaceFor: (name: string) => new CharacterWorkspace(join(workspaces, name)) };
+    const ctx = { configDir: config, dataDir: data, active: "cy", workspaceFor: (name: string) => new CharacterWorkspace(join(workspaces, name)), threadsOf: () => [] };
     expect(await outcomeOf(characterInfo(ctx, { name: "../ada" }))).toThrow("Invalid character name: ../ada");
     expect(await outcomeOf(characterInfo(ctx, { name: "dee" }))).toThrow("Character not found: dee");
     expect((await characterInfo(ctx, {})).name).toBe("cy");
@@ -59,7 +60,7 @@ describe("character info", () => {
 describe("a character's prompt", () => {
   const over = async (active: string, files: string[] = ["SOUL.md", "notes/MAP.md"]) => {
     const { config, data, workspaces } = await place();
-    return { workspaces, ctx: { configDir: config, dataDir: data, active, workspaceFor: (name: string) => new CharacterWorkspace(join(workspaces, name), undefined, files) } };
+    return { workspaces, ctx: { configDir: config, dataDir: data, active, workspaceFor: (name: string) => new CharacterWorkspace(join(workspaces, name), undefined, files), threadsOf: () => [] } };
   };
 
   test("is the first of its prompt files, the active character's when none is named, and empty until there is one", async () => {

@@ -118,6 +118,11 @@ Feature: Settings in the web client
       Then nothing changes until the user chooses Save prompt
       And Discard brings back the prompt as it was saved
 
+    Scenario: Changed prompt files that a thread doesn't have yet
+      Given ada's prompt file "MEMORY.md" was changed in "Garden", and isn't in that thread's prompt yet
+      When the user looks at ada on the settings page Characters
+      Then "MEMORY.md" is listed as a pending edit, whichever thread is open
+
     Scenario: Deleting a character takes its name
       When the user chooses to delete the character "bea" on the settings page Characters
       Then "bea" can't be deleted until the user has typed its name

@@ -19,11 +19,11 @@ import type { OperationInput, OperationName, OperationResult } from "../operatio
 import { defineOperation, discoverOperations, type OperationPresentation, type OperationRegistry } from "../operations/registry.ts";
 import type { CommandDeps, CommandSession } from "./dispatch.ts";
 import { internalError, invalidRequest } from "./errors.ts";
-import { characterInfo, characterPrompt, createCharacter, listCharacters, switchCharacter } from "./navigation.ts";
+import { characterInfo, characterPrompt, createCharacter, listCharacters, switchCharacter, type CharacterInfoContext } from "./navigation.ts";
 import { discoverCharacters } from "../config/dirs.ts";
 import { required } from "../util/required.ts";
 import { allThreads, archiveThread, forkThread, listThreads, markRead, newThread, switchThread, unarchiveThread, threadLabel, threadModel, threadEffort, threadHide, threadPin, threadProject } from "./threads.ts";
-import { projectModelOf, threadModelOf } from "../engine/threads.ts";
+import { projectModelOf, threadModelOf, threadsTheCharacterSees } from "../engine/threads.ts";
 import { findProject, readProjects, type ProjectRecord } from "../engine/projects.ts";
 import { addReminder, cancelReminder, createProject, editReminder, editProject, listReminders, listProjects, renameProjectFolder, type ProjectsContext } from "./projects.ts";
 import { archiveWithSignal, threadContext, threadListingContext } from "./thread_context.ts";
@@ -75,6 +75,17 @@ function threadPromptContext(context: CommandOperationContext): ThreadPromptCont
 function workspaceTurnsOf(context: CommandOperationContext): WorkspaceTurns {
   const character = engineOf(context).characterName;
   return workspaceTurnsFor(context.session.config.dirs, character, characterWorkspace(context.session.config, character));
+}
+
+function characterInfoContext(context: CommandOperationContext): CharacterInfoContext {
+  const { registry, character } = threadContext(context.deps, engineOf(context));
+  return {
+    configDir: context.session.config.dirs.config,
+    dataDir: context.session.dataDir,
+    active: character,
+    workspaceFor: (name) => characterWorkspace(context.session.config, name),
+    threadsOf: (name) => threadsTheCharacterSees(registry.listThreads(name)).map((thread) => thread.id),
+  };
 }
 
 function purgeContext(context: CommandOperationContext): PurgeContext {
@@ -529,21 +540,11 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
   character_info: register("character_info", {
     ...characterPresentation, label: "Inspect character", scope: "character",
     fields: { name: { label: "Character", choices: "characters", hint: "Omit for the selected character" } },
-  }, (context, args) => characterInfo({
-    configDir: context.session.config.dirs.config,
-    dataDir: context.session.dataDir,
-    active: engineOf(context).characterName,
-    workspaceFor: (name) => characterWorkspace(context.session.config, name),
-  }, args)),
+  }, (context, args) => characterInfo(characterInfoContext(context), args)),
   character_prompt: register("character_prompt", {
     ...characterPresentation, label: "Read or update character prompt", scope: "character", effects: ["workspace_write"],
     fields: { name: { label: "Character", choices: "characters", hint: "Omit for the selected character" }, content: { label: "Prompt content", multiline: true } },
-  }, (context, args) => characterPrompt({
-    configDir: context.session.config.dirs.config,
-    dataDir: context.session.dataDir,
-    active: engineOf(context).characterName,
-    workspaceFor: (name) => characterWorkspace(context.session.config, name),
-  }, args)),
+  }, (context, args) => characterPrompt(characterInfoContext(context), args)),
   list_threads: register("list_threads", {
     ...threadPresentation, label: "Browse threads", fields: {},
   }, async (context) => listThreads(await threadListingContext(context.deps, engineOf(context), context.session))),

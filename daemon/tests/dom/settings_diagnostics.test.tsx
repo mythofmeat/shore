@@ -127,10 +127,10 @@ describe("the diagnostics page's answers", () => {
       [`mail is retrying: refused. Retrying at ${at(STARTED)}.`, "status-text bad"],
       ["odd is misconfigured.", "status-text bad"],
       [`Cache keepalive for opus halted at ${at(STARTED)}: the cache went cold`, "status-text bad"],
-      ["2 deferred edits waiting for the active reply to finish: notes.md, plan.md.", ""],
+      ["2 edits to prompt files aren't in this thread's prompt yet: notes.md, plan.md.", ""],
     ]);
     const one = await diagnose({ ...report, pending_deferred_edit_count: 1 });
-    expect(one.lines("Tools and connections")).toEqual([["No MCP servers configured.", ""], ["1 deferred edit waiting for the active reply to finish.", ""]]);
+    expect(one.lines("Tools and connections")).toEqual([["No MCP servers configured.", ""], ["1 edit to a prompt file isn't in this thread's prompt yet.", ""]]);
   });
 
   test("the page asks for the status, the last ten calls and the last five problems, refreshes them together, and asks again for the status when the thread changes", async () => {

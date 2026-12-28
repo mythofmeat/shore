@@ -145,7 +145,7 @@ function Connections({ report }: { report: StatusReport }) {
         {server.name} is {MCP[server.state]}{server.state === "connected" ? ` (${formatNumber(server.connected_tools)} tools)` : ""}{server.last_error === null ? "" : `: ${server.last_error}`}{server.next_retry_at === null ? "" : `. Retrying at ${formatTime(server.next_retry_at)}`}.
       </p>)}
       {halts.map((halt, index) => <p key={index} className="status-text bad">Cache keepalive for {halt.model} halted at {formatTime(halt.at)}: {halt.reason}</p>)}
-      {report.pending_deferred_edit_count === 0 ? null : <p>{formatNumber(report.pending_deferred_edit_count)} deferred {report.pending_deferred_edit_count === 1 ? "edit" : "edits"} waiting for the active reply to finish{report.pending_deferred_edits.length === 0 ? "" : `: ${report.pending_deferred_edits.join(", ")}`}.</p>}
+      {report.pending_deferred_edit_count === 0 ? null : <p>{formatNumber(report.pending_deferred_edit_count)} {report.pending_deferred_edit_count === 1 ? "edit to a prompt file isn't" : "edits to prompt files aren't"} in this thread's prompt yet{report.pending_deferred_edits.length === 0 ? "" : `: ${report.pending_deferred_edits.join(", ")}`}.</p>}
     </div>
   </SettingsSection>;
 }

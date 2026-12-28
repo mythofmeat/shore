@@ -133,8 +133,12 @@ export async function pendingDeferredEditPaths(
   characterDataDir: string,
   thread = MAIN_THREAD,
 ): Promise<string[]> {
+  return await pendingDeferredEditsIn(characterDataDir, [thread]);
+}
+
+export async function pendingDeferredEditsIn(characterDataDir: string, threads: readonly string[]): Promise<string[]> {
   const { data, character } = characterScope(characterDataDir);
-  return withStorage(data, (db) => (db.query("SELECT path FROM deferred_edits WHERE character = ?1 AND thread = ?2 ORDER BY path").all(character, thread) as { path: string }[]).map((row) => row.path));
+  return withStorage(data, (db) => (db.query("SELECT DISTINCT path FROM deferred_edits WHERE character = ?1 AND thread IN (SELECT value FROM json_each(?2)) ORDER BY path").all(character, JSON.stringify(threads)) as { path: string }[]).map((row) => row.path));
 }
 
 export async function queueDeferredEdit(
