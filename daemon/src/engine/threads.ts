@@ -768,6 +768,18 @@ export interface ArchiveThreadOptions {
 }
 
 const WITH_PROJECT = "project-archive-";
+const ON_ITS_OWN = "thread-archive-";
+
+export interface ArchivedContext {
+  messages: Message[];
+  segment?: number;
+}
+
+export function archivedContext(history: HistoryStore, archive: string): ArchivedContext {
+  const last = history.latestEntry(archive);
+  const made = last?.compaction_id ?? "";
+  return last === undefined || !(made.startsWith(WITH_PROJECT) || made.startsWith(ON_ITS_OWN)) ? { messages: [] } : { messages: history.readSegment(archive, last.idx), segment: last.idx };
+}
 
 export function requireArchivable(index: ThreadsIndex, character: string, ids: readonly string[]): void {
   for (const id of ids) requireNotArchived(requireThread(index, character, id), character, "be archived again");
@@ -806,7 +818,7 @@ export async function archiveThread(
         active,
         now,
         options.newId ?? (() => crypto.randomUUID()),
-        `${options.withProject === true ? WITH_PROJECT : "thread-archive-"}${crypto.randomUUID()}`,
+        `${options.withProject === true ? WITH_PROJECT : ON_ITS_OWN}${crypto.randomUUID()}`,
         { ...(exclude ? { excluded: true } : {}), ...(options.withProject === true ? { label: record.label ?? id } : {}) },
       );
     }

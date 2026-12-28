@@ -169,6 +169,9 @@
     "The two go on independently": [
       "daemon/tests/threads.test.ts: the child holds a copy the parent can no longer change"
     ],
+    "The thread is archived": [
+      "daemon/tests/fork.test.ts: a fork of an archived thread has the turns it was archived with and opens as it did, however it was archived, and leaves it archived"
+    ],
     "A fork says where it came from": [
       "daemon/tests/fork.test.ts: the child takes the source's prompt snapshot, chat model and reasoning effort, and records where it came from"
     ],

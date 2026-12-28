@@ -26,6 +26,12 @@ Feature: Forking threads
       When the user sends "Let us try squash instead" in "garden-b"
       Then the message is not in "Garden"
 
+    Scenario: The thread is archived
+      Given "Garden" is archived
+      When the user forks "Garden" as "garden-b"
+      Then "garden-b" has the 10 turns, and the user can write in it
+      And "Garden" stays archived
+
     Scenario: A fork says where it came from
       Given the user forked "Garden" as "garden-b"
       When the user runs "shore thread"
