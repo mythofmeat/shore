@@ -140,7 +140,7 @@
   },
   "choosing_a_model.feature": {
     "The model a character uses": [
-      "daemon/tests/preferences.test.ts: is the one saved, even when ignore_models hides it, everyone's when the character's names no model, and none when the saved ones can't be read",
+      "daemon/tests/preferences.test.ts: is the one saved, as its provider's list has it even when ignore_models hides it, everyone's when the character's names no model, and none when the saved ones can't be read",
       "daemon/tests/preferences.test.ts: is chat.model when nothing is saved, even when ignore_models hides it, and the first model configured when chat.model isn't set"
     ],
     "There is no model at all": [
@@ -422,7 +422,7 @@
       "daemon/tests/effective_catalog.test.ts: a model asked for by provider and id is found unless ignore_models hides it, and ignore_models counts only while discover is on"
     ],
     "The model a character uses gets hidden": [
-      "daemon/tests/preferences.test.ts: is the one saved, even when ignore_models hides it, everyone's when the character's names no model, and none when the saved ones can't be read"
+      "daemon/tests/preferences.test.ts: is the one saved, as its provider's list has it even when ignore_models hides it, everyone's when the character's names no model, and none when the saved ones can't be read"
     ],
     "The user looks at the hidden models": [
       "daemon/tests/cli_models.test.ts: shows the roles in use, then favorites, then the rest, and how many are hidden",

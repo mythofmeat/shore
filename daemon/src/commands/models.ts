@@ -139,12 +139,9 @@ function resolveActiveModel(ctx: ModelsContext): ResolvedModel {
   const resolved = effectiveChatModel(ctx.config, ctx.characterName, sessionThread(ctx), ctx.preferences);
   if (resolved !== undefined) return resolved;
 
-  const fallback = ctx.config.app.chat.model;
-  if (fallback !== undefined) return resolve(ctx, fallback, true);
-
-  const first = firstChatModel(ctx.config);
-  if (first === undefined) throw invalidRequest("No model specified and no active model set");
-  return resolve(ctx, first.qualifiedName, true);
+  const fallback = ctx.config.app.chat.model ?? firstChatModel(ctx.config)?.qualifiedName;
+  if (fallback === undefined) throw invalidRequest("No model specified and no active model set");
+  return resolve(ctx, fallback, true);
 }
 
 interface SettingTarget {

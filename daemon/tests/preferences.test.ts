@@ -315,11 +315,15 @@ describe("the model a character runs", () => {
     '[chat."anthropic:claude-x"]',
   ];
 
-  test("is the one saved, even when ignore_models hides it, everyone's when the character's names no model, and none when the saved ones can't be read", async () => {
+  test("is the one saved, as its provider's list has it even when ignore_models hides it, everyone's when the character's names no model, and none when the saved ones can't be read", async () => {
     const view = await configured(HIDDEN);
+    await writeCache(cachePath(view.dirs.cache, "relay"), {
+      version: CACHE_VERSION, provider_key: "relay", fetched_at: "2026-11-12T10:00:00Z",
+      models: [{ provider_key: "relay", model_id: "m", sdk: "openai", discovered_at: "2026-11-12T10:00:00Z", context_length: 32_000 }],
+    });
     await prefer(view, "global", '[selected]\nprovider = "relay"\nmodel_id = "m"\n');
     await prefer(view, "character", '[selected]\nprovider = "anthropic"\n');
-    expect([savedModelForCharacter(view, CHARACTER, find)?.qualifiedName, savedModelForCharacter(view, CHARACTER, find)?.temperature]).toEqual(["relay:m", 0.3]);
+    expect(savedModelForCharacter(view, CHARACTER, find)).toMatchObject({ qualifiedName: "relay:m", temperature: 0.3, maxContextTokens: 32_000 });
     await prefer(view, "global", "x = [\n");
     expect(savedModelForCharacter(view, CHARACTER, find)).toBeUndefined();
   });
