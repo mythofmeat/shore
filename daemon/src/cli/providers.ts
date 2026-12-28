@@ -397,15 +397,15 @@ export function credentialSetPlan(invocation: Invocation): Plan {
   return { kind: "ops", calls };
 }
 
+const SIGNS_IN: readonly string[] = ["claude_agent", "agy"];
+
 export function usePlan(invocation: Invocation): Plan {
   const provider = providerOf(invocation);
   const credential = text(invocation, "credential");
   if (credential !== undefined) return { kind: "op", call: call("select_credential", { provider, credential }) };
   if (flag(invocation, "auto")) return { kind: "op", call: call("select_credential", { provider, credential: null }) };
-  throw new Error(`specify a credential name or pass --auto: \`shore provider auth use ${provider} <name>\``);
+  throw new Error(`specify a credential name${SIGNS_IN.includes(provider) ? "" : " or pass --auto"}: \`shore provider auth use ${provider} <name>\``);
 }
-
-const SIGNS_IN: readonly string[] = ["claude_agent", "agy"];
 
 export function addPlan(invocation: Invocation): Plan {
   const name = text(invocation, "name");
@@ -466,7 +466,7 @@ async function signIn(running: Running, request: SignInRequest): Promise<void> {
   try {
     data = await running.perform("finish_sign_in", { provider, credential, code });
   } catch (error) {
-    terminal.err("Re-run the same command to resume sign-in.\n");
+    terminal.err("Re-run the same command to try again.\n");
     throw error;
   }
   show(running, "finish_sign_in", data);

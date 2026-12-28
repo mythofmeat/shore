@@ -313,18 +313,27 @@ test("what the filter took out is recorded on the call's wire log, counted and n
   const target = new URL("https://upstream.example/v1/messages");
   const billing: RemovedContext = { at: "system[0]", after: "the start", kind: "billing header", text: "x-anthropic-billing-header: a" };
   const nudge: RemovedContext = { at: "messages[2].content[1]", after: "user text", kind: "retry nudge", text: "Please retry." };
+  const busy: RemovedContext = { at: "messages[3]", after: "user text", kind: "system message", text: `Machine ${unique()} is busy` };
+  const warned = spyOn(shoreLog, "warn").mockImplementation(() => {});
   try {
     withWireScope(newWireScope("call-1", { character: "ada", call_type: "message" }), () => {
       reportRemovedContext(target, []);
       reportRemovedContext(target, [billing]);
       reportRemovedContext(target, [billing, nudge, nudge]);
+      expect(warned).not.toHaveBeenCalled();
+      reportRemovedContext(target, [busy]);
     });
+    expect(warned.mock.calls.map(call => String(call[0])), "a warning says which command shows it").toEqual([
+      `claude_agent: removed a system message the CLI added after user text (messages[3]); \`shore trace calls <ID> --wire\` shows it in full: ${JSON.stringify(busy.text)}`,
+    ]);
   } finally {
     uninstall();
+    warned.mockRestore();
   }
   expect(notes.map(note => [note.call_id, note.method, note.url, note.status_text])).toEqual([
     ["call-1", "FILTER", target.href, "removed 1 part the CLI added (billing header)"],
     ["call-1", "FILTER", target.href, "removed 3 parts the CLI added (billing header, retry nudge)"],
+    ["call-1", "FILTER", target.href, "removed 1 part the CLI added (system message)"],
   ]);
   expect(JSON.parse(new TextDecoder().decode(required(notes[0]?.request_body)))).toEqual({ removed: [billing] });
 });

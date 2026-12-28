@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import { REDACTED, redactSecrets, serializeConfigValue } from "../src/config/serialize.ts";
+import { REDACTED } from "../src/config/redacted.ts";
+import { redactSecrets, serializeConfigValue } from "../src/config/serialize.ts";
 
 describe("redacting secrets from a config dump", () => {
   test("a secret of any kind is hidden wherever it sits unless it is empty or unset, and everything else is kept", () => {

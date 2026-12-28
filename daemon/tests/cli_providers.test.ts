@@ -188,6 +188,8 @@ describe("refused provider command lines", () => {
     [["provider", "auth", "set", "openrouter", "work", "--spend", "20/toString"], "invalid --spend period \"toString\"; expected hour, day, week, or month"],
     [["provider", "auth", "set", "openrouter", "work"], "no changes specified; see `shore provider auth set --help`"],
     [["provider", "auth", "use", "openrouter"], "specify a credential name or pass --auto: `shore provider auth use openrouter <name>`"],
+    [["provider", "auth", "use", "claude_agent"], "specify a credential name: `shore provider auth use claude_agent <name>`"],
+    [["provider", "auth", "use", "agy"], "specify a credential name: `shore provider auth use agy <name>`"],
     [["provider", "set", "openrouter"], "no changes specified; see `shore provider set --help`"],
     [["provider", "set", "openrouter", "--default", "discover=off"], "use --discover or --no-discover instead of --default discover"],
     [["provider", "set", "openrouter", "--default", " base-url =x"], "use --base-url instead of --default base-url"],
@@ -338,11 +340,11 @@ describe("signing in", () => {
     expect((await refused.run(login)).stderr).toEndWith("error: sign-in cancelled; no changes made\n");
   });
 
-  test("a sign-in that fails to finish says how to pick it back up", async () => {
+  test("a sign-in that fails to finish says how to try again", async () => {
     const daemon = failing("finish_sign_in");
     const ran = await daemon.run(["provider", "auth", "login", "claude_agent", "main"], { input: "CODE" });
     expect(ran.code).toBe(1);
-    expect(ran.stderr).toEndWith("error: finish_sign_in failed\nRe-run the same command to resume sign-in.\n");
+    expect(ran.stderr).toEndWith("error: finish_sign_in failed\nRe-run the same command to try again.\n");
   });
 });
 

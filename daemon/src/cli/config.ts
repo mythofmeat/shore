@@ -1,4 +1,5 @@
 import { resolveShoreDirs } from "../config/dirs.ts";
+import { REDACTED } from "../config/redacted.ts";
 import type { ConfigCheckResult, ConfigReloadResult, ConfigResult, ConfigSchemaResult, ConfigSetResult, TextEntry, TextListing, TextOwner, ToolAccessResult } from "../protocol/operations.ts";
 import { chosenAddress } from "./address.ts";
 import { Connection } from "./connection.ts";
@@ -13,10 +14,8 @@ import { empty, indentTo, keyLine, note, Rows, section, warning } from "./vocab.
 
 type Json = Record<string, unknown>;
 
-const SECRET_KEYS = ["api_key", "apikey", "key", "token", "secret", "password", "authorization"];
 const LONG_VALUE_LINES = 2;
 const LONG_VALUE_CHARS = 160;
-const HIDDEN = "secrets redacted · pass --json to view";
 const OWNERS: Readonly<Record<TextOwner, string>> = { shore: "default", yours: "custom", off: "disabled", cli: "CLI" };
 
 function isRecord(value: unknown): value is Json {
@@ -31,17 +30,8 @@ function differs(value: unknown, fallback: unknown): boolean {
   return fallback === undefined || !Bun.deepEquals(fallback, value);
 }
 
-function isSecret(path: readonly string[], key: string): boolean {
-  if (path.includes("headers")) return true;
-  const lowered = key.toLowerCase();
-  return SECRET_KEYS.some((secret) => lowered === secret || lowered.endsWith(`_${secret}`));
-}
-
-function redacted(value: unknown): string {
-  return value === "" || value === null ? "(unset)" : "(set, redacted)";
-}
-
 function scalar(value: unknown): string {
+  if (value === REDACTED) return "(set, redacted)";
   if (value === null) return "(none)";
   if (value === "") return "(empty)";
   if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") return String(value);
@@ -66,46 +56,37 @@ function interesting(value: unknown, fallback: unknown, all: boolean): boolean {
   return isRecord(value) ? Object.entries(value).some(([key, child]) => interesting(child, field(fallback, key), false)) : differs(value, fallback);
 }
 
-function tree(screen: Screen, map: Json, defaults: unknown, depth: number, all: boolean, path: readonly string[]): string {
+const toneOf = (value: unknown): "muted" | "plain" => (value === REDACTED ? "muted" : "plain");
+
+function tree(screen: Screen, map: Json, defaults: unknown, depth: number, all: boolean): string {
   const rows = new Rows(depth);
   for (const [key, value] of Object.entries(map)) {
     if (!isScalar(value) || (!all && !differs(value, field(defaults, key)))) continue;
-    const secret = isSecret(path, key);
-    rows.add(key, secret ? redacted(value) : (longText(value) ?? scalar(value)), { tone: secret ? "muted" : "plain" });
+    rows.add(key, longText(value) ?? scalar(value), { tone: toneOf(value) });
   }
   let drawn = rows.drawn(screen);
   for (const [key, value] of Object.entries(map)) {
     if (isScalar(value) || !interesting(value, field(defaults, key), all)) continue;
-    const below = [...path, key];
     drawn += keyLine(screen, depth, key);
-    if (isRecord(value)) drawn += tree(screen, value, field(defaults, key), depth + 1, all, below);
-    else if (Array.isArray(value)) drawn += value.map((item: unknown, at) => (isRecord(item) ? `${keyLine(screen, depth + 1, `[${String(at)}]`)}${tree(screen, item, undefined, depth + 2, all, below)}` : "")).join("");
+    if (isRecord(value)) drawn += tree(screen, value, field(defaults, key), depth + 1, all);
+    else if (Array.isArray(value)) drawn += value.map((item: unknown, at) => (isRecord(item) ? `${keyLine(screen, depth + 1, `[${String(at)}]`)}${tree(screen, item, undefined, depth + 2, all)}` : "")).join("");
   }
   return drawn;
 }
 
-function anySecret(map: Json, path: readonly string[]): boolean {
-  return Object.entries(map).some(([key, value]) => (isScalar(value) ? isSecret(path, key) : isRecord(value) && anySecret(value, [...path, key])));
-}
-
 function leaf(screen: Screen, scoped: string | undefined, value: unknown): string {
   if (scoped === undefined) return empty(screen, "nothing configured");
-  const segments = scoped.split(".");
-  const name = segments.pop() ?? scoped;
-  const secret = isSecret(segments, name);
   const rows = new Rows();
-  rows.add(name, secret ? redacted(value) : scalar(value), { tone: secret ? "muted" : "plain" });
-  return `${rows.drawn(screen)}${secret ? `\n${note(screen, HIDDEN)}` : ""}`;
+  rows.add(scoped.split(".").pop() ?? scoped, scalar(value), { tone: toneOf(value) });
+  return rows.drawn(screen);
 }
 
 function configSet(screen: Screen, data: ConfigSetResult): string {
-  const secret = isSecret([], data.set.split(".").pop() ?? data.set);
-  const shown = (value: unknown): string => (secret ? redacted(value) : scalar(value));
   const rows = new Rows();
-  if (Bun.deepEquals(data.previous, data.value)) rows.add("unchanged", shown(data.value), { tone: "muted" });
+  if (data.value !== REDACTED && Bun.deepEquals(data.previous, data.value)) rows.add("unchanged", scalar(data.value), { tone: "muted" });
   else {
-    rows.add("previous", shown(data.previous), { tone: "muted" });
-    rows.add("current", shown(data.value), { tone: "good" });
+    rows.add("previous", scalar(data.previous), { tone: "muted" });
+    rows.add("current", scalar(data.value), { tone: "good" });
   }
   rows.add("file", data.file, { tone: "muted" });
   let drawn = `${section(screen, "config set", data.set)}${rows.drawn(screen)}`;
@@ -120,8 +101,7 @@ export function configView(screen: Screen, data: ConfigResult, all: boolean): st
   const scoped = data.key ?? undefined;
   const head = section(screen, "config", scoped);
   if (!isRecord(data.config)) return `${head}${leaf(screen, scoped, data.config)}`;
-  let drawn = `${head}${tree(screen, data.config, data.defaults, 0, all, [])}`;
-  if (anySecret(data.config, [])) drawn += `\n${note(screen, HIDDEN)}`;
+  let drawn = `${head}${tree(screen, data.config, data.defaults, 0, all)}`;
   if (!all && scoped === undefined) drawn += note(screen, "showing non-default values · pass -a for all settings");
   return drawn;
 }
@@ -353,7 +333,7 @@ export const CONFIG: CommandSpec = {
       name: "set",
       about: "Update a setting in config.toml and apply it",
       more: "Values are type-checked. Keys under [daemon] require a daemon restart.",
-      examples: ["shore config set chat.model anthropic:claude-opus-4-5", "shore config set compaction.keep_recent_turns 4", "shore config set tools.enabled bash,search"],
+      examples: ["shore config set chat.model anthropic:claude-opus-4-5", "shore config set compaction.keep_recent_turns 4", "shore config set tools.enabled read,bash"],
       args: [
         { name: "KEY", help: "Dotted config key, e.g. wakes.enabled or compaction.keep_recent_turns", completes: "config-keys" },
         { name: "VALUE", help: "New value (use commas for lists)", completes: "config-values" },

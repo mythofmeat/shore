@@ -14,7 +14,8 @@ import {
 import { NO_CHAT_MODELS_MESSAGE, type ResolvedModel } from "../config/models.ts";
 import { EffectiveCatalogError, findEffectiveModel } from "../config/effective_catalog.ts";
 import { configView } from "../config/preferences.ts";
-import { isSecretConfigPath, REDACTED, redactSecrets, serializeAppConfig, serializeConfigValue } from "../config/serialize.ts";
+import { REDACTED } from "../config/redacted.ts";
+import { isSecretConfigPath, redactSecrets, serializeAppConfig, serializeConfigValue } from "../config/serialize.ts";
 import { chatModelProfiles, defaultAppConfig, mcpBearerToken } from "../config/app.ts";
 import { configSchema, findSchemaEntry, type LiveInstances, type SchemaEntry } from "../config/schema.ts";
 import { schemaValueLiteral, SchemaValueError } from "../config/schema_value.ts";
