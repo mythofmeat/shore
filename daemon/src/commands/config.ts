@@ -32,6 +32,7 @@ import { internalError, invalidRequest, notFound } from "./errors.ts";
 import { credentialEntry } from "../handler/tool_context.ts";
 import { isCredentialBudget } from "../config/providers.ts";
 import { describeCandidateSource, isKeylessSdk, keyCandidatesFor, readCandidateEnv } from "../llm/credentials.ts";
+import { noEnabledKeys } from "../llm/errors.ts";
 import { formatConfigPath, parseConfigPath } from "../config/surface.ts";
 import type { OperationInput, OperationResult } from "../operations/types.ts";
 import type { ConfigSetResult, ConfigSources } from "../protocol/operations.ts";
@@ -128,7 +129,7 @@ export function configCheck(ctx: ConfigContext, env: NodeJS.ProcessEnv = process
     const names = candidates.map((candidate) => candidate.stored === true ? describeCandidateSource(candidate) : `$${candidate.env}`).join(", ");
     warnings.push(
       candidates.length === 0
-        ? `Provider '${model.providerKey}' has no enabled keys (needed by model ${model.qualifiedName})`
+        ? `${noEnabledKeys(model.providerKey)} (needed by model ${model.qualifiedName})`
         : `API key ${names} not set (needed by model ${model.qualifiedName})`,
     );
   }

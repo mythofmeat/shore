@@ -12,7 +12,7 @@ import { Ledger } from "../src/ledger/store.ts";
 import { closeLedgers } from "../src/ledger/record.ts";
 import { openLedger, rowsIn } from "./support/ledger_fixture.ts";
 import type { GenerateResponse, ProviderOptions, SidecarProvider, SidecarRequest } from "../src/llm/types.ts";
-import { budgetStopIn, type LlmError } from "../src/llm/errors.ts";
+import { budgetStopIn, describeLlmError, type LlmError } from "../src/llm/errors.ts";
 import type { FallbackEvent } from "../src/llm/fallback.ts";
 import { GeminiProvider } from "../src/llm/providers/gemini.ts";
 import type { ToolPhase } from "../src/tools/execute.ts";
@@ -369,7 +369,16 @@ describe("which key and model a request resolves to", () => {
     };
     expect(missing(config())).toBe(PRIMARY);
     expect(missing(config(false))).toBe("ANTHROPIC_API_KEY");
-    expect(missing({ ...config(false), providers: ProviderRegistry.fromSection({ anthropic: { enabled: false, keys: [{ name: "primary", api_key_env: PRIMARY }] } }) })).toBe("anthropic");
+    expect(missing({ ...config(false), providers: ProviderRegistry.fromSection({ anthropic: { enabled: false, keys: [{ name: "primary", api_key_env: PRIMARY }] } }) })).toBe("Provider 'anthropic' has no enabled keys");
+  });
+
+  test("with every key of a provider turned off no call is made, though the environment has its default variable and the request a key", async () => {
+    const off = { ...config(false), providers: ProviderRegistry.fromSection({ anthropic: { keys: [{ name: "primary", api_key_env: PRIMARY, enabled: false }] } }) };
+    const env = { [PRIMARY]: "primary-secret", ANTHROPIC_API_KEY: "default-secret" };
+    const keys: string[] = [];
+    const failure = await rejectionOf(runGeneration(request(), { providerKey: "anthropic", apiKeyEnv: "ANTHROPIC_API_KEY" }, deps(recordingProvider(keys), { config: off, env })));
+    expect([describeLlmError(failure as LlmError), keys]).toEqual(["Provider 'anthropic' has no enabled keys. Enable or add one in Settings › Providers.", []]);
+    expect(() => withResolvedCredential(request(), off, env)).toThrow("Provider 'anthropic' has no enabled keys. Enable or add one in Settings › Providers.");
   });
 
   test("a keyless sdk never carries a key", () => {

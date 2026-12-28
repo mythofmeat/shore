@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { AbortError } from "../src/llm/abort.ts";
-import { describeError, describeLlmError, isLlmError, toLlmError, type LlmError } from "../src/llm/errors.ts";
+import { describeError, describeLlmError, isLlmError, noEnabledKeys, toLlmError, type LlmError } from "../src/llm/errors.ts";
 
 function circular(): Record<string, unknown> {
   const self: Record<string, unknown> = {};
@@ -22,6 +22,7 @@ describe("describing a failure", () => {
       [{ kind: "stream_errored", message: "reset", usage: { input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_creation_tokens: 0 }, timing: { total_ms: 0, time_to_first_token_ms: 0 } }, "Stream interrupted: reset"],
       [{ kind: "missing_api_key", var: "ANTHROPIC_API_KEY" }, "API key environment variable ANTHROPIC_API_KEY is not set. Add a key in Settings › Providers or set ANTHROPIC_API_KEY."],
       [{ kind: "missing_api_key", var: 'stored key "work"' }, 'The stored key "work" has no value saved. Add an API key in Settings › Providers.'],
+      [{ kind: "missing_api_key", var: noEnabledKeys("xai") }, "Provider 'xai' has no enabled keys. Enable or add one in Settings › Providers."],
       [{ kind: "launch_failed", message: "claude exited with code 1" }, "claude exited with code 1"],
       [{ kind: "provider", message: "quota exceeded" }, "Provider error: quota exceeded"],
       [{ kind: "budget_blocked", message: "weekly cap reached" }, "weekly cap reached"],

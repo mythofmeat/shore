@@ -19,6 +19,13 @@ Feature: Moving on to another key
       When the user sends a message
       Then the call is made with "personal"
 
+    Scenario: Every key is turned off
+      Given the keys "work" and "personal" are disabled
+      And the daemon's environment has OPENROUTER_API_KEY
+      When the user sends a message
+      Then the reply fails without a call to OpenRouter
+      And the user is told that the provider has no enabled keys
+
     Scenario: The user changes the order of the keys
       When the user runs "shore provider auth order openrouter personal"
       Then "personal" is tried first, and "work" after it

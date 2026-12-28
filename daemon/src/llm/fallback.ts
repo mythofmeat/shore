@@ -3,7 +3,7 @@ import { classifyCredentialFailure, shouldRotate, type CredentialFailureKind } f
 import { shouldRetryError } from "./retry";
 import { retryAfterMsFromError } from "./retry_after";
 import { describeCandidateSource, type KeyCandidate } from "./credentials";
-import { toLlmError, type LlmError } from "./errors";
+import { noEnabledKeys, toLlmError, type LlmError } from "./errors";
 
 export const DEFAULT_MAX_RETRIES = 5;
 export const DEFAULT_BACKOFF_BASE_MS = 2_000;
@@ -223,7 +223,7 @@ export async function streamWithCredentialFallback<T>(
   hooks: FallbackHooks,
 ): Promise<T> {
   if (candidates.length === 0) {
-    throw missingApiKey(`provider '${providerKey}' has no enabled keys`);
+    throw missingApiKey(noEnabledKeys(providerKey));
   }
 
   let lastError: unknown;

@@ -56,7 +56,7 @@ describe("choosing among a provider's configured keys", () => {
     expect(() => buildRequestWithProviderKeys(model(), entry([], false), INPUTS, env)).toThrow(
       MissingApiKey,
     );
-    expect(() => buildRequestWithProviderKeys(model(), entry([], false), INPUTS, env)).toThrow("provider 'openrouter' has no enabled keys");
+    expect(() => buildRequestWithProviderKeys(model(), entry([], false), INPUTS, env)).toThrow("Provider 'openrouter' has no enabled keys. Enable or add one in Settings › Providers.");
   });
 
   test("the first key whose variable is set is used, and when none is, the last one tried is named", () => {
@@ -92,7 +92,7 @@ describe("choosing among a provider's configured keys", () => {
       const built = buildRequestWithProviderKeys(google, provider, INPUTS, env);
       expect([built.api_key_name, built.request.api_key, built.request.sdk]).toEqual(["none", "", "agy"]);
     }
-    expect(() => buildRequestWithProviderKeys(google, entry([], false), INPUTS, env)).toThrow("provider 'google' has no enabled keys");
+    expect(() => buildRequestWithProviderKeys(google, entry([], false), INPUTS, env)).toThrow("Provider 'google' has no enabled keys. Enable or add one in Settings › Providers.");
   });
 });
 

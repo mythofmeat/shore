@@ -1,4 +1,4 @@
-import { missingKeyText } from "./errors.ts";
+import { missingKeyText, noEnabledKeys } from "./errors.ts";
 
 import {
   defaultApiKeyEnv,
@@ -225,7 +225,7 @@ export function buildRequestWithProviderKeys(
   const candidates = keyCandidatesFor(model.sdk, model.provider_key, entry, model.api_key_env);
 
   if (candidates.length === 0) {
-    throw new MissingApiKey(`provider '${model.provider_key}' has no enabled keys`);
+    throw new MissingApiKey(noEnabledKeys(model.provider_key));
   }
 
   let lastEnv = "";

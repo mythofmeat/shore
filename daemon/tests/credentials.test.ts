@@ -75,7 +75,7 @@ test("each provider reads its own key variable by default, and any other provide
     openai: "OPENAI_API_KEY",
     gemini: "GEMINI_API_KEY",
     openrouter: "OPENROUTER_API_KEY",
-    zhipuai: "ZHIPUAI_API_KEY",
+    zhipuai: "ZAI_API_KEY",
     deepseek: "DEEPSEEK_API_KEY",
     moonshot: "MOONSHOT_API_KEY",
     moonshotai: "MOONSHOT_API_KEY",
@@ -88,12 +88,13 @@ test("each provider reads its own key variable by default, and any other provide
   });
 });
 
-test("a provider with no usable key falls back to its default variable, and one that needs no key or none at all says so without warning", () => {
+test("a provider with no key in the config uses its default variable, one whose keys are all turned off has none to use, and one that needs no key says so without warning", () => {
   const key = (name: string, enabled = true) => ({ name, env: `${name.toUpperCase()}_KEY`, enabled, warn_on_fallback: true });
   const entry = (keys: ProviderEntry["keys"], extra: Partial<ProviderEntry> = {}): ProviderEntry => ({ enabled: true, keys, ...extra });
   const fallback = [{ name: "default", env: "DEEPSEEK_API_KEY", warn_on_fallback: false }];
   expect(resolveKeyCandidates("deepseek", undefined)).toStrictEqual(fallback);
-  expect(resolveKeyCandidates("deepseek", entry([key("off", false)]))).toStrictEqual(fallback);
+  expect(resolveKeyCandidates("deepseek", entry([key("off", false), key("out", false)]))).toStrictEqual([]);
+  expect(resolveKeyCandidates("deepseek", entry([key("off", false), key("on")]), "MY_KEY")).toStrictEqual([{ name: "on", env: "ON_KEY", warn_on_fallback: true }]);
   expect(resolveKeyCandidates("deepseek", entry([]), "MY_KEY")).toStrictEqual([{ name: "default", env: "MY_KEY", warn_on_fallback: false }]);
   expect(resolveKeyCandidates("deepseek", entry([key("a")], { enabled: false }))).toStrictEqual([]);
   expect(resolveKeyCandidates("deepseek", entry([key("a")], { no_auth: true }))).toStrictEqual([{ name: "none", env: "", warn_on_fallback: false, none: true }]);

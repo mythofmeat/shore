@@ -21,6 +21,7 @@ Feature: API keys
         | deepseek    | DEEPSEEK_API_KEY   |
         | moonshotai  | MOONSHOT_API_KEY   |
         | xai         | XAI_API_KEY        |
+        | zhipuai     | ZAI_API_KEY        |
         | zai-api     | ZAI_API_KEY        |
         | zai-sub     | ZAI_API_KEY        |
         | nanogpt     | NANOGPT_API_KEY    |

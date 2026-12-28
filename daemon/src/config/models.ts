@@ -1,6 +1,7 @@
 import { shoreLog } from "../log.ts";
 import { MODEL_FIELDS } from "./surface.ts";
 
+import { defaultApiKeyEnv } from "../llm/credentials.ts";
 import { settingApplicability, thinkingOff, validateSetting, withoutRefusedEfforts } from "../llm/settings.ts";
 import type { DiscoveredModel, DiscoveredModelSupport } from "../llm/discovery.ts";
 import { discoveredMediaInputs, mediaSupportFor, type MediaInputs } from "../llm/media_support.ts";
@@ -496,20 +497,19 @@ export function knownContextWindow(sdk: Sdk | undefined, ...modelIds: string[]):
 }
 
 export function hardcodedProviderDefaults(providerKey: string): ProviderConfig {
-  const base = baseProviderDefaults();
+  const base = { ...baseProviderDefaults(), apiKeyEnv: defaultApiKeyEnv(providerKey) };
   switch (providerKey) {
     case "claude_agent":
       return { fields: { sdk: "claude_agent" } };
     case "agy":
       return { fields: { sdk: "agy" } };
     case "anthropic":
-      return { fields: { ...base, sdk: "anthropic", apiKeyEnv: "ANTHROPIC_API_KEY" } };
+      return { fields: { ...base, sdk: "anthropic" } };
     case "openrouter":
       return {
         fields: {
           ...base,
           sdk: "openrouter",
-          apiKeyEnv: "OPENROUTER_API_KEY",
           baseUrl: "https://openrouter.ai/api/v1",
         },
       };
@@ -518,7 +518,6 @@ export function hardcodedProviderDefaults(providerKey: string): ProviderConfig {
         fields: {
           ...base,
           sdk: "deepseek",
-          apiKeyEnv: "DEEPSEEK_API_KEY",
           baseUrl: "https://api.deepseek.com/v1",
         },
       };
@@ -528,18 +527,16 @@ export function hardcodedProviderDefaults(providerKey: string): ProviderConfig {
         fields: {
           ...base,
           sdk: "moonshot",
-          apiKeyEnv: "MOONSHOT_API_KEY",
           baseUrl: "https://api.moonshot.ai/v1",
         },
       };
     case "gemini":
-      return { fields: { ...base, sdk: "gemini", apiKeyEnv: "GEMINI_API_KEY" } };
+      return { fields: { ...base, sdk: "gemini" } };
     case "xai":
       return {
         fields: {
           ...base,
           sdk: "openai",
-          apiKeyEnv: "XAI_API_KEY",
           baseUrl: "https://api.x.ai/v1",
         },
       };
@@ -548,7 +545,6 @@ export function hardcodedProviderDefaults(providerKey: string): ProviderConfig {
         fields: {
           ...base,
           sdk: "openai",
-          apiKeyEnv: "ZAI_API_KEY",
           baseUrl: "https://open.bigmodel.cn/api/paas/v4",
         },
       };
@@ -558,7 +554,6 @@ export function hardcodedProviderDefaults(providerKey: string): ProviderConfig {
         fields: {
           ...base,
           sdk: "zai",
-          apiKeyEnv: "ZAI_API_KEY",
           baseUrl: zaiBaseUrl(providerKey),
           zaiClearReasoning: false,
         },
@@ -568,7 +563,6 @@ export function hardcodedProviderDefaults(providerKey: string): ProviderConfig {
         fields: {
           ...base,
           sdk: "nanogpt",
-          apiKeyEnv: "NANOGPT_API_KEY",
           baseUrl: NANOGPT_BASE_URL,
         },
       };
@@ -576,7 +570,6 @@ export function hardcodedProviderDefaults(providerKey: string): ProviderConfig {
       return {
         fields: {
           ...base,
-          apiKeyEnv: "OPENCODE_API_KEY",
           baseUrl: "https://opencode.ai/zen/go/v1",
         },
       };

@@ -75,7 +75,7 @@ function presetOf(name: string) {
   return {
     sdk,
     baseUrl: fields.baseUrl ?? defaultBaseUrl(name),
-    apiKeyEnv: isKeylessSdk(sdk) || usesOwnSignIn(sdk) ? undefined : fields.apiKeyEnv ?? defaultApiKeyEnv(name),
+    apiKeyEnv: isKeylessSdk(sdk) || usesOwnSignIn(sdk) ? undefined : defaultApiKeyEnv(name),
   };
 }
 
@@ -133,8 +133,7 @@ interface KeyView {
 
 function keysOf(name: string, entry: ProviderEntry): KeyView[] {
   if (entry.keys.length > 0) return entry.keys.map((key) => ({ key }));
-  const apiKeyEnv = hardcodedProviderDefaults(name).fields.apiKeyEnv ?? defaultApiKeyEnv(name);
-  return [{ key: { name: "default", apiKeyEnv, stored: false, enabled: true, warnOnFallback: false } }];
+  return [{ key: { name: "default", apiKeyEnv: defaultApiKeyEnv(name), stored: false, enabled: true, warnOnFallback: false } }];
 }
 
 function secretOf(ctx: ProviderAdminContext, provider: string, key: ProviderKeyEntry): string | undefined {

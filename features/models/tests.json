@@ -241,6 +241,10 @@
     "A key that is turned off is passed over": [
       "daemon/tests/provider_admin.test.ts: changing a key says what changed: on or off, how it moves on, its name, its pin and its value"
     ],
+    "Every key is turned off": [
+      "daemon/tests/llm_generate.test.ts: with every key of a provider turned off no call is made, though the environment has its default variable and the request a key",
+      "daemon/tests/credentials.test.ts: a provider with no key in the config uses its default variable, one whose keys are all turned off has none to use, and one that needs no key says so without warning"
+    ],
     "The user changes the order of the keys": [
       "daemon/tests/provider_admin.test.ts: an order names each key once, and says the order it set and the key a pin still keeps to",
       "daemon/tests/provider_admin.test.ts: a second key keeps the environment key first, and order, pin and removal all change which key calls use"

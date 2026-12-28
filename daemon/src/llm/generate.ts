@@ -23,6 +23,7 @@ import { credentialEntry } from "../handler/tool_context.ts";
 import { describeCandidateSource, isKeylessSdk, KEYLESS_CANDIDATE, keyCandidatesFor, readCandidateEnv, type KeyCandidate } from "./credentials.ts";
 import { noteCredentialStanding, standingForFailure } from "./credential_standing.ts";
 import { claudeLoginForCalls } from "../ledger/plan_limits.ts";
+import { noEnabledKeys } from "./errors.ts";
 import { MissingApiKey, thinkingEnabled } from "./request.ts";
 import {
   streamWithCredentialFallback,
@@ -92,12 +93,14 @@ export function withResolvedCredential(
     providerKey,
     entry === undefined ? undefined : credentialEntry(entry),
   );
+  const [first] = candidates;
+  if (first === undefined) throw new MissingApiKey(noEnabledKeys(providerKey));
   for (const candidate of candidates) {
     const apiKey = readCandidateEnv(candidate, env);
     if (apiKey !== undefined) return { ...request, api_key: apiKey };
   }
   if (request.api_key !== "") return request;
-  throw new MissingApiKey(candidates[0] === undefined ? providerKey : describeCandidateSource(candidates[0]));
+  throw new MissingApiKey(describeCandidateSource(first));
 }
 
 export function resolveModelForRequest(

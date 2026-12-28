@@ -43,7 +43,12 @@ export function isLlmError(value: unknown): value is LlmError {
   return typeof kind === "string" && LLM_ERROR_KINDS.has(kind);
 }
 
+export function noEnabledKeys(providerKey: string): string {
+  return `Provider '${providerKey}' has no enabled keys`;
+}
+
 export function missingKeyText(source: string): string {
+  if (source.startsWith("Provider ")) return `${source}. Enable or add one in Settings › Providers.`;
   return source.startsWith("stored key ")
     ? `The ${source} has no value saved. Add an API key in Settings › Providers.`
     : `API key environment variable ${source} is not set. Add a key in Settings › Providers or set ${source}.`;
