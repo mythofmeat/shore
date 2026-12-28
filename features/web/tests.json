@@ -272,6 +272,9 @@
     "The user has typed something else since": [
       "daemon/tests/dom/drafts.test.ts: that failed goes back into its draft ahead of what was typed since, once"
     ],
+    "More files than a message can have come together": [
+      "daemon/tests/browser_requests.test.ts: of a message put back join the draft's own, sent ones first, and none is dropped even when they are more than a message can have"
+    ],
     "The tab that sent the message is gone": [
       "daemon/tests/dom/drafts.test.ts: another open tab's messages are left to it, and a closed tab's are anyone's"
     ],
@@ -281,8 +284,8 @@
     "A file the browser has no room for": [
       "daemon/tests/dom/drafts.test.ts: is said once and not tried again, while the words and the other files are kept, and the draft stays unsaved until it is gone"
     ],
-    "Too many drafts": [
-      "daemon/tests/dom/drafts.test.ts: holds 64 drafts, and asks for one to be discarded before a 65th"
+    "Many drafts": [
+      "daemon/tests/dom/drafts.test.ts: one more draft is kept however many there are, and so are the others"
     ]
   },
   "message_actions.feature": {

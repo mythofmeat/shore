@@ -416,6 +416,11 @@ test("choosing a project keeps what was already half written there, under what i
   await none.save({ text: "", images: [picture("only.png")] });
   await chooseProject("ada", undefined, "garden");
   expect((await held())[1], "a picture alone is brought too").toEqual(["Brought along\n\nAlready there", ["only.png", "new.png", "old.png"]]);
+  const dozen = (kind: string) => Array.from({ length: 12 }, (_, index) => `${kind}${String(index)}.png`);
+  await garden.save({ text: "", images: dozen("there").map(picture) });
+  await none.save({ text: "", images: dozen("brought").map(picture) });
+  await chooseProject("ada", undefined, "garden");
+  expect((await garden.load()).images.map(({ filename }) => filename), "more pictures than one message can have are all kept").toEqual([...dozen("brought"), ...dozen("there")]);
   await garden.save({ text: "", images: [] });
 });
 

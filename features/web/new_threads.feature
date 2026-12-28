@@ -62,6 +62,7 @@ Feature: Starting a thread in the web client
       Given a first message was left unsent on the page for a new thread in the project "House"
       When the user chooses "House" on the page after typing another message
       Then the message box has the new message first and the older one below it
+      And it has the files of both
 
   Rule: The model of a new thread can be chosen before it starts
 

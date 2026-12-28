@@ -8,11 +8,6 @@ export function sentFate(request: WebRequestInfo | undefined): SentFate {
   return request.phase === "running" ? "waiting" : "unsent";
 }
 
-export function droppedNotice(dropped: number): string {
-  if (dropped === 0) return "";
-  return ` ${String(dropped)} attachment${dropped === 1 ? "" : "s"} added while sending exceeded the limit and ${dropped === 1 ? "was" : "were"} removed.`;
-}
-
 export function conversationCharacter(conversation: string): string | undefined {
   try {
     const [character] = JSON.parse(conversation) as unknown[];

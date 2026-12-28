@@ -14,10 +14,8 @@ export function remainingMessageOptions(current: Record<string, unknown>, submit
   return Object.fromEntries(Object.entries(current).filter(([key, value]) => key === "stream" || value !== submitted[key]));
 }
 
-export function restoredDraft<T extends { text: string; images: Attachment[] }>(sent: { text: string; images: readonly Attachment[] }, current: T): { content: T; dropped: number } {
-  const images = [...sent.images, ...current.images];
-  const kept = images.slice(0, MAX_ATTACHMENTS);
-  return { content: { ...current, text: [sent.text, current.text].filter((part) => part !== "").join("\n\n"), images: kept }, dropped: images.length - kept.length };
+export function restoredDraft<T extends { text: string; images: Attachment[] }>(sent: { text: string; images: readonly Attachment[] }, current: T): T {
+  return { ...current, text: [sent.text, current.text].filter((part) => part !== "").join("\n\n"), images: [...sent.images, ...current.images] };
 }
 
 export function checkAttachments(images: readonly Attachment[]): void {

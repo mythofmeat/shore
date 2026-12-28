@@ -284,10 +284,10 @@ describe("a sent message", () => {
       await draft.load();
       await draft.send("r_1", { text: "hello", images: [image("a.png")] });
       await draft.save({ text: "next thought", images: [image("b.png")] });
-      expect(await draft.restore("r_1")).toEqual({ restored: true, dropped: 0 });
+      expect(await draft.restore("r_1")).toBe(true);
       expect([draft.current?.text, await inside(draft.current?.images)]).toEqual(["hello\n\nnext thought", [holding("a.png"), holding("b.png")]]);
       expect([await rows("sending"), await stored()]).toEqual([[], [holding("a.png"), holding("b.png")]]);
-      expect(await draft.restore("r_1")).toEqual({ restored: false, dropped: 0 });
+      expect(await draft.restore("r_1")).toBe(false);
       expect(draft.current?.text).toBe("hello\n\nnext thought");
     });
   });
@@ -297,13 +297,13 @@ describe("a sent message", () => {
     await first.run(async ({ browserDraft }) => { const draft = browserDraft("ada/main"); await draft.load(); await draft.send("r_1", { text: "hello", images: [] }); });
     const second = await tab();
     await second.run(async ({ browserDraft }) => { const draft = browserDraft("ada/main"); await draft.load(); await draft.save({ text: "typed", images: [] }); });
-    await first.run(async ({ browserDraft }) => { expect(await browserDraft("ada/main").restore("r_1")).toEqual({ restored: true, dropped: 0 }); });
+    await first.run(async ({ browserDraft }) => { expect(await browserDraft("ada/main").restore("r_1")).toBe(true); });
     await second.run(async ({ browserDraft }) => {
       const draft = browserDraft("ada/main");
       const held = { text: "hello", images: [] };
-      expect(await draft.restore("r_1", held)).toEqual({ restored: false, dropped: 0 });
+      expect(await draft.restore("r_1", held)).toBe(false);
       expect(draft.current?.text, "whatever the page still holds").toBe("typed");
-      expect(await draft.restore("r_1", held, false)).toEqual({ restored: true, dropped: 0 });
+      expect(await draft.restore("r_1", held, false)).toBe(true);
       expect(draft.current?.text, "one that was never stored can only be here").toBe("hello\n\ntyped");
     });
   });
@@ -317,13 +317,13 @@ describe("a sent message", () => {
       await draft.save({ text: "typed", images: [] });
       let taken = false;
       const leave = draft.subscribe(() => { if (!taken) { taken = true; void forgetSending("r_1"); } });
-      expect(await draft.restore("r_1")).toEqual({ restored: false, dropped: 0 });
+      expect(await draft.restore("r_1")).toBe(false);
       leave();
       expect(draft.current).toEqual({ text: "typed", images: [] });
       await draft.send("r_2", { text: "again", images: [] });
       let edited = false;
       draft.subscribe(() => { if (!edited) { edited = true; void forgetSending("r_2"); void draft.save({ text: "newer", images: [] }); } });
-      expect(await draft.restore("r_2")).toEqual({ restored: false, dropped: 0 });
+      expect(await draft.restore("r_2")).toBe(false);
       expect(draft.current).toEqual({ text: "newer", images: [] });
     });
   });
@@ -340,11 +340,11 @@ describe("a sent message", () => {
       await draft.send("r_back", { text: "y", images: [] });
       await draft.send("r_taken", { text: "z", images: [] });
       await elsewhere.forgetSending("r_gone");
-      expect(await draft.restore("r_gone")).toEqual({ restored: false, dropped: 0 });
-      expect(await draft.restore("r_back")).toEqual({ restored: true, dropped: 0 });
+      expect(await draft.restore("r_gone")).toBe(false);
+      expect(await draft.restore("r_back")).toBe(true);
       let taken = false;
       draft.subscribe(() => { if (!taken) { taken = true; void elsewhere.forgetSending("r_taken"); } });
-      expect(await draft.restore("r_taken")).toEqual({ restored: false, dropped: 0 });
+      expect(await draft.restore("r_taken")).toBe(false);
       await seed("sending", [[message("r_gone"), undefined], [message("r_back"), undefined], [message("r_taken"), undefined]]);
       expect((await unclaimedSending()).map((item) => item.rid).sort((a, b) => a.localeCompare(b))).toEqual(["r_back", "r_gone", "r_taken"]);
     });
@@ -374,19 +374,16 @@ async function seed(store: string, entries: [unknown, IDBValidKey | undefined][]
 const row = (id: string, extra: Record<string, unknown> = {}) => ({ id, conversation: "bo/main", revision: 1, text: id, files: [], updated: 0, ...extra });
 
 describe("draft storage limits", () => {
-  test("holds 64 drafts, and asks for one to be discarded before a 65th", async () => {
-    await seed("drafts", Array.from({ length: 63 }, (_, index) => [row(`d_${String(index)}`), undefined]));
+  test("one more draft is kept however many there are, and so are the others", async () => {
+    await seed("drafts", Array.from({ length: 100 }, (_, index) => [row(`d_${String(index)}`), undefined]));
     const page = await tab();
     await page.run(async ({ browserDraft }) => {
       const draft = browserDraft("ada/main");
       await draft.load();
-      await draft.save({ text: "the 64th", images: [] });
-      await draft.save({ text: "still the 64th", images: [] });
+      await draft.save({ text: "the 101st", images: [] });
+      expect(draft.unsaved).toBe(false);
     });
-    const other = await tab();
-    expect(await other.run(async ({ browserDraft }) => { const draft = browserDraft("ada/side"); await draft.load(); return await draft.save({ text: "65th", images: [] }).then(() => "", (error: unknown) => (error as Error).message); }))
-      .toBe("Draft storage is full. Discard a saved draft to save this one; your current text and attachments remain open.");
-    expect(await other.run(({ browserDraft }) => browserDraft("ada/side").current), "what was typed stays open").toEqual({ text: "65th", images: [] });
+    expect((await rows("drafts") as { text: string }[]).map(({ text }) => text).sort()).toEqual([...Array.from({ length: 100 }, (_, index) => `d_${String(index)}`), "the 101st"].sort());
   });
 
   test("lets go of files in a draft untouched for 30 days, but keeps its words", async () => {
@@ -446,7 +443,7 @@ describe("what an older Shore stored", () => {
     await page.run(async ({ browserDraft, unclaimedSending }) => {
       expect((await unclaimedSending()).map(({ rid }) => rid)).toEqual(["r_old"]);
       const draft = browserDraft("ada/main");
-      expect(await draft.restore("r_old")).toEqual({ restored: true, dropped: 0 });
+      expect(await draft.restore("r_old")).toBe(true);
       expect([draft.current?.text, await inside(draft.current?.images)]).toEqual(["hello", [holding("a.png")]]);
     });
   });
@@ -475,7 +472,7 @@ describe("a file the browser has no room for", () => {
       expect([await rows("drafts"), await stored()]).toMatchObject([[{ text: "Look", files: [expect.any(String)] }], [holding("small.png")]]);
       await draft.send("r_1", { text: "Look", images });
       expect([draft.unsaved, await rows("sending")]).toMatchObject([false, [{ text: "Look", files: [expect.any(String)] }]]);
-      expect(await draft.restore("r_1", { text: "Look", images })).toEqual({ restored: true, dropped: 0 });
+      expect(await draft.restore("r_1", { text: "Look", images })).toBe(true);
       expect([draft.current?.images.map(({ filename }) => filename), draft.unsaved, tried], "the page still has the file, so it comes back").toEqual([["small.png", "huge.mkv"], true, 1]);
       await draft.save({ text: "Look", images: [small] });
       expect(draft.unsaved).toBe(false);
@@ -645,7 +642,7 @@ describe("draft storage that cannot be used", () => {
       for (const [error, message] of [[new Error("disk read failed"), "Error: disk read failed"], [null, "Error: Could not read saved draft"]] as const) {
         swap(IDBObjectStore.prototype, "get", () => ({ result: undefined, error, set onsuccess(_handler: () => void) {}, set onerror(handler: () => void) { queueMicrotask(handler); } }));
         expect(await draft.restore("r_1").then(() => "", failure)).toBe(message);
-        expect(await draft.restore("r_1", { text: "kept here", images: [] }, false)).toEqual({ restored: true, dropped: 0 });
+        expect(await draft.restore("r_1", { text: "kept here", images: [] }, false)).toBe(true);
         restores.pop()?.();
       }
       expect(draft.current?.text).toBe("kept here\n\nkept here");

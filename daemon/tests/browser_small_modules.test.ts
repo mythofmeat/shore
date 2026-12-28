@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 
-import { conversationCharacter, droppedNotice, sentFate } from "../src/browser/chat/sending.ts";
+import { conversationCharacter, sentFate } from "../src/browser/chat/sending.ts";
 import { QUOTE_EVENT, quoteText, withQuote } from "../src/browser/chat/quote.ts";
 import { ReadMarks } from "../src/browser/chat/read_marks.ts";
 import { workspaceNote } from "../src/browser/chat/workspace_note.ts";
@@ -116,10 +116,7 @@ describe("sending a message", () => {
     for (const phase of ["failed", "cancelled", "superseded", "uncertain"] as const) expect(sentFate(request(phase)), phase).toBe("unsent");
   });
 
-  test("dropped attachments are mentioned only when there were some, and a conversation key names its character", () => {
-    expect(droppedNotice(0)).toBe("");
-    expect(droppedNotice(1)).toBe(" 1 attachment added while sending exceeded the limit and was removed.");
-    expect(droppedNotice(3)).toBe(" 3 attachments added while sending exceeded the limit and were removed.");
+  test("a conversation key names its character", () => {
     expect(conversationCharacter('["ada","main"]')).toBe("ada");
     expect(conversationCharacter("[3]")).toBeUndefined();
     expect(conversationCharacter("not json")).toBeUndefined();

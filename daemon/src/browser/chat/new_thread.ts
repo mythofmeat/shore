@@ -50,7 +50,7 @@ export async function chooseProject(character: string, from: string | undefined,
   const there = browserDraft(newThreadDraft(character, to));
   const [typed, kept] = await Promise.all([here.load(), there.load()]);
   const moving = typed.text !== "" || typed.images.length > 0;
-  const saved = moving ? there.save(restoredDraft(typed, kept).content) : undefined;
+  const saved = moving ? there.save(restoredDraft(typed, kept)) : undefined;
   replaceRoute(to === undefined ? { view: "new" } : { view: "new", project: to });
   if (saved === undefined) return;
   await saved;

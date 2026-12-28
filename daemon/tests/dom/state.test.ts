@@ -235,16 +235,16 @@ describe("the app's state", () => {
     expect(looking()).toBe(true);
   });
 
-  test("a message that was not saved comes back with a notice naming its character and any pictures left out", async () => {
+  test("a message that was not saved comes back with a notice naming its character", async () => {
     const state = await load();
     const { toasts } = await import("../../src/browser/ui/toast.tsx");
     const shown = spyOn(toasts, "show");
     restores.push(() => { shown.mockRestore(); });
-    state.unsent.restored({ rid: "r_1", conversation: JSON.stringify(["ada", "story"]), tab: null, text: "hi", sent: 0 }, 0);
-    state.unsent.restored({ rid: "r_2", conversation: "not json", tab: null, text: "hi", sent: 0 }, 2);
+    state.unsent.restored({ rid: "r_1", conversation: JSON.stringify(["ada", "story"]), tab: null, text: "hi", sent: 0 });
+    state.unsent.restored({ rid: "r_2", conversation: "not json", tab: null, text: "hi", sent: 0 });
     expect(shown.mock.calls).toEqual([
       ["Your previous message to ada was not saved and has been restored to the draft.", "error"],
-      ["Your previous message was not saved and has been restored to the draft. 2 attachments added while sending exceeded the limit and were removed.", "error"],
+      ["Your previous message was not saved and has been restored to the draft.", "error"],
     ]);
   });
 

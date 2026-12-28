@@ -6,7 +6,7 @@ import { chromeOf } from "../chrome.ts";
 import { ConversationRequests, type ConversationScope } from "../chat/requests.ts";
 import { ReadMarks } from "../chat/read_marks.ts";
 import { ReplyMarkStore } from "../chat/reply_marks.ts";
-import { conversationCharacter, droppedNotice } from "../chat/sending.ts";
+import { conversationCharacter } from "../chat/sending.ts";
 import { UnsentMessages } from "../chat/unsent.ts";
 import { uploadAttachment } from "../upload.ts";
 import { daemonSettings, KeptSettings } from "../kept_settings.ts";
@@ -67,9 +67,9 @@ export const conversation = new ConversationRequests(workspace.connection, uploa
 export const presence = new Presence();
 export const readMarks = new ReadMarks(workspace, presence.here);
 export const replyMarks = new ReplyMarkStore(async (name, input) => await workspace.actions.run(name, input));
-export const unsent = new UnsentMessages(workspace.connection, listRequests, (message, dropped) => {
+export const unsent = new UnsentMessages(workspace.connection, listRequests, (message) => {
   const character = conversationCharacter(message.conversation);
-  toasts.show(`Your previous message${character === undefined ? "" : ` to ${character}`} was not saved and has been restored to the draft.${droppedNotice(dropped)}`, "error");
+  toasts.show(`Your previous message${character === undefined ? "" : ` to ${character}`} was not saved and has been restored to the draft.`, "error");
 });
 export const STREAM_KEY = "shore.stream";
 export const ENTER_SENDS_KEY = "shore.enter-sends";

@@ -63,6 +63,12 @@ Feature: Drafts
       When it is put back
       Then the message comes first, and the words typed since come after it
 
+    Scenario: More files than a message can have come together
+      Given a message with 10 files is to be put back in a draft that has 7 files of its own
+      When it is put back
+      Then all 17 files are in the draft
+      And the user is told that a message can have at most 16 if they send it like that
+
     Scenario: The tab that sent the message is gone
       Given the user closed a tab before Shore had taken the message sent from it
       When another tab of the web client is connected
@@ -80,8 +86,7 @@ Feature: Drafts
       Then the user is told once, and the file stays in the message box
       And the words and the other files are kept with the draft
 
-    Scenario: Too many drafts
-      Given the browser holds 64 drafts
+    Scenario: Many drafts
+      Given the browser holds 100 drafts
       When the user begins to type in another thread
-      Then the new draft is not kept, and the user is told that the storage for drafts is full
-      And what the user has typed stays in the message box
+      Then the new draft is kept as well, and so are the others
