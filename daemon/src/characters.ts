@@ -239,6 +239,12 @@ export class CharacterRegistry {
     }
   }
 
+  release(name: string): void {
+    for (const key of Array.from(this.#engines.keys())) {
+      if (engineCharacter(key) === name) this.#drop(key);
+    }
+  }
+
   #drop(key: string): void {
     const loading = this.#engines.get(key);
     this.#engines.delete(key);

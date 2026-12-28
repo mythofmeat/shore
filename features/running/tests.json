@@ -47,6 +47,12 @@
       "daemon/tests/archive.test.ts: a backup restores every missing character and global file as it was written, and leaves what exists alone",
       "daemon/tests/cli_transfers.test.ts: an import names what arrived, what was left alone and what the backup lacked"
     ],
+    "This Shore has a config of its own": [
+      "daemon/tests/archive.test.ts: a backup's config takes the place of the one a new installation starts with, but not of one that was changed"
+    ],
+    "The computer runs out of space during an import": [
+      "daemon/tests/archive.test.ts: a restore that breaks off in the middle of a file leaves no half of it, and one that is tried again brings it back"
+    ],
     "The backup came without the stored keys": [
       "daemon/tests/archive.test.ts: a backup leaves stored provider keys out unless asked, and importing it says so"
     ],
@@ -91,7 +97,8 @@
       "daemon/tests/archive.test.ts: import refuses to land on anything a character left behind, even one no longer listed"
     ],
     "An import that fails is undone": [
-      "daemon/tests/archive.test.ts: a later import failure removes all imported thread rows and preserves other characters"
+      "daemon/tests/archive.test.ts: a later import failure removes all imported thread rows and preserves other characters",
+      "daemon/tests/archive.test.ts: an import that breaks off while any of its folders is copied, as on a full disk, leaves nothing behind, so the next one goes through"
     ],
     "An archive that can't be trusted": [
       "daemon/tests/archive.test.ts: an archive that isn't a readable Shore character is refused with what is wrong with it",
@@ -100,6 +107,9 @@
     ],
     "The character's tools run as a user of its own": [
       "daemon/tests/archive.test.ts: importing fills its existing empty workspace through its user, and refuses a missing or occupied one"
+    ],
+    "The workspace of such a character goes in its config folder": [
+      "daemon/tests/archive.test.ts: with its workspace in its config folder, importing asks for that folder first, and then takes a character that has nothing else"
     ],
     "It is collected once": [
       "daemon/tests/archive_spool.test.ts: streams a download whole and removes it after, so it can't be fetched twice"

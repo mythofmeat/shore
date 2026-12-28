@@ -7,9 +7,9 @@ import { activeImagePaths, copyAttachment, insideDir, legacyAttachmentsDir, move
 import { repointArchivedImageRows } from "../storage/archived_images.ts";
 import { modelCopies } from "../llm/images.ts";
 import { Database } from "bun:sqlite";
-import { chmod, cp, link, lstat, mkdir, mkdtemp, readFile, readdir, rm, rmdir, stat, unlink, writeFile } from "node:fs/promises";
+import { chmod, cp, link, lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, rmdir, stat, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { create, extract } from "tar";
@@ -23,6 +23,7 @@ import {
   isUsableCharacterName,
   SIGN_INS_FILE,
 } from "../config/dirs.ts";
+import { DEFAULT_CONFIG_TOML } from "../config/loader.ts";
 import type { CharacterWorkspace } from "../tools/character_workspace.ts";
 import { isolatedTurnsRepo } from "../tools/workspace_turns.ts";
 import type { ArchiveSpool, SpoolEntry } from "./archive_spool.ts";
@@ -43,6 +44,13 @@ const BACKUP_TOP_LEVEL = ["manifest.json", "config", "data", "characters"];
 const BACKUP_DATA = ["preferences", "plugins"];
 const IMPORT_TOP_LEVEL = new Set([...TOP_LEVEL, ...BACKUP_TOP_LEVEL, ...TREE_TOP_LEVEL]);
 const CHARACTER_ARCHIVE = ".shore.tar";
+const MAIN_CONFIG = "config/config.toml";
+
+class NameTaken extends CommandError {
+  constructor(character: string) {
+    super("invalid_request", `Refusing to overwrite existing character '${character}'`);
+  }
+}
 
 export interface ArchiveContext {
   readonly dirs: ShoreDirs;
@@ -236,7 +244,8 @@ async function restoreCharacters(
   const characters: string[] = [];
   const skipped: string[] = [];
   for (const name of names) {
-    if (ctx.hasCharacter(name)) {
+    const prepared = await onlyItsWorkspace(ctx.dirs, name);
+    if (ctx.hasCharacter(name) && !prepared) {
       skipped.push(name);
       continue;
     }
@@ -246,6 +255,10 @@ async function restoreCharacters(
       await installStaged(ctx, inner);
       characters.push(name);
     } catch (error) {
+      if (prepared && error instanceof NameTaken) {
+        skipped.push(name);
+        continue;
+      }
       if (characters.length === 0) throw error;
       const message = `Restored ${characters.join(", ")}, then ${name} failed: ${error instanceof Error ? error.message : String(error)}`;
       throw error instanceof CommandError ? new CommandError(error.code, message) : internalError(message);
@@ -273,7 +286,7 @@ async function restoreTree(ctx: ArchiveContext, stage: string, manifest: TreeMan
     const target = secretStorePath(ctx.dirs.data);
     if (await exists(target)) kept.push(`data/${SECRET_STORE_FILE}`);
     else {
-      await cp(secrets, target, copyOptions());
+      await place(secrets, target);
       await chmod(target, 0o600);
       restored.push(`data/${SECRET_STORE_FILE}`);
     }
@@ -304,12 +317,27 @@ async function restoreMissing(source: string, target: string, label: string, res
     if (entry.isDirectory() && (present === undefined || present.isDirectory())) {
       await mkdir(to, { recursive: true });
       await restoreMissing(from, to, path, restored, kept);
-    } else if (present !== undefined) {
-      kept.push(path);
-    } else {
-      await cp(from, to, copyOptions());
+    } else if (present === undefined || (path === MAIN_CONFIG && await isStarter(to) && !await isStarter(from))) {
+      await place(from, to);
       restored.push(path);
+    } else {
+      kept.push(path);
     }
+  }
+}
+
+async function isStarter(config: string): Promise<boolean> {
+  return await readFile(config, "utf8").catch(() => "") === DEFAULT_CONFIG_TOML;
+}
+
+async function place(from: string, to: string): Promise<void> {
+  const partial = join(dirname(to), `.${basename(to)}.${crypto.randomUUID()}.tmp`);
+  try {
+    await cp(from, partial, copyOptions());
+    await rename(partial, to);
+  } catch (error) {
+    await rm(partial, { force: true });
+    throw error;
   }
 }
 
@@ -592,55 +620,67 @@ async function readManifest(stage: string): Promise<Manifest> {
   return value as unknown as Manifest;
 }
 
+async function onlyItsWorkspace(dirs: ShoreDirs, character: string): Promise<boolean> {
+  const folder = characterConfigDir(dirs.config, character);
+  const inside = await readdir(folder).catch(() => []);
+  return inside.join("/") === relative(folder, characterWorkspaceDir(dirs.config, character, dirs.workspace));
+}
+
 async function installCharacter(ctx: ArchiveContext, stage: string, character: string): Promise<void> {
   const configTarget = characterConfigDir(ctx.dirs.config, character);
   const workspaceTarget = characterWorkspaceDir(ctx.dirs.config, character, ctx.dirs.workspace);
   const dataTarget = characterDataDir(ctx.dirs.data, character);
-  const occupied = [configTarget, dataTarget, characterMediaDir(ctx.dirs.data, character)];
-  if (ctx.hasCharacter(character) || (await Promise.all(occupied.map(exists))).some(Boolean)) {
-    throw invalidRequest(`Refusing to overwrite existing character '${character}'`);
+  const prepared = await onlyItsWorkspace(ctx.dirs, character);
+  const occupied = [...(prepared ? [] : [configTarget]), dataTarget, characterMediaDir(ctx.dirs.data, character)];
+  if ((ctx.hasCharacter(character) && !prepared) || (await Promise.all(occupied.map(exists))).some(Boolean)) {
+    throw new NameTaken(character);
   }
 
   const historyPath = databasePath(ctx.dirs.data);
   const created: string[] = [];
+  const copy = async (from: string, to: string): Promise<void> => {
+    if (!await exists(to)) created.push(to);
+    await cp(from, to, copyOptions());
+  };
   let filled: CharacterWorkspace | undefined;
   let imported = false;
   try {
     await mkdir(dirname(configTarget), { recursive: true });
-    if (await hasEntries(join(stage, "config"))) {
-      await cp(join(stage, "config"), configTarget, copyOptions());
-      created.push(configTarget);
+    if (prepared) {
+      for (const name of await readdir(join(stage, "config"))) {
+        const target = join(configTarget, name);
+        if (await exists(target)) throw new NameTaken(character);
+        await copy(join(stage, "config", name), target);
+      }
+    } else if (await hasEntries(join(stage, "config"))) {
+      await copy(join(stage, "config"), configTarget);
     } else {
-      await mkdir(configTarget);
       created.push(configTarget);
+      await mkdir(configTarget);
     }
     const workspace = isolatedWorkspace(ctx, character);
     if (!await hasEntries(join(stage, "workspace"))) {
-      if (await workspaceTaken(workspace, workspaceTarget)) throw invalidRequest(`Refusing to overwrite existing character '${character}'`);
+      if (await workspaceTaken(workspace, workspaceTarget)) throw new NameTaken(character);
     } else if (workspace === undefined) {
-      if (await exists(workspaceTarget)) throw invalidRequest(`Refusing to overwrite existing character '${character}'`);
-      await cp(join(stage, "workspace"), workspaceTarget, copyOptions());
-      if (!created.includes(workspaceTarget)) created.push(workspaceTarget);
+      if (await exists(workspaceTarget)) throw new NameTaken(character);
+      await copy(join(stage, "workspace"), workspaceTarget);
     } else {
       const present = await workspace.call("entries", { path: workspaceTarget });
       if (present === null) {
         throw invalidRequest(`${workspaceTarget} does not exist, and ${character}'s tools run as ${workspace.tools.user ?? "another user"}: create that directory owned by that user and retry the import`);
       }
-      if (present.length > 0) throw invalidRequest(`Refusing to overwrite existing character '${character}'`);
+      if (present.length > 0) throw new NameTaken(character);
       filled = workspace;
       await copyWorkspaceIn(workspace, join(stage, "workspace"));
     }
-    await cp(join(stage, "data"), dataTarget, copyOptions());
-    created.push(dataTarget);
+    if (prepared) await ctx.releaseCharacter(character);
+    await copy(join(stage, "data"), dataTarget);
 
     const manifest = await readManifest(stage);
     importUnifiedDatabase(historyPath, join(stage, "shore.db"), character, manifest.source_data, ctx.dirs.data);
     imported = true;
     const media = characterMediaDir(ctx.dirs.data, character);
-    if (await exists(join(stage, "media"))) {
-      await cp(join(stage, "media"), media, copyOptions());
-      created.push(media);
-    }
+    if (await exists(join(stage, "media"))) await copy(join(stage, "media"), media);
     const cache = characterCacheDir(ctx.dirs.cache, character);
     if (!await exists(cache)) created.push(cache);
     moveCharacterImagesToCache(ctx.dirs.data, ctx.dirs.cache, character);

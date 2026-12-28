@@ -596,6 +596,7 @@ async function releaseCharacter(a: CommandAssembly, character: string): Promise<
   await runtime.autonomy.unregister(character);
   runtime.cache.invalidate(character, "character_deleted");
   runtime.callStore?.forgetCharacter(character);
+  runtime.registry.release(character);
 }
 
 function commandDeps(a: CommandAssembly): CommandDeps {

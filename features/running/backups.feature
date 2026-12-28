@@ -109,6 +109,20 @@ Feature: Backups of everything
       And bea is as it was
       And the user is told what was imported and what was left alone
 
+    Scenario Outline: This Shore has a config of its own
+      Given this Shore's "config.toml" is <as it is>
+      When the user imports a backup with another "config.toml"
+      Then this Shore has <the config>
+
+      Examples:
+        | as it is                               | the config            |
+        | the one that Shore made at first start | the one in the backup |
+        | one that the user has changed          | its own, as it was    |
+
+    Scenario: The computer runs out of space during an import
+      When an import of a backup breaks off in the middle of a file
+      Then the part of the file is removed, so that the next import brings the whole file
+
     Scenario: The backup came without the stored keys
       Given a backup that was made without the API keys
       When the user imports it

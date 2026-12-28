@@ -286,6 +286,20 @@ test("a character that is gone after a reload is no longer the one picked, and t
   expect(registry.selectedCharacter()).toBeUndefined();
 });
 
+test("a character let go of is read again the next time it is opened, and the others stay open", async () => {
+  const root = makeRoot();
+  const configDir = join(root, "config");
+  for (const name of ["ada", "bo"]) writeCharacter(configDir, name, true);
+  writeFileSync(join(configDir, "config.toml"), "\n");
+  const registry = await CharacterRegistry.create(configDir, join(root, "data"), loadFrom(join(configDir, "config.toml")));
+  await registry.createThread("ada", "side");
+  const open = async () => await Promise.all([registry.getOrCreate("ada"), registry.getOrCreate("ada", "side"), registry.getOrCreate("bo")]);
+  const before = await open();
+  registry.release("ada");
+  const after = await open();
+  expect(after.map((engine, index) => engine === before[index])).toEqual([false, false, true]);
+});
+
 test("a new global config is what every character's config is built on from then on", async () => {
   const root = makeRoot();
   const configDir = join(root, "config");

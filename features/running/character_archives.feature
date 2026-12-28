@@ -65,7 +65,7 @@ Feature: Moving one character
 
     Scenario: An import that fails is undone
       Given Shore has no character "ada"
-      When an import of ada fails after its files were copied
+      When an import of ada fails, because the disk is full or for another reason
       Then nothing of ada is left behind
 
     Scenario Outline: An archive that can't be trusted
@@ -91,6 +91,12 @@ Feature: Moving one character
         | is empty      | the workspace is filled as that user                            |
         | doesn't exist | Shore refuses, and says to make the folder first                |
         | has files     | Shore refuses, because it never writes over a character's files |
+
+    Scenario: The workspace of such a character goes in its config folder
+      Given the config sets "tools.user" to "ada-tools", and SHORE_WORKSPACE_DIR isn't set
+      And the user has made an empty workspace for ada in its config folder, where there is nothing else
+      When the user imports an archive of ada with files in its workspace
+      Then the workspace is filled as that user, though Shore already counts the folder as a character
 
   Rule: An archive waits on the daemon only for a short time, for whoever made it
 
