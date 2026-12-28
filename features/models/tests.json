@@ -35,6 +35,10 @@
       "daemon/tests/agy_provider.test.ts: a turn agy goes silent on is cancelled and agy is stopped once the stall limit passes, its log is kept where the error says, and the next turn starts agy afresh",
       "daemon/tests/agy_stall.test.ts: an agy turn is given ten minutes of silence before Shore calls it stalled"
     ],
+    "Another reply on the same agy is not ended with it": [
+      "daemon/tests/agy_provider.test.ts: a turn agy goes silent on ends alone: a reply in another thread is finished on the same agy, which is stopped after it",
+      "daemon/tests/agy_connection.test.ts: an agy that stalled or left a request unanswered goes on until the last reply on it is over, and the one started after it isn't stopped"
+    ],
     "A long tool call is not taken for silence": [
       "daemon/tests/agy_stall.test.ts: while a tool runs, silence is no stall however long it lasts, and once the tool is done the turn stalls at the next check",
       "daemon/tests/agy_tool_loop.test.ts: a command or one of Shore's tools that runs past the stall limit is no stall: agy is silent while it waits for a call"

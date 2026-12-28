@@ -8,7 +8,7 @@ function span(ms: number): string {
 
 export class AgyStalled extends Error {
   constructor(limitMs: number, log: string) {
-    super(`agy sent nothing for ${span(limitMs)} while no tool was running, so Shore stopped it and the turn, and starts it afresh for the next turn. agy's log up to then is at ${log}`);
+    super(`agy sent nothing for ${span(limitMs)} while no tool was running, so Shore stopped the turn, and starts agy afresh once no other reply is running on it. agy's log up to then is at ${log}`);
     this.name = "AgyStalled";
   }
 }
@@ -17,16 +17,16 @@ export class AgyStallWatch {
   readonly #limitMs: number;
   readonly #busy: () => boolean;
   readonly #turn: AbortController;
-  readonly #halt: () => void;
+  readonly #onStall: () => void;
   #timer: ReturnType<typeof setTimeout> | undefined;
   #stalled = false;
   #stopped = false;
 
-  constructor(limitMs: number, busy: () => boolean, turn: AbortController, halt: () => void) {
+  constructor(limitMs: number, busy: () => boolean, turn: AbortController, onStall: () => void) {
     this.#limitMs = limitMs;
     this.#busy = busy;
     this.#turn = turn;
-    this.#halt = halt;
+    this.#onStall = onStall;
     turn.signal.addEventListener("abort", () => {
       this.#stop();
     });
@@ -47,7 +47,7 @@ export class AgyStallWatch {
       }
       this.#stalled = true;
       this.#turn.abort();
-      this.#halt();
+      this.#onStall();
     }, this.#limitMs);
   }
 

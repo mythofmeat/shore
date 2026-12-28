@@ -84,6 +84,17 @@ Feature: Antigravity (agy)
       Then agy is stopped, and the call that it was making is given up
       And agy's log up to then is kept, and the error says where
 
+    Scenario Outline: Another reply on the same agy is not ended with it
+      Given bob is writing a reply on agy too
+      When <trouble>
+      Then only ada's reply fails
+      And agy is stopped once bob's reply is finished
+
+      Examples:
+        | trouble                                                                |
+        | agy has sent nothing for ada's reply for 10 minutes                    |
+        | agy hasn't answered 30 seconds after it was asked to open ada's thread |
+
     Scenario: A long tool call is not taken for silence
       Given ada is running a command in a reply
       When agy sends nothing for 20 minutes because the command is still running

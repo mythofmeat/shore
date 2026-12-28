@@ -261,7 +261,7 @@ test("a new session whose turn fails before agy got anything is ended, as the th
   const ended = spyOn(w.connection, "end");
   expect(await rejectionOf(reply(w.provider, request(FIRST, { provider_options: { reasoning_effort: "low" } })))).toBeInstanceOf(AgyUnavailable);
   expect(ended.mock.calls).toEqual([["fake-session-1"]]);
-  expect(did(w.fake)).toEqual([["new"], ["set", "fake-session-1", "thought_level", "low"]]);
+  expect(did(w.fake)).toEqual([["new"], ["set", "fake-session-1", "thought_level", "low"], ["close", "fake-session-1"]]);
   expect(w.book()).toEqual({});
 });
 
