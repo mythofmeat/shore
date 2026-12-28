@@ -61,14 +61,16 @@ Feature: Model settings
       Then the command fails and says that the setting doesn't apply to the model
 
       Examples:
-        | sdk        | setting                      |
-        | anthropic  | temperature 0.5              |
-        | anthropic  | top_p 0.9                    |
-        | agy        | temperature 0.5              |
-        | openrouter | reasoning_budget_tokens 2048 |
-        | gemini     | cache_ttl 1h                 |
-        | openrouter | gemini_thinking_mode level   |
-        | openai     | zai_clear_reasoning true     |
+        | sdk          | setting                      |
+        | anthropic    | temperature 0.5              |
+        | anthropic    | top_p 0.9                    |
+        | claude_agent | temperature 0.5              |
+        | claude_agent | top_p 0.9                    |
+        | agy          | temperature 0.5              |
+        | openrouter   | reasoning_budget_tokens 2048 |
+        | gemini       | cache_ttl 1h                 |
+        | openrouter   | gemini_thinking_mode level   |
+        | openai       | zai_clear_reasoning true     |
 
     Scenario: The provider's list says that a model doesn't take a setting
       Given OpenRouter's list says that "acme/large" takes top_p and not temperature

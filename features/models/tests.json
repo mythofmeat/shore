@@ -505,7 +505,7 @@
       "daemon/tests/settings.test.ts: each vendor's own setting is honored by that vendor's sdk alone"
     ],
     "The provider's list says that a model doesn't take a setting": [
-      "daemon/tests/settings.test.ts: temperature and top_p go to every sdk but anthropic, unless the model lists the parameters it takes and leaves them out, and agy takes neither"
+      "daemon/tests/settings.test.ts: temperature and top_p go to every sdk but anthropic, unless the model lists the parameters it takes and leaves them out, and claude_agent and agy take neither"
     ],
     "The config has a setting that the model refuses": [
       "daemon/tests/config_models.test.ts: a setting the provider refuses for the model is dropped and said once, and one left unset says nothing",

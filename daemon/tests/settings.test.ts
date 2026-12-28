@@ -126,7 +126,7 @@ test("settings go on the wire under their own keys, a keepalive as text, and uns
   });
 });
 
-test("temperature and top_p go to every sdk but anthropic, unless the model lists the parameters it takes and leaves them out, and agy takes neither", () => {
+test("temperature and top_p go to every sdk but anthropic, unless the model lists the parameters it takes and leaves them out, and claude_agent and agy take neither", () => {
   expect([
     settingApplicability("anthropic", "temperature"),
     settingApplicability("openai", "temperature"),
@@ -137,7 +137,8 @@ test("temperature and top_p go to every sdk but anthropic, unless the model list
     settingApplicability("agy", "temperature"),
     settingApplicability("agy", "top_p", { supported_parameters: ["top_p"] }),
     settingApplicability("claude_agent", "temperature"),
-  ]).toEqual(["ignored", "ignored", "honored"]);
+    settingApplicability("claude_agent", "top_p", { supported_parameters: ["top_p"] }),
+  ]).toEqual(["ignored", "ignored", "ignored", "ignored"]);
 });
 
 test("a reasoning budget goes only to anthropic, gemini and moonshot, and not to a model that says it can't think on a budget", () => {
