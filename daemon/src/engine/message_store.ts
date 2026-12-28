@@ -10,7 +10,7 @@ import {
   describeAlternativeDefects,
   type AlternativeDefect,
 } from "./alt_audit.ts";
-import { mergeToolLoopMessages, toolLoopGroups } from "./merge";
+import { mergeToolLoopMessages, toolLoopGroups, turnMsgIds } from "./merge";
 import { replyWithWords } from "./reply_words.ts";
 import { quarantineLines } from "./quarantine.ts";
 import type { ContentBlock, ImageRef, Message, MessageAlternative, MessageNote } from "./types";
@@ -583,7 +583,8 @@ export class MessageStore {
         messages.length = keep;
         messages.push(selected);
       } else {
-        messages[messages.findIndex((m) => m.msg_id === msgId)] = selected;
+        const replaced = turnMsgIds(messages, msgId);
+        messages.splice(messages.findIndex((m) => replaced.includes(m.msg_id)), replaced.length, selected);
       }
 
       return changed({

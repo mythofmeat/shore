@@ -369,7 +369,8 @@
     ],
     "The user chooses a response of an earlier reply": [
       "daemon/tests/message_store.test.ts: choosing an alternative of an earlier reply changes only that reply",
-      "daemon/tests/conversation.test.ts: an earlier reply's alternate is switched by naming it"
+      "daemon/tests/conversation.test.ts: an earlier reply's alternate is switched by naming it",
+      "daemon/tests/message_store.test.ts: choosing an alternative of an earlier reply that used tools replaces its tool calls and their results too"
     ],
     "An edited response keeps its new words": [
       "daemon/tests/message_store.test.ts: an edited response is still the edited one after another was chosen, among the responses and in the thread"

@@ -551,6 +551,13 @@ describe("choosing an alternative", () => {
     expect(store.messages().map((m) => m.content)).toEqual(["go", "x", "again", "hi"]);
   });
 
+  test("choosing an alternative of an earlier reply that used tools replaces its tool calls and their results too", async () => {
+    const { store, path } = await storeWith([...toolLoop(), message("q2", "user", [text("again")]), message("a3", "assistant", [text("hi")])]);
+    expect((await store.selectAlt("a2", 1)).content).toBe("second");
+    expect(store.messages().map((each) => [each.msg_id, each.content])).toEqual([["q", "go"], ["a2", "second"], ["q2", "again"], ["a3", "hi"]]);
+    expect(await reloaded(path)).toEqual(store.messages());
+  });
+
   test("choosing the alternative already shown changes nothing, and a reply that doesn't say which it shows is showing its first", async () => {
     const { store } = await storeWith(toolLoop());
     const before = store.messages();

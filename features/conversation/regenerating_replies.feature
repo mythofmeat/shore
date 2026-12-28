@@ -100,10 +100,10 @@ Feature: Regenerating replies
       Then Shore refuses because the reply has only 3 responses
 
     Scenario: The user chooses a response of an earlier reply
-      Given an earlier reply in "Garden", in which ada used no tools, has 2 responses
+      Given an earlier reply in "Garden" has 2 responses, and ada called a tool in the active one
       And more has been said since
       When the user makes its other response active
-      Then the model is sent that response with the next message
+      Then the model is sent that response with the next message, and not the tool call
       And everything after the reply stays as it was
 
     Scenario: An edited response keeps its new words
