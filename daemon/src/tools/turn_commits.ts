@@ -79,9 +79,11 @@ async function git(access: CharacterWorkspace, repo: string, args: readonly stri
   return output.code === 0 ? output.stdout.trim() : undefined;
 }
 
-async function undoOne(access: CharacterWorkspace, commit: TurnCommit): Promise<boolean> {
+async function undoOne(access: CharacterWorkspace, commit: TurnCommit, earlier: readonly TurnCommit[]): Promise<boolean> {
   const { repo, ref, from, to } = commit;
-  if (await git(access, repo, ["rev-parse", "--verify", "--quiet", ref]) !== to) return false;
+  const at = await git(access, repo, ["rev-parse", "--verify", "--quiet", ref]);
+  if ([commit, ...earlier].some((each) => each.repo === repo && each.ref === ref && each.from === at)) return true;
+  if (at !== to) return false;
   const current = await git(access, repo, ["symbolic-ref", "--quiet", "HEAD"]);
   if (current === ref) return await git(access, repo, ["reset", "--keep", "--quiet", from]) !== undefined;
   return await git(access, repo, ["update-ref", "-m", "shore: purged a turn", ref, from, to]) !== undefined;
@@ -90,9 +92,9 @@ async function undoOne(access: CharacterWorkspace, commit: TurnCommit): Promise<
 export async function undoCommits(turns: WorkspaceTurns, commits: readonly TurnCommit[]): Promise<CommitsUndone> {
   const access = accessOf(turns);
   const done: CommitsUndone = { undone: [], pushed: [], moved: [] };
-  for (const commit of [...commits].reverse()) {
+  for (const [index, commit] of [...commits.entries()].reverse()) {
     if (commit.ref.startsWith(REMOTE)) done.pushed.push(commit);
-    else if (await undoOne(access, commit)) done.undone.push(commit);
+    else if (await undoOne(access, commit, commits.slice(0, index))) done.undone.push(commit);
     else done.moved.push(commit);
   }
   for (const repo of new Set(done.undone.map((commit) => commit.repo))) {

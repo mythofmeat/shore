@@ -270,6 +270,7 @@ export async function rewindDeleted(
   turns: WorkspaceTurns,
   before: readonly Message[],
   gone: ReadonlySet<string>,
+  options: { dropPushed?: boolean } = {},
 ): Promise<WorkspaceRewind | undefined> {
   const replies = mergeToolLoopMessages([...before]).filter((m) => m.role === "assistant");
   const doomed = replies.filter((m) => gone.has(m.msg_id));
@@ -278,7 +279,7 @@ export async function rewindDeleted(
     const recorded = await recordedTurns(turns, engine.thread, versions);
     return recorded.length === 0 ? undefined : { restored: [], skipped: [], kept: "later_turns" };
   }
-  return reported(await undoTurns(turns, engine.thread, [...versions].reverse()));
+  return reported(await undoTurns(turns, engine.thread, [...versions].reverse(), options));
 }
 
 function reported(rewind: WorkspaceRewind): WorkspaceRewind | undefined {

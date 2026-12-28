@@ -202,7 +202,7 @@ async function removeTaken(ctx: PurgeContext, store: HistoryStore, taken: Taken)
   } catch (error) {
     throw engineError(error);
   }
-  const workspace = await rewindDeleted(engine, ctx.turns, before, new Set(present));
+  const workspace = await rewindDeleted(engine, ctx.turns, before, new Set(present), { dropPushed: true });
   await pruneTurns(ctx.turns, engine.thread, engine.messages(), { now: true });
   return workspace === undefined ? { thread: taken.thread, deleted: present, segment: null } : { thread: taken.thread, deleted: present, segment: null, workspace };
 }

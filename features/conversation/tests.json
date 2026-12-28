@@ -291,14 +291,18 @@
       "daemon/tests/purge.test.ts: a reply goes with its sessions, their stored transcripts and Claude Code's files, its captures and the captures after it in its thread, and what it posted in other threads",
       "daemon/tests/purge.test.ts: a sent picture goes with a purged reply or its other takes unless something kept still shows it, and its other takes' turns are swept too",
       "daemon/tests/purge_runtime.test.ts: purging a reply takes the commit it made, the files it wrote with their kept copies, and the agy sessions it began, and a rollback takes every turn from a time on",
-      "daemon/tests/turn_commits.test.ts: undoing a turn's commits puts each branch back, newest first, deletes the branches it made, wipes the commits, and leaves what was pushed or has moved on since"
+      "daemon/tests/turn_commits.test.ts: undoing a turn's commits puts each branch back, newest first, deletes the branches it made, wipes the commits, and leaves what was pushed or has moved on since",
+      "daemon/tests/purge_runtime.test.ts: purging the last replies wipes the commits they made in the workspace's own repository, and one that was pushed is off its branch and listed as pushed only",
+      "daemon/tests/turn_commits.test.ts: a branch that is back where it was before the turn, or before an earlier one that is undone with it, has its commits wiped, and one that stands anywhere else has moved"
     ],
     "The character has looked the message up since": [
       "daemon/tests/purge.test.ts: what later lookups showed of it is emptied, and nothing else in those messages, the threads without one or the segments without one"
     ],
     "A commit has been pushed": [
+      "daemon/tests/purge_runtime.test.ts: purging the last replies wipes the commits they made in the workspace's own repository, and one that was pushed is off its branch and listed as pushed only",
       "daemon/tests/purge_undo.test.ts: a pushed commit is taken off its remote by pushing back where the branch was, only if the remote still has the commit",
-      "daemon/tests/purge.test.ts: a commit already pushed or changed since is left and listed, newest first, and a thread that can't be opened is passed over"
+      "daemon/tests/purge.test.ts: a commit already pushed or changed since is left and listed, newest first, and a thread that can't be opened is passed over",
+      "daemon/tests/workspace_turns.test.ts: undoing a pushed commit that is to be dropped takes it off the branch, but reverts one that has been amended since"
     ],
     "The branch has moved on since the commit": [
       "daemon/tests/turn_commits.test.ts: a commit on the checked-out branch that has moved on since is left where it is",

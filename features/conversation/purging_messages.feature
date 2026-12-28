@@ -45,11 +45,11 @@ Feature: Purging messages
       Then <gone>
 
       Examples:
-        | reply                                  | gone                                         |
-        | posted a message in another thread     | that message is deleted                      |
-        | sent a picture that nothing else shows | Shore's copy of the picture is deleted       |
-        | made a commit that hasn't been pushed  | the commit is undone                         |
-        | was written in Claude Code or agy      | the sessions that hold the reply are deleted |
+        | reply                                  | gone                                                    |
+        | posted a message in another thread     | that message is deleted                                 |
+        | sent a picture that nothing else shows | Shore's copy of the picture is deleted                  |
+        | made a commit that hasn't been pushed  | the commit is undone, and git doesn't keep a copy of it |
+        | was written in Claude Code or agy      | the sessions that hold the reply are deleted            |
 
     Scenario: The character has looked the message up since
       Given ada found "Hello" in its chat logs during a later reply
@@ -62,7 +62,8 @@ Feature: Purging messages
     Scenario: A commit has been pushed
       Given ada made a commit during a reply and pushed it
       When the user purges the reply
-      Then the commit stays on the remote
+      Then ada's branch is back where it was before the reply
+      And the commit stays on the remote
       And the user is given the command that takes it off there
 
     Scenario: The branch has moved on since the commit

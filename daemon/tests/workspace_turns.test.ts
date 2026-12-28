@@ -293,6 +293,34 @@ describe("workspace turns", () => {
     expect(gitIn(turns, "status", "--porcelain")).toBe("");
   });
 
+  test("undoing a pushed commit that is to be dropped takes it off the branch, but reverts one that has been amended since", async () => {
+    const turns = setup();
+    const remote = `${turns.workspace}-remote.git`;
+    execFileSync("git", ["init", "--quiet", "--bare", remote]);
+    await ensureWorkspaceGitRepo(turns.workspace);
+    write(turns, "SOUL.md", "soul\n");
+    await gitCommitAll(turns.workspace, "Ada", "start");
+    gitIn(turns, "remote", "add", "origin", remote);
+    gitIn(turns, "push", "--quiet", "--set-upstream", "origin", "HEAD");
+    const start = gitIn(turns, "rev-parse", "HEAD");
+    const change = (): void => {
+      write(turns, "SOUL.md", "changed\n");
+      gitIn(turns, "-c", "user.name=Ada", "-c", "user.email=ada@shore.local", "commit", "--quiet", "-am", "new soul");
+      gitIn(turns, "push", "--quiet", "--force");
+    };
+
+    await turn(turns, "mv_1", change);
+    expect(await undoTurns(turns, "main", ["mv_1"], { dropPushed: true })).toEqual({ restored: ["SOUL.md"], skipped: [] });
+    expect([read(turns, "SOUL.md"), gitIn(turns, "rev-parse", "HEAD"), gitIn(turns, "status", "--porcelain")]).toEqual(["soul\n", start, ""]);
+
+    await turn(turns, "mv_2", change);
+    gitIn(turns, "-c", "user.name=Ada", "-c", "user.email=ada@shore.local", "commit", "--quiet", "--amend", "-m", "newer soul");
+    gitIn(turns, "push", "--quiet", "--force");
+    const amended = gitIn(turns, "rev-parse", "HEAD");
+    await undoTurns(turns, "main", ["mv_2"], { dropPushed: true });
+    expect([read(turns, "SOUL.md"), gitIn(turns, "log", "-1", "--format=%P")]).toEqual(["soul\n", amended]);
+  });
+
   test("undoing a reply that pushed a commit in each of two tool calls reverts them together, and redo returns to the pushed head", async () => {
     const turns = setup();
     const remote = `${turns.workspace}-remote.git`;

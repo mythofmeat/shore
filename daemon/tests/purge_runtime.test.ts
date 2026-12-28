@@ -146,6 +146,60 @@ test("purging a reply takes the commit it made, the files it wrote with their ke
   });
 });
 
+const committing = (file: string, then = ""): { name: string; input: { command: string } } => ({
+  name: "bash", input: { command: `printf 'about ${file}' > ${file} && git add ${file} && git ${IDENTITY.join(" ")} commit --quiet -m 'Add ${file}'${then}` },
+});
+
+const holds = (repo: string, sha: string): boolean => {
+  try {
+    execFileSync("git", ["-C", repo, "cat-file", "-e", sha], { stdio: "ignore" });
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+test("purging the last replies wipes the commits they made in the workspace's own repository, and one that was pushed is off its branch and listed as pushed only", async () => {
+  await withCharacter(async ({ script, workspace, data, say, thread, command }) => {
+    git(workspace, ["init", "--quiet", "-b", "main"]);
+    writeFileSync(join(workspace, "keeper.md"), "Mara\n");
+    git(workspace, ["add", "keeper.md"], BEFORE_THE_TEST);
+    git(workspace, ["commit", "--quiet", "-m", "start"], BEFORE_THE_TEST);
+    const start = git(workspace, ["rev-parse", "HEAD"]);
+    const head = (): string => git(workspace, ["rev-parse", "HEAD"]);
+    const lastReply = async (): Promise<string> => required((await thread("main")).findLast((message) => message.role === "assistant")).msg_id;
+
+    at(5);
+    script.replyTool = committing("cat.md");
+    await say("write the cat down");
+    const cat = head();
+    const one = purged(await command("purge", { refs: await lastReply() }));
+    expect([one.removed.commits, one.pushed, one.moved, head(), existsSync(join(workspace, "cat.md")), holds(workspace, cat)]).toEqual([1, [], [], start, false, false]);
+
+    at(10);
+    script.replyTool = committing("dog.md");
+    await say("and the dog");
+    const dog = head();
+    at(15);
+    script.replyTool = committing("bird.md");
+    await say("and the bird");
+    const bird = head();
+    const both = purged(await command("purge", { since: new Date(T0 + 9 * MINUTE).toISOString() }));
+    expect([both.removed.commits, both.pushed, both.moved, head(), [dog, bird].map((sha) => holds(workspace, sha))]).toEqual([2, [], [], start, [false, false]]);
+
+    const remote = join(dirname(data), "remote.git");
+    execFileSync("git", ["init", "--quiet", "--bare", remote]);
+    git(workspace, ["remote", "add", "origin", remote]);
+    git(workspace, ["push", "--quiet", "origin", "main"], BEFORE_THE_TEST);
+    at(20);
+    script.replyTool = committing("fish.md", " && git push --quiet origin main");
+    await say("and the fish");
+    const fish = head();
+    const out = purged(await command("purge", { refs: await lastReply() }));
+    expect([out.removed.commits, out.pushed.map((each) => [each.ref, each.to]), out.moved, head(), existsSync(join(workspace, "fish.md"))]).toEqual([1, [["refs/remotes/origin/main", fish]], [], start, false]);
+  });
+});
+
 function chatLogRows(data: string, text: string): string[] {
   const db = new Database(historyIndexPath(join(dirname(data), "cache"), "ada"), { readonly: true });
   try {
