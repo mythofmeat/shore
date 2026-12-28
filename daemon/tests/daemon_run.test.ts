@@ -775,12 +775,12 @@ describe("going down", () => {
       await client.awaitFrame("stream_start");
       expect(settled, "the turn is parked mid-stream before the daemon stops").toBe(false);
 
-      daemon.stop();
+      void daemon.shutdown();
       setTimeout(release, 100);
       await daemon.done;
       running.length = 0;
 
-      expect(settled).toBe(true);
+      expect([settled, daemon.leftWorkRunning()]).toEqual([true, false]);
     } finally {
       client.close();
     }

@@ -351,7 +351,8 @@
       "daemon/tests/daemon_run.test.ts: a shutdown stops anyway once the grace period runs out"
     ],
     "Asking a second time stops the daemon sooner": [
-      "daemon/tests/run.test.ts: stops at once on a second signal while the first is waiting for work to finish"
+      "daemon/tests/run.test.ts: stops at once on a second signal while the first is waiting for work to finish",
+      "daemon/tests/run.test.ts: told to stop a second time ends at once, with a reply still being written, and the next start says so in the thread"
     ],
     "Anyone can ask whether the daemon is up": [
       "daemon/tests/web.test.ts: the health check answers anyone with no content once the daemon is ready, and only to GET and HEAD"

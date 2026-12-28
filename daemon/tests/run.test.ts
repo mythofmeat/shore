@@ -5,11 +5,14 @@ import { join } from "node:path";
 import { AutonomyService } from "../src/autonomy/service.ts";
 import { resolveShoreDirs } from "../src/config/dirs.ts";
 import { bounded, describeRejection, main, startDaemon, type RunningDaemon } from "../src/daemon/run.ts";
+import { INTERRUPTED_REPLY_NOTE } from "../src/engine/interrupted_note.ts";
 import { MessageStore } from "../src/engine/message_store.ts";
 import * as turnModule from "../src/handler/turn.ts";
 import { shoreLog } from "../src/log.ts";
 import type { Logger } from "../src/swp/handshake.ts";
 import { setTestEnv } from "./support/env.ts";
+import { PROMPT_LIST_TOML } from "./support/prompt_list.ts";
+import { signedInCli } from "./support/signed_in.ts";
 import { testTmp } from "./support/tmp.ts";
 import { until } from "./support/until.ts";
 import { asConversation } from "./support/storage.ts";
@@ -190,11 +193,10 @@ describe("the daemon run from the command line", () => {
     }
   });
 
-  test("started as a program comes up and listens", { timeout: 60_000 }, async () => {
-    const at = await place();
+  async function program(at: Place, env: Record<string, string> = {}) {
     const daemon = Bun.spawn([process.execPath, join(import.meta.dir, "..", "src", "daemon", "run.ts"), "--config", at.configPath, "--addr", "127.0.0.1:0"], {
       cwd: join(import.meta.dir, ".."),
-      env: { ...at.env, PATH: process.env["PATH"] ?? "" },
+      env: { ...at.env, ...env, PATH: process.env["PATH"] ?? "" },
       stdin: "ignore",
       stdout: "ignore",
       stderr: "pipe",
@@ -203,13 +205,64 @@ describe("the daemon run from the command line", () => {
     const reading = (async () => {
       for await (const chunk of daemon.stderr) said += new TextDecoder().decode(chunk);
     })();
-    try {
-      await until(() => said.split("\n").some((line) => listening.test(line)) || daemon.exitCode !== null, "the daemon to listen or exit", 30_000);
-      expect([daemon.exitCode, said.split("\n").filter((line) => listening.test(line))]).toEqual([null, [expect.stringMatching(listening) as unknown as string]]);
-    } finally {
+    const heard = (line: RegExp) => said.split("\n").filter((each) => line.test(each));
+    const end = async () => {
       daemon.kill("SIGKILL");
       await daemon.exited;
       await reading;
+    };
+    try {
+      await until(() => heard(listening).length > 0 || daemon.exitCode !== null, "the daemon to listen or exit", 30_000);
+      expect([daemon.exitCode, heard(listening)], said).toEqual([null, [expect.stringMatching(listening) as unknown as string]]);
+    } catch (error) {
+      await end();
+      throw error;
+    }
+    return { daemon, heard, end, origin: /origin=(\S+)/.exec(heard(listening)[0] ?? "")?.[1] ?? "" };
+  }
+
+  test("started as a program comes up and listens", { timeout: 60_000 }, async () => {
+    const { end, origin } = await program(await place());
+    await end();
+    expect(origin).toStartWith("http://127.0.0.1:");
+  });
+
+  test("told to stop a second time ends at once, with a reply still being written, and the next start says so in the thread", { timeout: 60_000 }, async () => {
+    const at = await place();
+    const asked = Promise.withResolvers<void>();
+    const model = Bun.serve({ port: 0, hostname: "127.0.0.1", idleTimeout: 0, fetch: async () => {
+      asked.resolve();
+      return await new Promise<Response>(() => {});
+    } });
+    await writeFile(at.configPath, `[providers.slow]\nsdk = "openai"\nbase_url = "http://127.0.0.1:${String(model.port)}/v1"\napi_key_env = "SLOW_KEY"\n[chat]\nmodel = "slow:thinker"\n${PROMPT_LIST_TOML}`);
+    const post = async (origin: string, operation: string, body: Record<string, unknown>) => await fetch(`${origin}/api/op/${operation}?character=ada`, {
+      method: "POST", headers: { authorization: `Bearer ${await signedInCli(origin)}`, "content-type": "application/json" }, body: JSON.stringify(body),
+    });
+    try {
+      const first = await program(at, { SLOW_KEY: "fixture-key" });
+      try {
+        const sent = post(first.origin, "message", { text: "take your time", stream: true }).catch(() => undefined);
+        await asked.promise;
+        first.daemon.kill("SIGTERM");
+        await until(() => first.heard(/Waiting for running work/).length > 0, "the daemon to wait for the reply", 15_000);
+        const again = performance.now();
+        first.daemon.kill("SIGTERM");
+        expect(await first.daemon.exited).toBe(0);
+        expect(performance.now() - again).toBeLessThan(5000);
+        expect(first.heard(/^WARN Stopping without/)).toEqual([expect.stringMatching(/^WARN Stopping without waiting for running work work=message for ada \(\d+s\)$/) as unknown as string]);
+        await sent;
+      } finally {
+        await first.end();
+      }
+      const next = await program(at, { SLOW_KEY: "fixture-key" });
+      try {
+        const { messages } = await (await post(next.origin, "log", {})).json() as { messages: { role: string; content: string }[] };
+        expect(messages.map(({ role, content }) => [role, content])).toEqual([["user", "take your time"], ["system", INTERRUPTED_REPLY_NOTE]]);
+      } finally {
+        await next.end();
+      }
+    } finally {
+      await model.stop(true);
     }
   });
 });

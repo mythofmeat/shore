@@ -118,7 +118,7 @@ Feature: Running the daemon
     Scenario: Asking a second time stops the daemon sooner
       Given the daemon is waiting for a long reply before it stops
       When it is asked to stop again
-      Then it stops in less than half a minute, although the reply isn't finished
+      Then it stops at once, although the reply isn't finished
 
   Rule: A health check tells whether the daemon is answering
 

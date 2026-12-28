@@ -112,6 +112,7 @@ export interface RunningDaemon {
   readonly settled: Promise<void>;
   stop(): void;
   shutdown(): Promise<void>;
+  leftWorkRunning(): boolean;
 }
 
 export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon> {
@@ -314,7 +315,13 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
     const messages = handler;
 
     const handlerDone = messages.run(server.routes());
-    teardown.push(["message handler", async () => await handlerDone]);
+    let leftWork = false;
+    teardown.push(["message handler", async () => {
+      const { work } = running();
+      leftWork = work.length > 0;
+      if (leftWork) log?.warn?.("Stopping without waiting for running work", { work: describeWork(work) });
+      else await handlerDone;
+    }]);
     web?.activate();
     if (web !== undefined) log?.info?.("Listening", { origin: web.origin, address: web.address });
     const reloadConfig = configReloader(assembly);
@@ -399,6 +406,7 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
       settled,
       stop,
       shutdown,
+      leftWorkRunning: () => leftWork,
     };
   } catch (error) {
     server.stop();
@@ -414,7 +422,7 @@ export function describeRejection(reason: unknown): string {
   return String(reason);
 }
 
-async function runDaemon(options: DaemonOptions): Promise<void> {
+async function runDaemon(options: DaemonOptions): Promise<{ leftWork: boolean }> {
   const daemon = await startDaemon(options);
 
   let signalled = false;
@@ -443,13 +451,14 @@ async function runDaemon(options: DaemonOptions): Promise<void> {
 
   try {
     await daemon.done;
+    return { leftWork: daemon.leftWorkRunning() };
   } finally {
     for (const [signal, handler] of handlers) process.off(signal, handler);
     process.off("unhandledRejection", onUnhandledRejection);
   }
 }
 
-export function exitIfStillRunning(log: Logger | undefined, afterMs: number = SHUTDOWN_TIMEOUT_MS): void {
+export function exitIfStillRunning(log: Logger | undefined, afterMs: number): void {
   setTimeout(() => {
     log?.warn?.("Still running after shutting down; exiting anyway", { after_ms: afterMs });
     // eslint-disable-next-line unicorn/no-process-exit
@@ -463,14 +472,16 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
     warn: (msg, fields) => { shoreLog.log("warn", msg, fields); },
     error: (msg, fields) => { shoreLog.log("error", msg, fields); },
   };
+  let exitAfterMs = SHUTDOWN_TIMEOUT_MS;
   try {
-    await runDaemon({ argv, providers: DEFAULT_PROVIDERS, log });
+    const { leftWork } = await runDaemon({ argv, providers: DEFAULT_PROVIDERS, log });
+    if (leftWork) exitAfterMs = 0;
   } catch (e) {
     shoreLog.error(e instanceof StartupError ? e.message : String(e));
     // eslint-disable-next-line unicorn/no-process-exit
     process.exit(1);
   }
-  exitIfStillRunning(log);
+  exitIfStillRunning(log, exitAfterMs);
 }
 
 if (import.meta.main) await main();
