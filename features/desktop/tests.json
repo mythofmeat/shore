@@ -61,6 +61,24 @@
       "desktop/tests/menus.test.ts: links open in the system browser or copy their address",
       "desktop/tests/app.e2e.ts: right-clicking selected reply text offers Quote, which puts it in the message box"
     ],
+    "Ctrl+G asks for an app": [
+      "desktop/tests/app.e2e.ts: Ctrl+G asks which app to open the message box in, and each save there comes back to the box, or to the message being edited",
+      "desktop/tests/macos.e2e.ts: Cmd+G asks for an app and opens the message box in it, and a save there comes back to the box",
+      "desktop/tests/open_with.test.ts: the desktop's own dialog offers every app for text, the usual one marked, and says which was chosen"
+    ],
+    "The user cancels the choice": [
+      "desktop/tests/app.e2e.ts: Ctrl+G asks which app to open the message box in, and each save there comes back to the box, or to the message being edited",
+      "desktop/tests/macos.e2e.ts: Cmd+G asks for an app and opens the message box in it, and a save there comes back to the box",
+      "desktop/tests/open_with.test.ts: cancelling the dialog chooses nothing, and asks no other desktop"
+    ],
+    "The computer has no such dialog": [
+      "desktop/tests/app.e2e.ts: Ctrl+G asks which app to open the message box in, and each save there comes back to the box, or to the message being edited",
+      "desktop/tests/open_with.test.ts: a desktop without a dialog of its own shows GTK's, and with neither there is no choice to make"
+    ],
+    "The chosen app can't be started": [
+      "desktop/tests/app.e2e.ts: Ctrl+G asks which app to open the message box in, and each save there comes back to the box, or to the message being edited",
+      "desktop/tests/open_with.test.ts: launch starts the chosen app on the file, and says so when it can't"
+    ],
     "The file that the text editor works on": [
       "desktop/tests/text_file.test.ts: the text is in a Markdown file only this user can read, ending in a newline unless it is empty"
     ]

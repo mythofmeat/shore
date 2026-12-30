@@ -136,6 +136,30 @@ Feature: The desktop app
         | a picture                     | to copy it or to save it                                    |
         | words selected in a reply     | to copy them, or to quote them in the message box           |
 
+  Rule: The user says which app opens the message box
+
+    Scenario: Ctrl+G asks for an app
+      Given the user has written something in the message box
+      When the user presses Ctrl+G
+      Then the computer's own dialog asks which app to open it in
+      And what is in the message box opens in the app that the user chooses
+      And the next Ctrl+G asks again
+
+    Scenario: The user cancels the choice
+      Given the user has pressed Ctrl+G
+      When the user cancels the dialog
+      Then no app opens, and the message box stays as it is
+
+    Scenario: The computer has no such dialog
+      Given the user's desktop on Linux has no dialog to choose an app with
+      When the user presses Ctrl+G
+      Then what is in the message box opens in the usual app for text
+
+    Scenario: The chosen app can't be started
+      Given the user has pressed Ctrl+G
+      When the user chooses an app that fails to start
+      Then the user is told so
+
   Rule: What the user writes in their text editor stays private
 
     Scenario: The file that the text editor works on
