@@ -1,8 +1,9 @@
 import { expect, spyOn, test } from "bun:test";
 import { shoreLog } from "../src/log.ts";
 import { join } from "node:path";
-import { mkdirSync, mkdtempSync } from "node:fs";
-import { createThread, markThreadRead } from "../src/engine/threads.ts";
+import { existsSync, mkdirSync, mkdtempSync } from "node:fs";
+import { threadDataDir } from "../src/config/dirs.ts";
+import { archiveThread, createThread, markThreadRead } from "../src/engine/threads.ts";
 import { ThreadUnreadTracker } from "../src/handler/thread_unread.ts";
 import type { Message } from "../src/engine/types.ts";
 import type { ServerMessage } from "../src/protocol/server.ts";
@@ -89,6 +90,18 @@ test("only a new message with a character, a time and a thread that exists is fo
   } finally {
     warned.mockRestore();
   }
+});
+
+test("a message heard of once its thread is archived brings nothing back of the thread's folder", async () => {
+  const last = said(2, "the beans are up");
+  const { announced, tracker, data } = await tracked([last], 1);
+  await announced(last);
+  const folder = threadDataDir(data, "ada", "garden");
+  expect(existsSync(folder)).toBe(true);
+  await archiveThread(data, "ada", "garden");
+  tracker.observe({ type: "new_message", revision: 2, character: "ada", thread: "garden", ...last });
+  await Bun.sleep(5);
+  expect(existsSync(folder)).toBe(false);
 });
 
 test("a reply already read stays read, what the character writes in a wake is unread, and marking it read tells every client", async () => {

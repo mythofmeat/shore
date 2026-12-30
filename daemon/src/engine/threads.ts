@@ -1,8 +1,8 @@
 import { refreshConversation, withConversation } from "./lifecycle.ts";
 import { conversationLinesAfter, conversationMark, conversationOf, forgetThreadState, readConversation, writeConversation, type ConversationMark } from "../storage/conversations.ts";
 import { readDocument, writeDocument } from "../storage/documents.ts";
-import { existsSync } from "node:fs";
-import { mkdir, rm } from "node:fs/promises";
+import { existsSync, rmSync } from "node:fs";
+import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 
 import {
@@ -269,7 +269,7 @@ export function noteContextTokens(data: string, character: string, id: string, t
 }
 
 export function startReadMarkBefore(data: string, character: string, id: string, first: number): void {
-  if (threadReadMark(data, character, id) === undefined) writeReadMark(data, character, id, { through: first - 1 });
+  if (existsSync(threadDataDir(data, character, id)) && threadReadMark(data, character, id) === undefined) writeReadMark(data, character, id, { through: first - 1 });
 }
 
 interface LastTimes {
@@ -832,7 +832,7 @@ export async function archiveThread(
       }
     }
 
-    await rm(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true });
     forgetThreadState(data, character, id);
     forgetThreadSessions(data, character, id);
     const next: ThreadsIndex = {
