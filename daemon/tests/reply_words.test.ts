@@ -49,6 +49,11 @@ describe("the words of a reply that called tools, edited as one text", () => {
     ["a line that grew, between two that were taken out", ["The bed by the wall is dry, and so is the one by the shed.", DONE].join("\n"), [CALL, `The bed by the wall is dry, and so is the one by the shed.${CALL}`, DONE]],
     ["a line changed in its middle, and the ones after it taken out", WORDS.replace("I'll water", "I'd better soak").replace("Done.\n\n", ""), [`${LOOK}${CALL}`, `${DRY.replace("I'll water", "I'd better soak")}${CALL}`, "The beans go in the south bed."]],
     ["a line split in two", WORDS.replace("the wall is", "the wall\nis"), [`${LOOK}${CALL}`, `${DRY.replace("the wall is", "the wall\nis")}${CALL}`, DONE]],
+    ["the first line after a call written anew", WORDS.replace("The bed by the wall is dry.", "One moment."), [`${LOOK}${CALL}`, `One moment.\nI'll water it now.${CALL}`, DONE]],
+    ["a line that the reply also has further on put before the opening, and the line after it taken out", ["Done.", "Let me see.", "I'll water it now.", DONE].join("\n"), [`Done.\nLet me see.${CALL}`, `I'll water it now.${CALL}`, DONE]],
+    ["a line taken out on either side of one that stays", [LOOK, "I'll water it now.", "", "The beans go in the south bed."].join("\n"), [`${LOOK}${CALL}`, `I'll water it now.${CALL}`, "\nThe beans go in the south bed."]],
+    ["the last part begun with its blank line, and written anew after it", [LOOK, DRY, "", "All set."].join("\n"), [`${LOOK}${CALL}`, `${DRY}${CALL}`, "\nAll set."]],
+    ["lines written anew before and after ones that stay", [LOOK, "The bed by the wall is dry.", "All done.", "Done.", "", "The beans can wait."].join("\n"), [`${LOOK}${CALL}`, `The bed by the wall is dry.\nAll done.${CALL}`, "Done.\n\nThe beans can wait."]],
     ["two lines joined", WORDS.replace("dry.\nI'll", "dry. I'll"), [`${LOOK}${CALL}`, `${DRY.replace("\n", " ")}${CALL}`, DONE]],
   ])("each go where the words they replace stood: %s", (_, words, expected) => {
     const before = watering();

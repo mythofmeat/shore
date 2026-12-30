@@ -233,6 +233,7 @@ test("by project, a pinned folder is a row above the projects, with its pin and 
   const view = await byProject({ threads: [HOME, thread("lighthouse", { project: "stories" })], projects: [project("stories", "Stories", { folder: "rp" })] });
   const row = () => view.projectRow("rp");
   expect([view.layout(), row()?.textContent, row()?.querySelectorAll(".sidebar-icon").length, present(row()?.closest(".menu-row")?.querySelector(".project-toggle"))]).toEqual([["# Projects", "▸ rp", "▸ No project", "  story", "▸ Stories", "  lighthouse", "All projects"], "rp1 project", 2, false]);
+  expect([...(row()?.querySelectorAll(".row-end") ?? [])].map((each) => each.textContent), "the count ends the row, not the pin").toEqual(["1 project"]);
   await click(row());
   expect([location.hash, current(row()), current(view.host.querySelector("button.system"))]).toEqual(["#projects/rp", [true, "page"], [false, null]]);
 });

@@ -162,6 +162,17 @@ describe("the Projects page", () => {
     expect(view.chips(), "with no folders there is nothing to choose between").toEqual([]);
   });
 
+  test("the chosen folder's chip is brought into view, as the chips can be more than fit", async () => {
+    const seen: unknown[] = [];
+    const scrolling = spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(function scrolled(this: HTMLElement, how) { seen.push([this.textContent, how]); });
+    app.restores.push(() => { scrolling.mockRestore(); });
+    const { navigate } = await import("../../src/browser/app/route.ts");
+    await page({ projects: [project("boat", { folder: "making" }), project("chess", { folder: "games" })] });
+    seen.length = 0;
+    await acting(() => { navigate({ view: "projects", folder: "making" }); });
+    expect(seen).toEqual([["making 1", { block: "nearest", inline: "nearest" }]]);
+  });
+
   test("a folder's menu makes a project in it, renames it, or removes it and keeps its projects", async () => {
     const { workspace } = app.state();
     const boat = project("boat", { folder: "making" });

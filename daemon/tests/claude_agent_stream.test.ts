@@ -11,6 +11,7 @@ import type { ClaudeSignInQuery } from "../src/llm/claude_sign_in.ts";
 import { providerEventIteration } from "../src/llm/provider_events.ts";
 import { ClaudeAgentProvider, claudeAgentEnvironment, reportedContextWindow, type ClaudeAgentContextSize } from "../src/llm/providers/claude_agent.ts";
 import { readLearnedContextSizes } from "../src/llm/context_sizes.ts";
+import { AbortError } from "../src/llm/abort.ts";
 import { resolveShoreDirs } from "../src/config/dirs.ts";
 import { fakeAgent, type FakeScript } from "../src/testing/fake_agent_query.ts";
 import type { SidecarRequest, StreamEvent } from "../src/llm/types.ts";
@@ -450,6 +451,7 @@ describe("why a reply was refused", () => {
     const unexplained = { ...why, explanation: null };
     expect(await refusedWith(unexplained, new Error("API Error: flagged."))).toEqual(["API Error: flagged.", unexplained]);
     expect(await refusedWith(undefined, new Error("API Error: flagged."))).toEqual(["API Error: flagged.", undefined]);
+    expect((await refusedWith(why, new AbortError("stopped by the user")))[0], "a reply that was stopped has no failure to explain").not.toContain(why.explanation);
   });
 
   test("is kept with a turn that ends without failing, however the reply came", async () => {

@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { BudgetBlocked, generate, generateWithCredentialFallback, resolveModelForRequest, runGeneration, withResolvedCredential, type GenerateDeps, type GenerationOptions } from "../src/llm/generate.ts";
+import { BudgetBlocked, generate, generateWithCredentialFallback, generateViaStream, resolveModelForRequest, runGeneration, withResolvedCredential, type GenerateDeps, type GenerationOptions } from "../src/llm/generate.ts";
 import { defaultAppConfig, newUsageBudget } from "../src/config/app.ts";
 import { emptyCatalog } from "../src/config/models.ts";
 import { ProviderRegistry } from "../src/config/providers.ts";
@@ -432,6 +432,15 @@ describe("which key and model a request resolves to", () => {
     expect(outcome.response.model).toBe("claude-sonnet");
     const named = await generateWithCredentialFallback(request(), { providerKey: "anthropic" }, deps(recordingProvider([], () => ok("claude-sonnet-20260101"))));
     expect(named.response.model).toBe("claude-sonnet-20260101");
+  });
+
+  test("why the model refused comes with the reply, and a reply that wasn't refused has nothing of the kind", async () => {
+    const why = { type: "refusal", category: "cyber", explanation: "It could enable cyber harm." };
+    const response = async (reply: GenerateResponse) => (await generateViaStream(request(), { providerKey: "anthropic" }, deps(recordingProvider([], () => reply)))).response;
+    expect(await response({ ...ok(), finish_reason: "refusal", stop_details: why })).toMatchObject({ finish_reason: "refusal", stop_details: why });
+    expect(await response(ok())).not.toHaveProperty("stop_details");
+    const { result } = await runGeneration(request(), { providerKey: "anthropic" }, deps(recordingProvider([], () => ok())));
+    expect(result).not.toHaveProperty("stop_details");
   });
 
   test("a call through the credential fallback that is already cancelled never reaches the provider", async () => {

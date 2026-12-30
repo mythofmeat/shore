@@ -639,6 +639,17 @@ test("on a project's page the palette has what its menu has, for that project, a
   expect([location.hash, view.dialog()]).toEqual(["#new/lamps", undefined]);
 });
 
+test("on a folder's page the palette has what its menu has, for that folder, and on the page of every project it has none", async () => {
+  const { navigate } = await import("../../src/browser/app/route.ts");
+  await shell({ projects: [project("garden", "Garden", { folder: "making" }), project("lamps", "Lamps")] });
+  const renaming = async () => (await paletteFinds("rename folder")).filter(([label]) => label === "Rename folder…");
+  expect(await renaming()).toEqual([]);
+  await acting(() => { navigate({ view: "projects" }); });
+  expect(await renaming()).toEqual([]);
+  await acting(() => { navigate({ view: "projects", folder: "making" }); });
+  expect(await renaming()).toEqual([["Rename folder…", "making"]]);
+});
+
 test("a reminder made from the palette shows in the list it is in when Activity is open, and otherwise leaves the page as it is", async () => {
   const { navigate } = await import("../../src/browser/app/route.ts");
   const view = await shell({ projects: [project("garden", "Garden")] });

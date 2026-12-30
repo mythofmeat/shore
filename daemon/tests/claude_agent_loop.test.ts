@@ -239,6 +239,13 @@ describe("Claude Code's own Bash and Read", () => {
     expect(Object.keys(options?.mcpServers ?? {})).toEqual(["shore"]);
     expect([tools.began, tools.dispatched]).toEqual([[], [{ id: "toolu_0_0", name: "bash", input: { command: "ls" } }]]);
     expect(tools.recorded[1]).toEqual({ role: "user", blocks: [result("toolu_0_0", "ok")] });
+    expect(tools.shells).toEqual({ opened: 1, closed: 1 });
+  });
+
+  test("leave the turn's shell alone when neither of them is offered", async () => {
+    const tools = nativePhase();
+    await drive({ rounds: [{ blocks: [{ kind: "text", text: "Done." }] }] }, tools, request({ tools: [def("search_web")] }));
+    expect(tools.shells).toEqual({ opened: 0, closed: 0 });
   });
 
   test("run the command Shore hands back in place of the one asked for, and a failing one is answered as an error", async () => {
