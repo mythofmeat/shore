@@ -265,7 +265,9 @@
       "daemon/tests/projects.test.ts: are paths in the workspace, made plain, or commands after a !, each kept once"
     ],
     "One file can't be used": [
-      "daemon/tests/projects.test.ts: refuse a command with nothing in it or over more than one line, an empty path, one leaving the workspace, and a file whose name starts with !"
+      "daemon/tests/projects.test.ts: refuse a command with nothing in it or over more than one line, an empty path, one leaving the workspace, and a file whose name starts with !",
+      "daemon/tests/project_files.test.ts: is refused with what is wrong with it, and one byte over 32 KB is too many",
+      "daemon/tests/projects.test.ts: that can't be loaded are all named together, one alone said as a file, and nothing changes"
     ],
     "Several files can't be used": [
       "daemon/tests/projects.test.ts: that can't be loaded are all named together, one alone said as a file, and nothing changes",
@@ -426,7 +428,9 @@
       "daemon/tests/reminder_clock.test.ts: opens a thread named from its note, made by the character and labelled from what it writes, and wakes the character there with the reminder's note, for the wake's time limit",
       "daemon/tests/self_actions.test.ts: is named from its first words, opens with the character's message, made by the character, and is named again from its text by the titler"
     ],
-    "The first five words are already the ID of another thread": [],
+    "The first five words are already the ID of another thread": [
+      "daemon/tests/self_actions.test.ts: whose first words name a thread that is already there is numbered after it"
+    ],
     "The user opens a character without naming a thread": [
       "daemon/tests/threads.test.ts: is the most recently active, by its messages or when it was made, passing over archived ones, and ones the character kept to itself unless only those are left"
     ],

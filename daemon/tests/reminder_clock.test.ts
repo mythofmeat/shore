@@ -16,6 +16,7 @@ import { shoreLog } from "../src/log.ts";
 import { initializeDatabase } from "../src/storage/database.ts";
 import { Texts } from "../src/texts/texts.ts";
 import { characterWorkspace } from "../src/tools/character_workspace.ts";
+import { selfLauncherDir } from "../src/tools/self_desk.ts";
 import { required } from "../src/util/required.ts";
 import { promptedAppConfig } from "./support/prompt_list.ts";
 import { testTmp } from "./support/tmp.ts";
@@ -638,6 +639,11 @@ describe("a check's run", () => {
     expect(await checking("sleep 5", { checkLimitMs: 100 })).toEqual({ kind: "failed", problem: "timed out" });
     const missing = await checking("pwd", { cwd: "nowhere" });
     expect([missing.kind, missing.kind === "failed" && /^failed to run: ENOENT\b/.test(missing.problem)]).toEqual(["failed", true]);
+  });
+
+  test("has no turn of the character's to act for, so shore self fails in it", async () => {
+    const launcher = selfLauncherDir(testTmp(`check-launcher-${crypto.randomUUID()}`));
+    expect(await checking(`'${launcher}/shore' self project list`)).toEqual({ kind: "failed", problem: "exited with status 1: error: shore self can only be run inside a character command shell (SHORE_TURN is not set)" });
   });
 
   test("stopped from outside is stopped, not reported as a failure", async () => {

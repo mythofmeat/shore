@@ -31,7 +31,9 @@
     "The window is closed on Linux": [
       "desktop/tests/app.e2e.ts: KWin draws the frame, closing keeps Shore running, and a notification click or second launch brings it back"
     ],
-    "Closing the window ends the app when the user wants that": [],
+    "Closing the window ends the app when the user wants that": [
+      "desktop/tests/app.e2e.ts: with Close to Tray off, closing the window ends the app"
+    ],
     "The window is closed on macOS": [
       "desktop/tests/macos.e2e.ts: closing keeps Shore in the Dock, which brings the window back, and quitting ends it"
     ],

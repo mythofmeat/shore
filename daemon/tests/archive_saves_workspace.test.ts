@@ -125,6 +125,28 @@ describe("an archive", () => {
     expect(world.git("rev-parse", "HEAD~1")).toBe(world.start);
   });
 
+  test("commits what was left uncommitted though the repository has hooks that refuse every commit, as files or in its config", async () => {
+    const refusing: ((world: Kept) => void)[] = [
+      ...["pre-commit", "prepare-commit-msg"].map((hook) => ({ workspace, git }: Kept) => {
+        const hooks = join(workspace, ".git", "hooks");
+        mkdirSync(hooks, { recursive: true });
+        writeFileSync(join(hooks, hook), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+        git("config", "core.hooksPath", hooks);
+      }),
+      ({ git }) => {
+        git("config", "hook.refuse.event", "pre-commit");
+        git("config", "hook.refuse.command", "false");
+      },
+    ];
+    for (const refuse of refusing) {
+      const world = await kept(false);
+      refuse(world);
+      world.write("beds.md", "beans\n");
+      await world.archive();
+      expect([world.git("log", "-1", "--format=%s"), world.git("status", "--porcelain")]).toEqual([SAVED, ""]);
+    }
+  });
+
   test("makes no commit when nothing was left uncommitted", async () => {
     const world = await kept(false);
     await world.archive();

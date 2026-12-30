@@ -3,8 +3,12 @@
     "A command runs in the workspace": [
       "daemon/tests/light_character.test.ts: bash makes a workspace that isn't there yet before running in it"
     ],
-    "A command can name the folder it runs in": [],
-    "Nothing one command sets up is there for the next": [],
+    "A command can name the folder it runs in": [
+      "daemon/tests/bash.test.ts: runs in the folder it names, inside the workspace or by its whole path, and in the workspace when it names none"
+    ],
+    "Nothing one command sets up is there for the next": [
+      "daemon/tests/bash.test.ts: starts afresh each time, with nothing of the folder or the variables that the one before it set"
+    ],
     "A command that asks for input gets none": [
       "daemon/tests/bash.test.ts: stdin is closed instead of waiting for user input"
     ],
@@ -238,7 +242,10 @@
     "It stops working when the command it was started from ends": [
       "daemon/tests/cli_self.test.ts: a turn that has ended, a Shore that refuses and one that can't be reached are each told apart"
     ],
-    "It isn't there in the other commands Shore runs for a character": [],
+    "It isn't there in the other commands Shore runs for a character": [
+      "daemon/tests/reminder_clock.test.ts: has no turn of the character's to act for, so shore self fails in it",
+      "daemon/tests/project_files.test.ts: has no turn of the character's to act for, so shore self fails in it"
+    ],
     "What shore self can't do is told as an error": [
       "daemon/tests/cli_self.test.ts: what Shore answers is printed as a line, and a failure goes to standard error and fails the command",
       "daemon/tests/self_commands.test.ts: what the reminders and projects refuse is said in their own words, and anything else as an error"
@@ -466,7 +473,9 @@
     "A failed push doesn't stop the conversation from being compacted": [
       "daemon/tests/workspace.test.ts: says why the push failed"
     ],
-    "A pre-commit hook doesn't stop Shore's commit": []
+    "A pre-commit hook doesn't stop Shore's commit": [
+      "daemon/tests/archive_saves_workspace.test.ts: commits what was left uncommitted though the repository has hooks that refuse every commit, as files or in its config"
+    ]
   },
   "workspace_links.feature": {
     "The name matches exactly, with or without its extension": [

@@ -229,6 +229,19 @@ test("a whole segment is emptied and kept out of search, and a rollback takes ev
   expect(withStorage(w.data, (db) => db.query("SELECT thread, attempt FROM reply_marks ORDER BY id").all())).toEqual([{ thread: "garden", attempt: "at_p2" }]);
 });
 
+test("a rollback takes what was said since in an archived thread too, and leaves what it said before", async () => {
+  const w = await world();
+  const store = HistoryStore.open(join(w.data, HISTORY_DB_FILE));
+  store.putSegment("ada/taxes", 0, { file: "0", compacted_at: minute(50) }, [user("t1", 10, "receipts"), reply("t2", 11, "filed"), user("t3", 30, "and these"), reply("t4", 31, "filed too")]);
+  store.close();
+  const main = fake("main", [user("u1", 20, "hello"), reply("r1", 21, "hi")], w.data);
+  const rolled = await purge(w.ctx(main, [main], { archived: ["taxes"] }), { since: minute(30) });
+  expect(rolled.threads).toEqual([{ thread: "taxes", deleted: ["t3", "t4"], segment: 0 }]);
+  const read = HistoryStore.open(join(w.data, HISTORY_DB_FILE));
+  expect(read.readSegment("ada/taxes", 0).map((message) => message.msg_id)).toEqual(["t1", "t2"]);
+  read.close();
+});
+
 test("a purge names the handovers written since the earliest it took in each thread, a segment it thins keeps its own, and one it empties loses it", async () => {
   const w = await world();
   const store = HistoryStore.open(join(w.data, HISTORY_DB_FILE));

@@ -293,7 +293,8 @@
     ],
     "All that was said since a time is purged": [
       "daemon/tests/purge.test.ts: a whole segment is emptied and kept out of search, and a rollback takes every turn from a time on in every thread, segments too",
-      "daemon/tests/purge.test.ts: a local time is read in the given zone, and a time with an offset as written"
+      "daemon/tests/purge.test.ts: a local time is read in the given zone, and a time with an offset as written",
+      "daemon/tests/purge.test.ts: a rollback takes what was said since in an archived thread too, and leaves what it said before"
     ],
     "The message is in other threads too": [
       "daemon/tests/purge_runtime.test.ts: purging a message takes its copies in other threads and their segments, and empties what later lookups showed of it, so nothing the character can read still has it"
@@ -359,7 +360,8 @@
     ],
     "The user says what was wrong": [
       "daemon/tests/reply_marks.test.ts: a regenerate with a reason shows the earlier attempt and the reason, dislikes it with that reason, and the next message sees neither",
-      "daemon/tests/cli_messages.test.ts: regenerating sends the reason and tags it was given, or asks for another take"
+      "daemon/tests/cli_messages.test.ts: regenerating sends the reason and tags it was given, or asks for another take",
+      "daemon/tests/reply_marks.test.ts: a regenerate with a tag and no reason dislikes the earlier attempt with that tag, and says the tag alone"
     ],
     "The user asks for something else without a reason": [
       "daemon/tests/reply_marks.test.ts: another take shows every earlier attempt with its marks and asks for something different, without disliking anything"
@@ -491,7 +493,9 @@
     "The user sends a message from the command line in the middle of a reply": [
       "daemon/tests/router.test.ts: a new message replaces the reply still running: its stream ends as cancelled and its request as superseded"
     ],
-    "A reply in another thread goes on": [],
+    "A reply in another thread goes on": [
+      "daemon/tests/daemon_run.test.ts: a message in another thread leaves the reply under way in the first alone, and both are written at the same time"
+    ],
     "What stops a message from being sent": [
       "daemon/tests/router.test.ts: a message is refused with the reason and starts no generation, and once Shore is resumed one starts",
       "daemon/tests/generation.test.ts: a turn with no model configured leaves the conversation untouched"

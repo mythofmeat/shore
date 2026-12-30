@@ -67,6 +67,15 @@ describe("a thread the character starts", () => {
     expect(w.events.at(-1)).toEqual({ type: "threads_changed", character: "ada", thread: "the-lamp-is-lit-tonight" });
   });
 
+  test("whose first words name a thread that is already there is numbered after it", async () => {
+    const w = await world();
+    const text = "Where do the beans go now?";
+    const started: string[] = [];
+    for (let n = 0; n < 3; n += 1) started.push((await w.self.newThread({ text })).thread.id);
+    expect(started).toEqual(["where-do-the-beans-go", "where-do-the-beans-go-2", "where-do-the-beans-go-3"]);
+    expect((await w.registry.getOrCreate("ada", "where-do-the-beans-go")).messages()).toHaveLength(1);
+  });
+
   test("under a label is named from the label and kept so, and in a live project is put there", async () => {
     const w = await world();
     w.project("Lighthouse");

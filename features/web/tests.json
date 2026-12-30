@@ -239,7 +239,9 @@
     "Shore is paused from somewhere else": [
       "daemon/tests/browser_workspace.test.ts: whether Shore is paused is asked once a connection is ready, every change the daemon announces replaces it, and each is noted once"
     ],
-    "Two tabs show two threads": [],
+    "Two tabs show two threads": [
+      "daemon/tests/browser/threads.e2e.ts: two tabs can show two threads, and a thread opened in a new tab has an empty message box while the first tab keeps what was typed there"
+    ],
     "The user installs Shore": [
       "daemon/tests/browser/install.e2e.ts: Chromium can install the page as an app: its manifest parses without errors and nothing stands in the way"
     ]
@@ -257,7 +259,9 @@
     "The draft can't be kept": [
       "daemon/tests/dom/composer.test.tsx: what is typed is kept as the draft and comes back with the box, and a draft that can't be kept says so"
     ],
-    "The same thread in a new tab": [],
+    "The same thread in a new tab": [
+      "daemon/tests/browser/threads.e2e.ts: two tabs can show two threads, and a thread opened in a new tab has an empty message box while the first tab keeps what was typed there"
+    ],
     "A tab that is a copy of another": [
       "daemon/tests/dom/drafts.test.ts: gets its own copy of the drafts the first tab owns, while the first keeps its own"
     ],
@@ -566,7 +570,8 @@
       "daemon/tests/dom/palette.test.tsx: a search asks for the settings keys once, lists the ones that can be set after everything else it found, and opens the one chosen",
       "daemon/tests/dom/palette.test.tsx: a shortcut that is no command is found by what it does, with the keys the user chose, and opens the page that changes them; one that is a command is listed once",
       "daemon/tests/dom/palette.test.tsx: the palette opens each folder that has a live project, and on a folder's page has the folder's menu",
-      "daemon/tests/browser_palette_search.test.ts: finds what holds every word typed in its label, keywords or detail, in any case, and keeps the order when nothing is typed"
+      "daemon/tests/browser_palette_search.test.ts: finds what holds every word typed in its label, keywords or detail, in any case, and keeps the order when nothing is typed",
+      "daemon/tests/dom/palette.test.tsx: a character is found by part of its name, and one whose name doesn't hold it isn't"
     ],
     "Archived threads are left out": [
       "daemon/tests/dom/palette.test.tsx: an archived thread is never listed or found, be it another character's, the one visited before this one or the open one"

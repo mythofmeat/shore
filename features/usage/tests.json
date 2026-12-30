@@ -244,7 +244,8 @@
       "daemon/tests/diagnostics.test.ts: report how many key fallbacks they hold and the latest ones asked for, keeping the last hundred"
     ],
     "The daemon restarts after replies went wrong": [
-      "daemon/tests/daemon_run.test.ts: a reply that fails and a wake that does are listed among the errors until the daemon restarts, with where and why, and one that was stopped isn't"
+      "daemon/tests/daemon_run.test.ts: a reply that fails and a wake that does are listed among the errors until the daemon restarts, with where and why, and one that was stopped isn't",
+      "daemon/tests/daemon_run.test.ts: a key that was refused is listed with the one used instead, until the daemon restarts"
     ],
     "Something is logged while a character is replying": [
       "daemon/tests/log_fields.test.ts: what Shore logs during a turn names the character and thread the turn is in",
@@ -382,7 +383,8 @@
       "daemon/tests/ledger_record.test.ts: a stream that breaks before anything is recorded is recorded as failed, or cancelled when aborted, with the output streamed so far"
     ],
     "A call that can't be recorded is not made": [
-      "daemon/tests/ledger_record.test.ts: a call whose ledger can't be opened is refused before it starts, and if it lands anyway it is skipped after one complaint"
+      "daemon/tests/ledger_record.test.ts: a call whose ledger can't be opened is refused before it starts, and if it lands anyway it is skipped after one complaint",
+      "daemon/tests/generation.test.ts: because its call couldn't be recorded was never asked of the model, and says so and where the record should be"
     ],
     "Where a cost comes from": [
       "daemon/tests/ledger_store.test.ts: a subscription call costs nothing whatever the provider reports, a reported cost is kept, and otherwise the catalog prices the call"

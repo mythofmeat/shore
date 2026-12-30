@@ -285,6 +285,15 @@ describe("browser authentication boundary", () => {
     expect(f.histories()).toBe(0);
   });
 
+  test("a sign-in through a proxy that asks for another address is refused with both addresses and what to change", async () => {
+    const f = await fixture(); f.web.activate();
+    const asked = f.web.origin.replace("http://", "");
+    const response = await f.api("/api/login", "", { code: await f.code() }, { origin: "https://shore.example" });
+    expect(response.status).toBe(403);
+    expect((await response.json() as WebProblem).message).toBe(`This page is on https://shore.example, but its requests reach the daemon as ${asked}. If a proxy sits in front of Shore, make it pass on the original Host header, or set daemon.web.public_origin = "https://shore.example".`);
+    expect(response.headers.get("set-cookie")).toBeNull();
+  });
+
   test("query parameters do not block navigation or replace token authentication", async () => {
     const f = await fixture(); f.web.activate();
     expect((await fetch(`${f.web.origin}/workspace?view=chat`)).status).toBe(200);

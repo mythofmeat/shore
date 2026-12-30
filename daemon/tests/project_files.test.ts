@@ -27,8 +27,10 @@ import { applyDeferredEdits } from "../src/memory/deferred_edits.ts";
 import { initializeDatabase } from "../src/storage/database.ts";
 import { CharacterWorkspace, characterWorkspace } from "../src/tools/character_workspace.ts";
 import { exactLength } from "../src/tools/pinned_command.ts";
+import { selfLauncherDir } from "../src/tools/self_desk.ts";
 import { selfCommand } from "./support/self.ts";
 import { outcomeOf, rejectionOf } from "./support/outcome.ts";
+import { sizedImage } from "./support/sized_image.ts";
 import { testTmp } from "./support/tmp.ts";
 import { promptedAppConfig } from "./support/prompt_list.ts";
 import { Texts } from "../src/texts/texts.ts";
@@ -106,6 +108,13 @@ describe("a command in a project's files", () => {
     const { config, dirs, system } = await setup();
     await story(dirs.data, ["!echo \"$SHORE_CHAT_LOGS\""]);
     expect(await system()).toContain(`## $ echo "$SHORE_CHAT_LOGS"\n\n${chatLogsPath(config.dirs.cache, "frank")}`);
+  });
+
+  test("has no turn of the character's to act for, so shore self fails in it", async () => {
+    const { config, dirs, system } = await setup();
+    const command = `'${selfLauncherDir(config.dirs.cache)}/shore' self project list`;
+    await story(dirs.data, [`!${command}`]);
+    expect(await system()).toContain(`## $ ${command}\n\nerror: shore self can only be run inside a character command shell (SHORE_TURN is not set)\n\n(Exited with status 1.)`);
   });
 
   test("runs for a thread with nothing in it yet, but not just to measure its prompt", async () => {
@@ -272,6 +281,25 @@ describe("a project's files at their limits", () => {
     cancelled.abort();
 
     expect(await rejectionOf(registry.resolveProjectFiles("frank", ["notes/missing.md"], false, [], cancelled.signal))).toBe(cancelled.signal.reason);
+  });
+});
+
+describe("a file that can't be in a project", () => {
+  test("is refused with what is wrong with it, and one byte over 32 KB is too many", async () => {
+    const { config, workspace } = await setup({ files: { "notes/plan.md": "Chapter three next.", "big.md": "b".repeat(32 * 1024 + 1), "nul.md": "a\0b", "drawn.png": "not really a picture" } });
+    await writeFile(join(workspace, "lamp.md"), await sizedImage(4, 4));
+    await writeFile(join(workspace, "latin.md"), Buffer.from([0x63, 0x61, 0x66, 0xe9]));
+    const registry = await CharacterRegistry.create(config.dirs.config, config.dirs.data, config);
+    const refused = async (file: string): Promise<string> => String(await rejectionOf(registry.resolveProjectFiles("frank", [file], false))).split("\n- ").slice(1).join("\n- ");
+    expect(await refused("gone.md")).toStartWith("gone.md");
+    expect(await refused("notes")).toBe("notes is a directory");
+    expect(await refused("lamp.md")).toBe("lamp.md is an image; project files must be text");
+    expect(await refused("drawn.png")).toBe("drawn.png is an image; project files must be text");
+    expect(await refused("latin.md")).toBe("latin.md is not valid UTF-8; project files must be text");
+    expect(await refused("nul.md")).toBe("nul.md is not valid UTF-8; project files must be text");
+    expect(await refused("big.md")).toBe("big.md is 33 KB (max 32 KB per project file)");
+    expect(await refused("SOUL.md")).toBe("SOUL.md is already in the system prompt");
+    expect(await registry.resolveProjectFiles("frank", ["notes/plan.md"], false)).toEqual(["notes/plan.md"]);
   });
 });
 

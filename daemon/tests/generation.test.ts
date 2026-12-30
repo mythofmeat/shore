@@ -36,6 +36,7 @@ import { promptedAppConfig } from "./support/prompt_list.ts";
 import { conversationOf, readConversation, writeConversation } from "../src/storage/conversations.ts";
 import { askedFor } from "../src/engine/marks.ts";
 import { required } from "../src/util/required.ts";
+import { shoreLog } from "../src/log.ts";
 import type { SelfActions } from "../src/tools/self_actions.ts";
 import { testUploads } from "./support/uploads.ts";
 
@@ -575,6 +576,21 @@ describe("a reply that fails partway", () => {
     expect(seen).toHaveLength(1);
     expect(JSON.stringify(seen)).toContain("Leave me a note");
     expect(JSON.stringify(seen)).not.toContain("MARKER");
+  });
+
+  test("because its call couldn't be recorded was never asked of the model, and says so and where the record should be", async () => {
+    const seen: SidecarRequest[] = [];
+    const blocker = join(await mkdtemp(testTmp("shore-no-ledger-")), "not-a-folder");
+    await writeFile(blocker, "");
+    const errors = spyOn(shoreLog, "error").mockImplementation(() => {});
+    try {
+      const ledgerPath = join(blocker, "shore.db");
+      const run = await runTurn({ history: [], regen: false, events: halfway("pondering", "Half of"), seen, adjust: (generation) => { generation.ledgerPath = ledgerPath; } });
+      expect([run.error, seen.length]).toEqual([`refusing LLM call because the usage ledger is unavailable: ${ledgerPath}`, 0]);
+      expect((await readBack(run.dataDir)).map((message) => [message.role, message.content])).toEqual([["user", "Leave me a note"]]);
+    } finally {
+      errors.mockRestore();
+    }
   });
 
   test("that had streamed nothing, or was stopped, keeps nothing of itself", async () => {

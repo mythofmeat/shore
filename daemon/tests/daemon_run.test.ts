@@ -548,6 +548,66 @@ describe("what a client gets", () => {
     }
   });
 
+  test("a key that was refused is listed with the one used instead, until the daemon restarts", async () => {
+    const keys = ["primary", "spare"].map((name) => `[[providers.anthropic.keys]]\nname = "${name}"\napi_key_env = "SHORE_TEST_${name.toUpperCase()}_KEY"\n`).join("");
+    const place = await layout(MODEL_CONFIG.replace('api_key_env = "SHORE_TEST_KEY"\n', keys));
+    Object.assign(place.env, { SHORE_TEST_PRIMARY_KEY: "sk-primary", SHORE_TEST_SPARE_KEY: "sk-spare" });
+    const answering = scriptedProvider("hello back");
+    const provider = { ...answering, async *stream(request: SidecarRequest) {
+      if (request.api_key === "sk-primary") throw Object.assign(new Error("unauthorized"), { status: 401 });
+      yield* answering.stream(request);
+    } } as SidecarProvider;
+    const fallbacks = async (daemon: RunningDaemon, said: string | undefined): Promise<unknown> => {
+      const client = await Client.open(daemon, "ada", ["request-lifecycle"]);
+      try {
+        await client.awaitFrame("history");
+        if (said !== undefined) await finishTurn(client, said);
+        return ((await runCommand(client, "error_log", {}))["data"] as { key_fallbacks: unknown }).key_fallbacks;
+      } finally {
+        client.close();
+      }
+    };
+    const daemon = await start(place, [], { anthropic: provider });
+    expect(await fallbacks(daemon, "hi")).toMatchObject({ count: 1, recent: [{ provider: "anthropic", from_key: "primary", to_key: "spare", character: "ada", status: 401 }] });
+    daemon.stop();
+    await daemon.done;
+    expect(await fallbacks(await start(place, [], { anthropic: provider }), undefined)).toEqual({ count: 0, recent: [] });
+  });
+
+  test("a message in another thread leaves the reply under way in the first alone, and both are written at the same time", async () => {
+    const place = await layout(MODEL_CONFIG);
+    let release = (): void => {};
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const writing: string[] = [];
+    const daemon = await start(place, [], { anthropic: {
+      ...scriptedProvider(""),
+      async *stream(request: SidecarRequest) {
+        const about = JSON.stringify(request.messages.at(-1)).includes("the roof") ? "the roof" : "the garden";
+        writing.push(about);
+        await held;
+        yield* scriptedProvider(`About ${about}.`).stream(request);
+      },
+    } });
+    const client = await Client.open(daemon, "ada", ["request-lifecycle"]);
+    try {
+      await client.awaitFrame("history");
+      await runCommand(client, "create_thread", { name: "garden" });
+      await runCommand(client, "switch_thread", { name: "main" });
+      client.send({ type: "message", rid: "first", text: "How is the roof?", stream: true, images: [] });
+      await until(() => writing.length === 1, "the first reply to be under way");
+      await runCommand(client, "switch_thread", { name: "garden" });
+      client.send({ type: "message", rid: "second", text: "How is the garden?", stream: true, images: [] });
+      await until(() => writing.length === 2, "the second reply to be under way beside the first");
+      release();
+      await until(() => client.frames.filter((frame) => frame["type"] === "request_finished").length === 2, "both replies to end");
+      const said = async (thread: string): Promise<string[]> => (await daemon.runtime.registry.getOrCreate("ada", thread)).historySnapshot({}).messages.map((message) => message.content);
+      expect([await said("main"), await said("garden")]).toEqual([["How is the roof?", "About the roof."], ["How is the garden?", "About the garden."]]);
+    } finally {
+      release();
+      client.close();
+    }
+  });
+
   test("a chat turn is recorded in the call store", async () => {
     const place = await layout(MODEL_CONFIG);
     const daemon = await start(place, [], { anthropic: scriptedProvider("hello back") });

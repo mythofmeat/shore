@@ -1,8 +1,9 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createServer as createHttpServer } from "node:http";
 import { createServer as createTcpServer, type AddressInfo } from "node:net";
+import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { connected, electronCommand, exited, expect, signIn, test } from "./fixtures.ts";
 
@@ -214,6 +215,17 @@ test("a starting daemon and a redirect elsewhere are explained", async ({ launch
   } finally {
     server.close();
   }
+});
+
+test("with Close to Tray off, closing the window ends the app", async ({ daemon, launch, profile }) => {
+  await mkdir(join(profile, "shore-desktop"), { recursive: true });
+  await writeFile(join(profile, "shore-desktop", "settings.json"), JSON.stringify({ address: daemon.origin, closeToTray: false }));
+  const { app, page, settings } = await launch();
+  await expect(page.getByLabel("Password", { exact: true })).toBeVisible();
+  const ended = exited(app.process());
+  await app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0]?.close(); }).catch(() => {});
+  expect(await ended).toBe(0);
+  expect((await settings()).closeToTray).toBe(false);
 });
 
 test("KWin draws the frame, closing keeps Shore running, and a notification click or second launch brings it back", async ({ daemon, launch, profile }) => {

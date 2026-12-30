@@ -1,6 +1,6 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { dispatchTool, dispatchWithinDeadline, windowToolResult, withResultCeiling, type ToolContext } from "../src/tools/dispatch.ts";
@@ -59,6 +59,25 @@ describe("bash on Shore's tool surface", () => {
     expect(result.raw).toMatch(/^bash: exit 7\nworkdir: [^\n]+\nout\nstderr:\nerr$/);
     expect(result.block).toMatchObject({ is_error: true });
     expect((await run("false | cat")).isError).toBe(true);
+  });
+
+  test("runs in the folder it names, inside the workspace or by its whole path, and in the workspace when it names none", async () => {
+    const { root, ctx, run } = await world();
+    const [notes, elsewhere] = [join(ctx.workspaceDir, "notes"), join(root, "elsewhere")];
+    await Promise.all([notes, elsewhere].map((folder) => mkdir(folder, { recursive: true })));
+    const ran = async (workdir?: string): Promise<string[]> => (await run("pwd -P", workdir)).raw.split("\n").slice(-2);
+    expect(await ran("notes")).toEqual([`workdir: ${notes}`, await realpath(notes)]);
+    expect(await ran(elsewhere)).toEqual([`workdir: ${elsewhere}`, await realpath(elsewhere)]);
+    expect(await ran()).toEqual([`workdir: ${ctx.workspaceDir}`, await realpath(ctx.workspaceDir)]);
+  });
+
+  test("starts afresh each time, with nothing of the folder or the variables that the one before it set", async () => {
+    const { ctx, run } = await world();
+    await mkdir(join(ctx.workspaceDir, "notes"), { recursive: true });
+    const set = await run("cd notes; export BED=3; pwd -P; echo \"bed $BED\"");
+    expect(set.raw.split("\n").slice(-2)).toEqual([await realpath(join(ctx.workspaceDir, "notes")), "bed 3"]);
+    const next = await run("pwd -P; echo \"bed $BED\"");
+    expect(next.raw.split("\n").slice(-2)).toEqual([await realpath(ctx.workspaceDir), "bed "]);
   });
 
   test("stdin is closed instead of waiting for user input", async () => {

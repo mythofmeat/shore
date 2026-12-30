@@ -23,7 +23,9 @@
     "A proxy in front of Shore that keeps the address": [
       "daemon/tests/web.test.ts: an HTTPS proxy that passes on the Host header needs no configuration, and other ports stay out"
     ],
-    "A proxy that hides the address": [],
+    "A proxy that hides the address": [
+      "daemon/tests/web.test.ts: a sign-in through a proxy that asks for another address is refused with both addresses and what to change"
+    ],
     "Two clients on one thread": [
       "daemon/tests/daemon_run.test.ts: a conversation change is pushed to everyone connected",
       "daemon/tests/swp.test.ts: a conversation reaches only the sessions viewing that character and thread"

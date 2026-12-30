@@ -27,6 +27,8 @@ import { outcomeOf } from "./support/outcome.ts";
 import { StandInWorkspace } from "./support/stand_in_workspace.ts";
 import { writeConversation } from "../src/storage/conversations.ts";
 import { asConversation } from "./support/storage.ts";
+import { DEVICES_FILE } from "../src/web/devices.ts";
+import { PASSWORD_FILE } from "../src/web/password.ts";
 
 describe("character archives", () => {
   test("browser archive snapshots and extraction remain inside the owned transfer directory", async () => {
@@ -377,6 +379,23 @@ describe("character archives", () => {
     expect([withKeys.secrets_left_out, imported.secrets_left_out]).toEqual([undefined, undefined]);
     expect(await readFile(join(target.config, ".env"), "utf8")).toBe("OPENAI_API_KEY=sk-envvalue1234\n");
     expect(existsSync(join(target.config, "sign-ins.toml"))).toBe(false);
+  });
+
+  test("a backup's password and signed-in devices aren't brought back, whether or not there are some here already", async () => {
+    const source = await root("access-source"); await seedCharacter(source, "ada", "ada history");
+    const signIns = [PASSWORD_FILE, DEVICES_FILE];
+    for (const name of signIns) await writeFile(join(source.data, name), `${name} of the backup`);
+    const sending = spooling(source, new Set(["ada"]), "laptop");
+    const bytes = await download(sending, (await exportBackup(sending, { include_secrets: true })).transfer);
+    const restoredOnto = async (target: ShoreDirs): Promise<(string | undefined)[]> => {
+      const receiving = spooling(target, new Set(), "desktop");
+      expect(await importArchive(receiving, { transfer: await uploaded(receiving, bytes) })).toEqual({ characters: ["ada"], skipped: [], restored: [], kept: [] });
+      return await Promise.all(signIns.map(async (name) => existsSync(join(target.data, name)) ? await readFile(join(target.data, name), "utf8") : undefined));
+    };
+    const used = await root("access-used");
+    for (const name of signIns) await writeFile(join(used.data, name), `${name} of this Shore`);
+    expect(await restoredOnto(used)).toEqual(["password of this Shore", "devices.json of this Shore"]);
+    expect(await restoredOnto(await root("access-fresh"))).toEqual([undefined, undefined]);
   });
 
   test("a backup leaves stored provider keys out unless asked, and importing it says so", async () => {

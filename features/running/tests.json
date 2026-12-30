@@ -62,7 +62,9 @@
     "Everything is there already": [
       "daemon/tests/cli_transfers.test.ts: an import names what arrived, what was left alone and what the backup lacked"
     ],
-    "A password and sign-ins are not brought back": [],
+    "A password and sign-ins are not brought back": [
+      "daemon/tests/archive.test.ts: a backup's password and signed-in devices aren't brought back, whether or not there are some here already"
+    ],
     "A character in the backup can't be restored": [
       "daemon/tests/archive.test.ts: a character that fails is the failure, and one that fails after others were restored says which were, keeping the kind of failure"
     ]

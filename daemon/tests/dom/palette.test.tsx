@@ -256,6 +256,15 @@ test("a thread is found by its name or its label", async () => {
   expect(view.labels()).toEqual(["Harbour lights"]);
 });
 
+test("a character is found by part of its name, and one whose name doesn't hold it isn't", async () => {
+  const view = await palette(await chrome({ characters: [{ name: "ada" }, { name: "bo" }, { name: "Marguerite" }] }));
+  await view.search("guer");
+  expect(view.labels()).toEqual(["Go to Marguerite"]);
+  await view.search("bo");
+  expect(view.labels()).toContain("Go to bo");
+  expect(view.labels()).not.toContain("Go to Marguerite");
+});
+
 test("an archived thread is never listed or found, be it another character's, the one visited before this one or the open one", async () => {
   const { noteVisit } = await import("../../src/browser/app/recent.ts");
   noteVisit("ada", "lamp-a");
