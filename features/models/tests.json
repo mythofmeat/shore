@@ -664,6 +664,7 @@
     "The user isn't asked whether a command may run": [
       "daemon/tests/claude_agent_stream.test.ts: tool calls run in bypass mode, with no one asked about them and no classifier model",
       "daemon/tests/claude_agent_bypass.test.ts: runs Shore's tools without asking whether it may, a write outside the workspace and into a guarded folder too",
+      "daemon/tests/claude_agent_bypass.test.ts: runs an rm that Claude Code can't check, without asking whether it may",
       "daemon/tests/agy_tools.test.ts: agy's question about a call is answered only once Shore decides: allowed for this one time, refused for this one time, or cancelled when the call is given up"
     ],
     "A background command is refused on Claude Code": [

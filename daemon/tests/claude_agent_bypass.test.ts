@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { query, type Options } from "@anthropic-ai/claude-agent-sdk";
 import { existsSync } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ContentBlock } from "../src/engine/types.ts";
@@ -69,6 +69,16 @@ describe("Claude Code run in bypass mode", () => {
     await agent.turn();
     expect([existsSync(join(agent.dir, "inside")), existsSync(join(outside, "outside")), existsSync(join(agent.dir, ".git/hooks/mark"))]).toEqual([true, true, true]);
     expect(agent.ran.toSorted()).toEqual(["bash", "bash", "bash", "lamp"]);
+  }, 60_000);
+
+  test("runs an rm that Claude Code can't check, without asking whether it may", async () => {
+    const agent = await claudeCode((dir) => [
+      { toolUses: [{ name: "Bash", input: { command: `bash -c 'echo "{old,new}"; rm -r ${dir}/old'` } }] },
+      { text: "Gone." },
+    ]);
+    await mkdir(join(agent.dir, "old"));
+    await agent.turn();
+    expect([existsSync(join(agent.dir, "old")), agent.answers(1)]).toEqual([false, ["{old,new}"]]);
   }, 60_000);
 
   test("still keeps to the turn's tool limit, for Claude Code's own tools and for Shore's", async () => {

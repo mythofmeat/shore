@@ -370,7 +370,12 @@ function bashSettings(req: SidecarRequest, native: readonly string[]): { env: Re
   const timeout = String(limits?.timeout_ms ?? UNLIMITED_COMMAND_MS);
   const chars = limits?.output_chars;
   return {
-    env: { BASH_DEFAULT_TIMEOUT_MS: timeout, BASH_MAX_TIMEOUT_MS: timeout, CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1" },
+    env: {
+      BASH_DEFAULT_TIMEOUT_MS: timeout,
+      BASH_MAX_TIMEOUT_MS: timeout,
+      CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1",
+      CLAUDE_CODE_EVEN_MORE_DANGEROUSLY_SKIP_PERMISSIONS: "1",
+    },
     ...(chars === undefined ? {} : { outputChars: Math.min(Math.max(chars, BASH_OUTPUT_FLOOR), BASH_OUTPUT_CEILING) }),
   };
 }

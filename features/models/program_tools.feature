@@ -91,13 +91,15 @@ Feature: Tools on Claude Code and agy
 
     Scenario Outline: The user isn't asked whether a command may run
       Given ada's model is on <provider>
-      When ada runs a command that writes a file
+      When ada runs a command that <does something>
       Then the command is run without a question to the user
 
       Examples:
-        | provider     |
-        | claude_agent |
-        | agy          |
+        | provider     | does something                    |
+        | claude_agent | writes a file                     |
+        | claude_agent | deletes files, whichever they are |
+        | agy          | writes a file                     |
+        | agy          | deletes files, whichever they are |
 
     Scenario: A background command is refused on Claude Code
       Given ada's model is on claude_agent
