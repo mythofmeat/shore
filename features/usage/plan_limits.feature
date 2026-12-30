@@ -76,6 +76,12 @@ Feature: Plan limits
       Then the wake waits until the window starts over
       And the user's messages are still sent to Claude
 
+    Scenario: Both windows hold a wake back
+      Given both windows of the user's Claude subscription are full
+      And ada uses that subscription
+      When a reminder of ada's comes due
+      Then the reminder says that the wake waits for the weekly window, and when it starts over
+
     Scenario: Calls that the plan doesn't pay for go on
       Given both windows of the user's Claude subscription are full
       And ada uses a model through OpenRouter

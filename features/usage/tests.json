@@ -292,6 +292,10 @@
       "daemon/tests/ledger_budget.test.ts: each action stops the calls it names and nothing else",
       "daemon/tests/wake_pause.test.ts: a lower limit that pauses wakes holds them back from there on, before the window is full"
     ],
+    "Both windows hold a wake back": [
+      "daemon/tests/wake_pause.test.ts: wakes held back by both of a plan's windows wait for the weekly one, which they name, and for the other one once only that holds them back",
+      "daemon/tests/agy_plan_limits.test.ts: an agy call held back by both limits of its models' group is told of the weekly one, which lasts longest"
+    ],
     "Calls that the plan doesn't pay for go on": [
       "daemon/tests/plan_limits.test.ts: a Claude call over a plan limit that blocks is refused, naming the limit and when it resets",
       "daemon/tests/wake_pause.test.ts: a full window of a Claude plan pauses the wakes that would run on it, by the model of the thread, else of its project, else of the character, until the window starts over"

@@ -117,6 +117,15 @@ test("a lower limit that pauses wakes holds them back from there on, before the 
   expect(await paused()).toStartWith("Claude weekly limit is at 82% (limit 80%, wakes paused); resets ");
 });
 
+test("wakes held back by both of a plan's windows wait for the weekly one, which they name, and for the other one once only that holds them back", async () => {
+  const { config, paused } = await character("claude");
+  configureClaudePlanLimits();
+  for (const [rateLimitType, hours] of [["five_hour", 1], ["seven_day", 72]] as const) observeClaudeRateLimit({ status: "rejected", rateLimitType, resetsAt: (Date.now() + hours * HOUR) / 1000 });
+  expect(await paused()).toStartWith("Claude weekly limit is at 100% (limit 100%, background work paused); resets ");
+  config.app.plan_limits.seven_day.limit_action = "warn";
+  expect(await paused()).toStartWith("Claude 5-hour limit is at 100%");
+});
+
 test("a plan last read more than five minutes ago is read again first", async () => {
   const { paused } = await character("claude");
   const reading = (percent_used: number): ClaudePlanCheck => ({ status: "ok", poll: { subscription_type: "pro", five_hour: { percent_used, resets_at: null }, seven_day: null } });

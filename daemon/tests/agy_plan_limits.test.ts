@@ -203,6 +203,16 @@ test("an agy call over a limit of its models' group that blocks is refused, nami
   expect(budgetBlockFor(agyCall({}), T)?.budget_name).toBe("agy Gemini Models 5-hour limit");
 });
 
+test("an agy call held back by both limits of its models' group is told of the weekly one, which lasts longest", async () => {
+  await read({ signedIn: true, detail: "", limits: [
+    limit("Gemini Models", "Five Hour Limit Remaining", 0, IN_AN_HOUR),
+    limit("Gemini Models", "Weekly Limit Remaining", 0, IN_A_WEEK),
+    limit("Claude and GPT models", "Weekly Limit Remaining", 0, IN_A_WEEK),
+  ] });
+  expect(agyPlanBlockFor(agyCall({ call_type: "wake" }), T)?.budget_name).toBe("agy Gemini Models weekly limit");
+  expect(agyPlanBlockFor(agyCall({}), T)?.budget_name, "the weekly one lets messages through").toBe("agy Gemini Models 5-hour limit");
+});
+
 test("agy plan limit warnings fire once per threshold per window, for the reply's models only, and say what the limit does once over it", async () => {
   const ledger = Ledger.create(":memory:");
   ledgers.push(ledger);

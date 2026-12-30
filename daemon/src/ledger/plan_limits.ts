@@ -625,7 +625,7 @@ export function claudePlanBlockFor(request: SidecarRequest, now: number = Date.n
   const context = request.context;
   if (!runsOnClaudePlan(request) || context === undefined) return undefined;
   const report = claudePlanLimitsReport(context.usage, now, context.api_key_name);
-  const limit = report?.windows.find((item) => item.over_limit && actionBlocks(item.action, context));
+  const limit = report?.windows.findLast((item) => item.over_limit && actionBlocks(item.action, context));
   return limit === undefined ? undefined : planLimitBlock(limitName(limit.window, report?.account), "Claude", limit, zoneFor(context.usage?.timezone ?? "local"));
 }
 
