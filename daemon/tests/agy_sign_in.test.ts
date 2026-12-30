@@ -89,9 +89,18 @@ test("the first account signed in is a login called after its address and in use
   expect(done.provider.credentials).toStrictEqual([{
     name: "ada@example.com", kind: "login", enabled: true, standing: "works", detail: null, hint: "ada@example.com", env: null, checked_at: "2026-12-21T09:00:00+00:00",
     pinned: false, in_use: true, warn_on_fallback: false, limit: null, usage: null,
-    windows: [{ window: "Gemini Models weekly limit", label: "Gemini Models weekly limit", percent_used: 0.23, resets_at: "2026-12-28T04:39:11Z" }],
+    windows: [{ window: "agy Gemini Models weekly limit", label: "Gemini Models weekly limit", percent_used: 0.23, resets_at: "2026-12-28T04:39:11Z" }],
   }]);
   expect(await readFile(w.configPath, "utf8")).toBe("[providers.agy]\n");
+});
+
+test("each limit of a login goes by the name it has in Shore's warnings, and one that Shore doesn't follow by its own", async () => {
+  const w = await world("ada@example.com");
+  w.agy.usage.set("ada@example.com", { code: 0, out: "Gemini Models\tFive Hour Limit Remaining\t90%\t\nGemini Models\tDaily Limit Remaining\t80%\t\n", err: "" });
+  await testCredential(w.ctx, { provider: "agy", credential: "ada@example.com" });
+  expect(providerDetail(w.ctx, { provider: "agy" }).credentials[0]?.windows.map(({ window, label }) => [window, label])).toStrictEqual([
+    ["agy Gemini Models 5-hour limit", "Gemini Models five hour limit"], ["Gemini Models daily limit", "Gemini Models daily limit"],
+  ]);
 });
 
 test("another account is added beside the one in use, under a name of its own when given one, and agy uses it once it is picked", async () => {

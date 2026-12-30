@@ -667,14 +667,14 @@ describe("adding and changing providers", () => {
     expect(providerDetail(w.ctx, { provider: "agy" }).credentials).toEqual([{ ...row, standing: "not_checked", detail: null, checked_at: null, windows: [] }]);
     expect(await shown(account)).toEqual([{
       ...row, standing: "works", detail: null, checked_at: "2026-12-07T09:00:00+00:00",
-      windows: [{ window: "Gemini Models weekly limit", label: "Gemini Models weekly limit", percent_used: 0.23, resets_at: "2026-12-14T04:39:11Z" }],
+      windows: [{ window: "agy Gemini Models weekly limit", label: "Gemini Models weekly limit", percent_used: 0.23, resets_at: "2026-12-14T04:39:11Z" }],
     }]);
     expect(await shown({ signedIn: false, detail: AGY_SIGNED_OUT, limits: [] })).toStrictEqual([{ ...row, standing: "signed_out", detail: AGY_SIGNED_OUT, checked_at: "2026-12-07T09:00:00+00:00", windows: [], login_command: "shore provider auth login agy" }]);
     expect(await shown({ signedIn: undefined, detail: "`agy usage` failed: exit code 2", limits: [] })).toEqual([{ ...row, standing: "not_checked", detail: "`agy usage` failed: exit code 2", checked_at: "2026-12-07T09:00:00+00:00", windows: [] }]);
     const spent = await shown({ signedIn: true, detail: "", limits: [{ group: "Gemini Models", label: "5-Hour Limit", percentLeft: 1, resetsAt: undefined }, { group: "", label: "Weekly REMAINING", percentLeft: 0, resetsAt: undefined }] });
     expect(spent.map((credential) => [credential.standing, credential.windows])).toEqual([["over_quota", [
-      { window: "Gemini Models 5-hour limit", label: "Gemini Models 5-hour limit", percent_used: 0.99, resets_at: null },
-      { window: "weekly", label: "weekly", percent_used: 1, resets_at: null },
+      { window: "agy Gemini Models 5-hour limit", label: "Gemini Models 5-hour limit", percent_used: 0.99, resets_at: null },
+      { window: "agy  weekly limit", label: "weekly", percent_used: 1, resets_at: null },
     ]]]);
     expect((await shown({ signedIn: true, detail: "", limits: [{ group: "Gemini Models", label: "Weekly Limit Remaining", percentLeft: 1, resetsAt: undefined }] }))[0]?.standing).toBe("works");
     expect(providerDetail(w.ctx, { provider: "local" }).credentials.map((credential) => [credential.name, credential.kind, credential.standing, credential.windows])).toEqual([["none", "none", "not_checked", []]]);

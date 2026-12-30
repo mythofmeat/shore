@@ -129,4 +129,45 @@ test.describe("with agy signed in", () => {
     await expect(bea).toHaveCount(0);
     await check();
   });
+
+  test("wakes paused at half of a plan's week wait and say why, and go on once they may use all of it", async ({ page }) => {
+    test.setTimeout(90_000);
+    const check = await watchPage(page);
+    await signIn(page);
+    await createCharacter(page, "nova");
+    await page.evaluate("location.hash = '#settings/usage'");
+    const share = page.getByLabel("Pause wakes: weekly limit");
+    const limit = page.locator(".limit", { hasText: "Gemini Models weekly limit" });
+    await expect(limit).toContainText("55%");
+    await expect(share).toHaveValue("1");
+    await share.selectOption("50% of the weekly limit");
+    await expect(limit).toContainText("Wakes paused");
+
+    await page.evaluate("location.hash = '#activity'");
+    await page.getByRole("button", { name: "New reminder", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "New reminder" });
+    await dialog.getByLabel("Note").fill("water the beans");
+    const soon = new Date(Date.now() + 3000);
+    await dialog.getByLabel("When").fill(new Date(soon.getTime() - soon.getTimezoneOffset() * 60_000).toISOString().slice(0, 19));
+    await dialog.getByRole("button", { name: "Schedule", exact: true }).click();
+    await expect(dialog).toBeHidden();
+    const reminder = page.getByRole("list", { name: "Reminders" }).getByRole("listitem");
+    await expect(reminder).toContainText("Paused: agy Gemini Models weekly limit is at 55% (limit 50%, wakes paused); resets ", { timeout: 25_000 });
+
+    await reminder.getByRole("button", { name: "Paused", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Usage & limits", level: 1 })).toBeVisible();
+    await expect(share).toHaveValue("0.5");
+    await share.selectOption("100% of the weekly limit");
+    await expect(limit).not.toContainText("Wakes paused");
+    await page.goBack();
+    const wakes = page.getByRole("button", { name: /^All wakes 1/ });
+    await expect(wakes).toBeVisible({ timeout: 25_000 });
+    await expect(reminder).toHaveCount(0);
+    await wakes.click();
+    await page.getByRole("button", { name: /^Open / }).click();
+    await expect(page.locator("article.message.assistant")).toContainText("Still thinking");
+    await page.getByRole("button", { name: "Stop", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Send", exact: true })).toBeVisible();
+    await check();
+  });
 });

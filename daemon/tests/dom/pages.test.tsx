@@ -753,6 +753,8 @@ describe("the activity page", () => {
       [[`Set ${day(AT)}`, ""], [`Paused: ${why}`, ""]],
       [[`Set ${day(AT)}`, ""], [`Paused: ${why}`, ""], [`Waking failed ${day(AT)}, trying again: no internet`, "act-failed"], ["In Watering", ""]],
     ]);
+    await click(button(view.host, "Paused"));
+    expect(location.hash, "where the limits are, and how much of them wakes may use").toBe("#settings/usage");
   });
 
   test("opens the thread a reminder was set in", async () => {

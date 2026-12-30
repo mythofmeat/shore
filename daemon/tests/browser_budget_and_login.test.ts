@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { budgetLevel, budgetWarning, focusedBudget, levelWarning, showPlanLimit, showUsage, type DisplayBudget } from "../src/browser/budget_display.ts";
+import { budgetLevel, budgetWarning, focusedBudget, levelWarning, planLimitStatus, showPlanLimit, showUsage, type DisplayBudget } from "../src/browser/budget_display.ts";
 import { DEFAULT_WEB_PORT, deviceOrigin, loginCodeIn, loginLink, loopbackOrigin } from "../src/browser/login_link.ts";
 
 const level = (percent: number, overLimit = false, crossed: number[] = []) => ({ percent_used: percent, over_limit: overLimit, crossed_warn_at: crossed });
@@ -48,7 +48,16 @@ describe("the budget readout", () => {
     const warning = budget("a", level(10, false, [5]));
     expect([showUsage("off", warning), showUsage("always", calm), showUsage("warn", calm), showUsage("warn", warning)]).toEqual([false, true, false, true]);
     expect(() => showUsage("sometimes", calm)).toThrow("Unsupported usage display mode: sometimes");
-    expect([showPlanLimit("warn", level(90)), showPlanLimit("warn", level(90, true)), showPlanLimit("always", level(0))]).toEqual([false, true, true]);
+  });
+
+  test("a plan's limit warns once it's near its end or stops more than wakes, and not for pausing wakes alone", () => {
+    const limit = (status: "ok" | "warning" | "over_limit", action: "pause_background" | "pause_wakes" | "block", crossed: number[] = []) => ({ ...level(0.6, status === "over_limit", crossed), status, action });
+    const calm = limit("ok", "pause_wakes");
+    const near = limit("warning", "pause_wakes", [0.5]);
+    const pausing = limit("over_limit", "pause_wakes");
+    expect([calm, near, pausing, limit("over_limit", "pause_wakes", [0.5]), limit("over_limit", "pause_background"), limit("over_limit", "block")].map(planLimitStatus)).toEqual(["ok", "warning", "ok", "over_limit", "over_limit", "over_limit"]);
+    expect([calm, near, pausing, limit("over_limit", "block")].map((each) => showPlanLimit("warn", each))).toEqual([false, true, false, true]);
+    expect([showPlanLimit("always", pausing), showPlanLimit("off", near)]).toEqual([true, false]);
   });
 });
 

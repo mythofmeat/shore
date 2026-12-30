@@ -312,9 +312,20 @@
 }
 
 .login-group + .login-group,
-.login-group + .login,
-.login + .login:not(li) {
+.login-group + .rows,
+.login + .login:not(li),
+.login + .wake-pause,
+.wake-pause + .login {
   margin-top: 18px;
+}
+
+.wake-pause .setting-control {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.shell[data-layout="mobile"] .wake-pause .setting-row {
+  padding: 14px 18px;
 }
 
 .login-group > .rows {

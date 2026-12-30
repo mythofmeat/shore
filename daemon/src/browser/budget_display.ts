@@ -48,8 +48,14 @@ export function agyPlanLimits(report: AgyPlanLimitsReport): NamedPlanLimit[] {
   return report.groups.flatMap((group) => group.windows.map((limit) => ({ name: planLimitName(`agy ${group.name}`, limit.window), limit })));
 }
 
-export function showPlanLimit(mode: string, limit: DisplayLevel): boolean {
-  return showUsage(mode, { ...limit, name: "" });
+export type DisplayPlanLimit = DisplayLevel & Pick<PlanLimit, "status" | "action">;
+
+export function planLimitStatus(limit: DisplayPlanLimit): PlanLimit["status"] {
+  return limit.action === "pause_wakes" && limit.crossed_warn_at.length === 0 ? "ok" : limit.status;
+}
+
+export function showPlanLimit(mode: string, limit: DisplayPlanLimit): boolean {
+  return showUsage(mode, { ...limit, over_limit: planLimitStatus(limit) !== "ok", name: "" });
 }
 
 export function showUsage(mode: string, budget: DisplayBudget): boolean {

@@ -64,6 +64,18 @@ Feature: Plan limits
       Then the model is sent nothing
       And the user is told which limit is reached, how full the window is and when it starts over
 
+    Scenario: The user sets a lower limit that stops only wakes
+      Given the config has:
+        """
+        [plan_limits.seven_day]
+        limit_fraction = 0.8
+        limit_action = "pause_wakes"
+        """
+      And ada uses a Claude subscription whose weekly window is 82% full
+      When a reminder of ada's comes due
+      Then the wake waits until the window starts over
+      And the user's messages are still sent to Claude
+
     Scenario: Calls that the plan doesn't pay for go on
       Given both windows of the user's Claude subscription are full
       And ada uses a model through OpenRouter

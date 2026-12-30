@@ -304,6 +304,10 @@ test("a search finds the open thread too and says it is open, finds settings pag
   expect([view.labels(), view.row("story")]).toEqual([["story"], [{ detail: "ada · current", keys: null }]]);
   await view.search("dark");
   expect(view.labels()).toEqual(["Appearance"]);
+  await view.search("pause wakes");
+  expect(view.labels()).toEqual(["Usage & limits"]);
+  await view.search("wakes");
+  expect(view.labels(), "the wakes themselves come first").toEqual(["Activity", "Usage & limits"]);
   await view.search("lamp");
   expect(view.sections()).toEqual([["Results", null, 3]]);
 });

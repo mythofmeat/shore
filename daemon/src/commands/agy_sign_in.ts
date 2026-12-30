@@ -1,6 +1,7 @@
 import { rmSync } from "node:fs";
 
 import { isLoginFolderName } from "../config/providers.ts";
+import { agyLimitName, agyPlanWindow } from "../ledger/agy_plan_limits.ts";
 import { toRfc3339 } from "../ledger/zoned.ts";
 import { AGY_ACCOUNT_REFRESH_MS, agyAccount, agyAccountReading, agyLogins, forgetAgyAccount, refreshAgyAccount } from "../llm/agy_account.ts";
 import { shellWord } from "../llm/claude_accounts.ts";
@@ -30,7 +31,8 @@ function standingOf(account: AgyAccount | undefined): CredentialStanding {
 
 function windowOf(limit: AgyLimit): CredentialWindow {
   const label = `${limit.group} ${limit.label.replace(/\s*remaining$/i, "").toLowerCase()}`.trim();
-  return { window: label, label, percent_used: (100 - limit.percentLeft) / 100, resets_at: limit.resetsAt ?? null };
+  const window = agyPlanWindow(limit.label);
+  return { window: window === undefined ? label : agyLimitName(limit.group, window), label, percent_used: (100 - limit.percentLeft) / 100, resets_at: limit.resetsAt ?? null };
 }
 
 export function agySignInCommand(provider: string, login?: string): string {

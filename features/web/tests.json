@@ -528,7 +528,8 @@
       "daemon/tests/dom/pages.test.tsx: shows a reminder that is being tried again with why its wake failed and the thread it is tried in, which isn't listed as a wake it kept quiet"
     ],
     "A reminder that waits while wakes are paused says so": [
-      "daemon/tests/dom/pages.test.tsx: shows why a reminder that came due waits, and that alone while its wake hasn't been tried"
+      "daemon/tests/dom/pages.test.tsx: shows why a reminder that came due waits, and that alone while its wake hasn't been tried",
+      "daemon/tests/browser/providers.e2e.ts: wakes paused at half of a plan's week wait and say why, and go on once they may use all of it"
     ],
     "The newest wakes come first, 30 at a time": [
       "daemon/tests/dom/pages.test.tsx: shows thirty wakes at first and thirty more each time Show older is pressed, which leaves the focus on the first of those, and starts over for another list",
@@ -776,6 +777,16 @@
       "daemon/tests/dom/settings_usage.test.tsx: limits no login reports are listed on their own, agy's named by the models they cover, and one past its limit says what it stops",
       "daemon/tests/dom/settings_usage.test.tsx: another login is one click away: it is asked for, the page says when it takes over and can keep the old one until then, and its limits show once it is in use"
     ],
+    "The user keeps the rest of a plan for their own messages": [
+      "daemon/tests/dom/settings_usage.test.tsx: wakes can be paused before a plan's limit is used up: the share is saved for that limit alone, and the page says so at once, without calling half a week nearly used up",
+      "daemon/tests/dom/settings_usage.test.tsx: the share just chosen shows while it is being saved, also when an earlier one is saved first, and goes back with the reason when it can't be saved",
+      "daemon/tests/dom/settings_usage.test.tsx: wakes are paused by the limits a plan has, agy's too, and without a plan there is nothing to set",
+      "daemon/tests/ledger_budget.test.ts: each action stops the calls it names and nothing else",
+      "daemon/tests/browser/providers.e2e.ts: wakes paused at half of a plan's week wait and say why, and go on once they may use all of it"
+    ],
+    "The page shows what the config says about pausing wakes": [
+      "daemon/tests/dom/settings_usage.test.tsx: what the config says of a limit is shown as it is: a share of its own among the others, never when the limit only warns, and no change from here to one that blocks every call"
+    ],
     "How much of a budget is spent": [
       "daemon/tests/dom/settings_usage.test.tsx: the limits come first: each login with its plan and how much of each of its limits is used, whether it is in use or not, then each budget, whatever the period"
     ],
@@ -787,7 +798,8 @@
       "daemon/tests/dom/settings_usage.test.tsx: with nothing unusual there are no warnings, and the costly calls are left out when there were none"
     ],
     "The budget in the chat's top bar": [
-      "daemon/tests/dom/settings_usage.test.tsx: the chat's usage chip and the budget it follows are saved in this browser"
+      "daemon/tests/dom/settings_usage.test.tsx: the chat's usage chip and the budget it follows are saved in this browser",
+      "daemon/tests/dom/budget.test.tsx: with Claude plan limits the chip shows each window, the account's name, in warn mode only the windows that warn, and nothing once usage is off"
     ]
   },
   "replies.feature": {

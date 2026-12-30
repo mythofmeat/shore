@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { UsageBudget, UsageResult } from "../../protocol/operations.ts";
 import type { ChromeSnapshot } from "../workspace.ts";
-import { agyPlanLimits, claudePlanLimits, focusedBudget, levelWarning, PLAN_WINDOWS, showPlanLimit, showUsage, type NamedPlanLimit } from "../budget_display.ts";
+import { agyPlanLimits, claudePlanLimits, focusedBudget, PLAN_WINDOWS, planLimitStatus, showPlanLimit, showUsage, type NamedPlanLimit } from "../budget_display.ts";
 import { configAt } from "../settings_forms.ts";
 import { navigate } from "../app/route.ts";
 import { useDisplay, workspace } from "../app/state.ts";
@@ -21,7 +21,7 @@ function PlanChip({ plan, mode }: { plan: ChipPlan; mode: string }) {
   if (shown.length === 0) return null;
   const percentOf = (fraction: number) => Math.round(fraction * 100);
   return <button type="button" className="budget-chip" title={`${plan.account === undefined ? "" : `${plan.account}: `}${shown.map(({ name, limit }) => `${name}: ${String(percentOf(limit.percent_used))}% used`).join(" · ")}`} onClick={() => navigate({ view: "settings", page: "usage" })}>
-    {shown.map(({ name, limit }) => <span key={name} className={`budget-chip-window ${levelWarning(limit) ? "warning" : ""}`}>
+    {shown.map(({ name, limit }) => <span key={name} className={`budget-chip-window ${planLimitStatus(limit) === "ok" ? "" : "warning"}`}>
       <span className="budget-chip-bar"><span style={{ width: `${String(Math.min(100, percentOf(limit.percent_used)))}%` }} /></span>
       <span>{PLAN_WINDOWS[limit.window].short} {percentOf(limit.percent_used)}%</span>
     </span>)}

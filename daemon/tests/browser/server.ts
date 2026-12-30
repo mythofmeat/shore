@@ -24,7 +24,10 @@ const WAV_HEADER_30_SECONDS = String.raw`RIFF\xa4\xa9\x03\x00WAVEfmt \x10\x00\x0
 answerPricingCatalogsWithNoModels();
 const root = await mkdtemp(join(tmpdir(), "shore-gui-test-"));
 const agy = process.env["SHORE_BROWSER_AGY"] === "true" ? standInAgy(join(root, "agy"), { turns: [{ steps: [{ text: "Still thinking" }, { hold: true }] }] }) : undefined;
-if (agy !== undefined) signAgyIn(agy.home, "ada@example.com");
+if (agy !== undefined) {
+  signAgyIn(agy.home, "ada@example.com");
+  agy.usage.set("ada@example.com", { code: 0, out: `Gemini Models\tWeekly Limit Remaining\t45%\t${new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString()}\n`, err: "" });
+}
 await mkdir(join(root, "config"));
 const configPath = join(root, "config", "shore.toml");
 setTestEnv("SHORE_BROWSER_DISCOVERY_KEY", "private-discovery-fixture-key");

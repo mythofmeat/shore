@@ -31,9 +31,10 @@ const provider = (name: string, credentials: unknown[], extra: Record<string, un
 });
 const used = (window: string, percent: number, resets: string | null = DAY, label = window) => ({ window, label, percent_used: percent, resets_at: resets });
 
-function serve(reports: { providers?: () => unknown[]; select?: (args: Record<string, unknown>) => unknown; summary?: () => unknown; grouped?: (args: Record<string, unknown>) => unknown; anomalies?: () => unknown; exported?: (args: Record<string, unknown>) => unknown } = {}) {
+function serve(reports: { providers?: () => unknown[]; config?: (args: Record<string, unknown>) => unknown; select?: (args: Record<string, unknown>) => unknown; summary?: () => unknown; grouped?: (args: Record<string, unknown>) => unknown; anomalies?: () => unknown; exported?: (args: Record<string, unknown>) => unknown } = {}) {
   app.answer((request) => {
     if (request["name"] === "list_providers") return { providers: reports.providers?.() ?? [] };
+    if (request["name"] === "config") return reports.config?.(request["args"] as Record<string, unknown>) ?? HOLD;
     if (request["name"] === "select_credential") return reports.select?.(request["args"] as Record<string, unknown>) ?? HOLD;
     if (request["name"] !== "usage") return undefined;
     const args = request["args"] as Record<string, unknown>;
@@ -100,7 +101,7 @@ describe("the usage page", () => {
     expect([[...(limits?.querySelectorAll(".login-provider") ?? [])].map((each) => each.textContent), logins(limits)], "only providers whose login is picked by hand").toEqual([["Claude"], [["work", ["Max", "In use"], []], ["home", [], ["Use home"]], ["old", ["Signed out"], []]]]);
     const resets = resetWords(DAY, Date.now());
     expect(bars(limits)).toEqual([
-      { says: ["5-hour limit", "120%", resets, "Exceeded 90% threshold (pauses background work)"], track: ["budget-track over_limit", "work: 5-hour limit", "100", "100%"] },
+      { says: ["5-hour limit", "120%", resets, "Background work paused"], track: ["budget-track over_limit", "work: 5-hour limit", "100", "100%"] },
       { says: ["Weekly limit", "0%", "no reset reported", null], track: ["budget-track ok", "work: Weekly limit", "0", "0%"] },
       { says: ["5-hour limit", "25%", resets, null], track: ["budget-track ok", "home: 5-hour limit", "25", "25%"] },
       { says: ["Fable weekly", "50%", resets, null], track: ["budget-track ok", "home: Fable weekly", "50", "50%"] },
@@ -148,17 +149,26 @@ describe("the usage page", () => {
     }) });
     const view = await page();
     expect(bars(view.section("Limits")).map(({ says: [name, percent, , past] }) => [name, percent, past])).toEqual([
-      ["Claude 5-hour limit", "100%", "Exceeded 90% threshold (blocks Claude calls)"],
+      ["Claude 5-hour limit", "100%", "Claude calls blocked"],
       ["Agy Gemini Models 5-hour limit", "25%", null],
-      ["Agy Gemini Models weekly limit", "100%", "Exceeded 90% threshold (blocks agy calls)"],
+      ["Agy Gemini Models weekly limit", "100%", "Agy calls blocked"],
       ["Agy Claude and GPT models weekly limit", "0%", null],
     ]);
   });
 
-  test("an agy login in use says which of its plan's limits is past, beside its own readings", async () => {
-    serve({ providers: () => [provider("agy", [login("ada", { in_use: true, windows: [used("Gemini weekly", 1)] }), login("bo")])], summary: () => summary({ agy_plan_limits: { updated_at: DAY, account: "ada", groups: [{ name: "Gemini Models", windows: [limit("seven_day", { percent_used: 1, over_limit: true, action: "block" })] }] } }) });
+  test("an agy login in use says under each of its limits what stops past it, and another login of agy's doesn't", async () => {
+    const [gemini, others] = ["Gemini Models", "Claude and GPT models"];
+    const windows = (share: number) => [used(`agy ${gemini} 5-hour limit`, share, DAY, `${gemini} five hour limit`), used(`agy ${gemini} weekly limit`, share, DAY, `${gemini} weekly limit`), used(`agy ${others} weekly limit`, share, DAY, `${others} weekly limit`), used("Gemini Models daily limit", share, DAY, "Gemini Models daily limit")];
+    const past = { percent_used: 0.85, over_limit: true, status: "over_limit" };
+    serve({ providers: () => [provider("agy", [login("ada", { in_use: true, windows: windows(0.85) }), login("bo", { windows: windows(0.85) })])], summary: () => summary({ agy_plan_limits: { updated_at: DAY, account: "ada", groups: [
+      { name: gemini, windows: [limit("five_hour", { percent_used: 0.85, crossed_warn_at: [0.8], status: "warning" }), limit("seven_day", { ...past, action: "pause_wakes" })] },
+      { name: others, windows: [limit("seven_day", { ...past, action: "block" })] },
+    ] } }) });
     const view = await page();
-    expect([bars(view.section("Limits")).map(({ says }) => says[0]), [...view.host.querySelectorAll("li.login > .limit-past")].map((each) => each.textContent), logins(view.section("Limits"))[1]]).toEqual([["Gemini weekly"], ["agy Gemini Models weekly limit exceeded 90% threshold (blocks agy calls)"], ["bo", ["Valid"], ["Use bo"]]]);
+    expect(bars(view.section("Limits")).map(({ says, track }) => [says[0], says[3], track[0]])).toEqual([
+      ["Gemini Models five hour limit", null, "budget-track warning"], ["Gemini Models weekly limit", "Wakes paused", "budget-track ok"], ["Claude and GPT models weekly limit", "Agy calls blocked", "budget-track over_limit"], ["Gemini Models daily limit", null, "budget-track ok"],
+      ["Gemini Models five hour limit", null, "budget-track ok"], ["Gemini Models weekly limit", null, "budget-track ok"], ["Claude and GPT models weekly limit", null, "budget-track ok"], ["Gemini Models daily limit", null, "budget-track ok"],
+    ]);
   });
 
   test("a reset within a day is a time, and one a day off or more has its day", async () => {
@@ -189,6 +199,91 @@ describe("the usage page", () => {
     ]);
   });
 
+  function wakes(policies: Record<string, Record<string, unknown>>, answered: (args: Record<string, unknown>) => unknown = () => undefined) {
+    const standing = (window: string, share: number) => {
+      const policy = { limit_action: "pause_background", limit_fraction: 1, ...policies[window] };
+      const past = share >= policy.limit_fraction;
+      return limit(window, { percent_used: share, limit_at: policy.limit_fraction, action: policy.limit_action, over_limit: past, status: past ? "over_limit" : "ok" });
+    };
+    const since = app.socket().sent.length;
+    serve({
+      providers: () => [provider("claude_agent", [login("work", { in_use: true, windows: [used("five_hour", 0.1), used("seven_day", 0.55)] })])],
+      summary: () => summary({ claude_plan_limits: plans([standing("five_hour", 0.1), standing("seven_day", 0.55)]) }),
+      config: (args) => {
+        const other = answered(args);
+        if (other !== undefined) return other;
+        const [, window = "", setting = ""] = String(args["key"]).split(".");
+        policies[window] = { ...policies[window], [setting]: setting === "limit_fraction" ? Number(args["value"]) : args["value"] };
+        return { set: args["key"], value: args["value"], previous: null, file: "/srv/shore/config.toml", action: "added", restart_required: [], masked_by_preference: null };
+      },
+    });
+    return { saved: () => app.sent(since).filter((request) => request["name"] === "config").map((request) => { const { key, value } = request["args"] as Record<string, unknown>; return [key, value]; }) };
+  }
+  const pauses = (root: ParentNode) => [...root.querySelectorAll<HTMLSelectElement>(".wake-pause select")];
+  const offered = (select: HTMLSelectElement | undefined) => [...select?.options ?? []].map((option) => option.textContent);
+  const pausedAt = (root: ParentNode) => pauses(root).map((select) => [select.getAttribute("aria-label"), [...select.options].find((option) => option.selected)?.textContent, select.disabled]);
+  const weekly = (view: { host: ParentNode }) => pauses(view.host)[1];
+  const heldBack = (view: { host: ParentNode }) => bars(view.host).map(({ says, track }) => [says[0], track[0], says[3]]);
+
+  test("wakes can be paused before a plan's limit is used up: the share is saved for that limit alone, and the page says so at once, without calling half a week nearly used up", async () => {
+    const { saved } = wakes({});
+    const view = await page();
+    const shares = [100, 90, 80, 70, 60, 50, 40, 30, 20, 10];
+    expect([view.host.querySelector(".wake-pause .setting-label")?.textContent, pausedAt(view.host)]).toEqual(["Pause wakes at", [["Pause wakes: 5-hour limit", "100% of the 5-hour limit", false], ["Pause wakes: weekly limit", "100% of the weekly limit", false]]]);
+    expect(offered(weekly(view))).toEqual(shares.map((share) => `${String(share)}% of the weekly limit`));
+    await type(weekly(view), "0.5");
+    await settle();
+    expect(saved()).toEqual([["plan_limits.seven_day.limit_action", "pause_wakes"], ["plan_limits.seven_day.limit_fraction", "0.5"]]);
+    expect([pausedAt(view.host).map(([, share]) => share), heldBack(view)]).toEqual([["100% of the 5-hour limit", "50% of the weekly limit"], [["5-hour limit", "budget-track ok", null], ["Weekly limit", "budget-track ok", "Wakes paused"]]]);
+    await type(weekly(view), "1");
+    await settle();
+    expect(saved().slice(2), "a limit used up holds back all background work, as it does when nothing is set").toEqual([["plan_limits.seven_day.limit_action", "pause_background"], ["plan_limits.seven_day.limit_fraction", "1"]]);
+    expect([pausedAt(view.host)[1]?.[1], heldBack(view)[1]]).toEqual(["100% of the weekly limit", ["Weekly limit", "budget-track ok", null]]);
+  });
+
+  test("the share just chosen shows while it is being saved, also when an earlier one is saved first, and goes back with the reason when it can't be saved", async () => {
+    const { toasts } = await import("../../src/browser/ui/toast.tsx");
+    const shown = spyOn(toasts, "show");
+    app.restores.push(() => { shown.mockRestore(); });
+    wakes({}, ({ value }) => value === "0.7" ? HOLD : undefined);
+    const view = await page();
+    await type(weekly(view), "0.9");
+    await type(weekly(view), "0.7");
+    await settle();
+    expect([weekly(view)?.value, shown.mock.calls]).toEqual(["0.7", []]);
+    await view.unmount();
+
+    const failing = wakes({ seven_day: { limit_action: "pause_wakes", limit_fraction: 0.8 } }, () => { throw new Error("config.toml can't be written"); });
+    const again = await page();
+    await type(weekly(again), "0.6");
+    await settle();
+    expect([weekly(again)?.value, failing.saved().length, shown.mock.calls.map(([text]) => text)]).toEqual(["0.8", 1, ["config.toml can't be written"]]);
+  });
+
+  test("what the config says of a limit is shown as it is: a share of its own among the others, never when the limit only warns, and no change from here to one that blocks every call", async () => {
+    wakes({ five_hour: { limit_action: "block", limit_fraction: 0.5 }, seven_day: { limit_action: "pause_background", limit_fraction: 0.85 } });
+    const view = await page();
+    expect(pausedAt(view.host)).toEqual([["Pause wakes: 5-hour limit", "50% of the 5-hour limit", true], ["Pause wakes: weekly limit", "85% of the weekly limit", false]]);
+    expect(offered(weekly(view)).slice(0, 4)).toEqual(["100% of the weekly limit", "90% of the weekly limit", "85% of the weekly limit", "80% of the weekly limit"]);
+    await view.unmount();
+
+    const { saved } = wakes({ seven_day: { limit_action: "warn", limit_fraction: 0.5 } });
+    const warned = await page();
+    expect([offered(weekly(warned)).slice(0, 2), pausedAt(warned.host)[1]?.[1], heldBack(warned)[1]]).toEqual([["Never", "100% of the weekly limit"], "Never", ["Weekly limit", "budget-track over_limit", null]]);
+    await type(weekly(warned), "0.8");
+    await settle();
+    expect([saved().length, offered(weekly(warned))[0], pausedAt(warned.host)[1]?.[1]]).toEqual([2, "100% of the weekly limit", "80% of the weekly limit"]);
+  });
+
+  test("wakes are paused by the limits a plan has, agy's too, and without a plan there is nothing to set", async () => {
+    serve({ summary: () => summary({ agy_plan_limits: { updated_at: DAY, groups: [{ name: "Gemini Models", windows: [limit("seven_day", { action: "pause_wakes", limit_at: 0.8 })] }, { name: "Claude and GPT models", windows: [limit("seven_day", { action: "pause_wakes", limit_at: 0.8 })] }] } }) });
+    const view = await page();
+    expect(pausedAt(view.host)).toEqual([["Pause wakes: weekly limit", "80% of the weekly limit", false]]);
+    await view.unmount();
+    serve({ summary: () => summary({ budgets: [budget("daily")] }) });
+    expect((await page()).host.querySelector(".wake-pause") === null).toBe(true);
+  });
+
   const windowed = [used("five_hour", 0.5)];
   async function limitsOf(providers: unknown[], { claude = null, agy = null }: { claude?: unknown; agy?: unknown } = {}) {
     const { LoginLimits } = await import("../../src/browser/settings/logins.tsx");
@@ -196,7 +291,6 @@ describe("the usage page", () => {
     const shown = {
       groups: [...view.host.querySelectorAll(".login-group")].map((group) => [group.querySelector("h3")?.textContent, group.querySelector("ul")?.getAttribute("aria-label")]),
       loose: [...view.host.querySelectorAll(":scope > .rows.login .limit-name")].map((name) => name.textContent),
-      past: [...view.host.querySelectorAll("li.login > .limit-past")].map((line) => line.textContent),
       tracks: [...view.host.querySelectorAll("li.login .budget-track")].map((track) => track.className),
       text: view.host.textContent,
     };
@@ -226,14 +320,11 @@ describe("the usage page", () => {
     expect((await limitsOf([unread], { claude })), "one login's limits and one of its plan's").toMatchObject({ groups: [["Claude", "Claude logins"]], loose: ["Claude weekly limit"] });
   });
 
-  test("a login used up is marked so, the one in use says which limits with no reading of their own are past, and one waiting its turn can be kept from it", async () => {
-    const over = { over_limit: true, action: "block", status: "over_limit" };
-    const claude = plans([limit("five_hour"), limit("seven_day", over)]);
+  test("a login used up is marked so, and one waiting its turn can be kept from it", async () => {
+    const claude = plans([limit("five_hour")]);
     const shown = await limitsOf([provider("claude_agent", [login("a", { in_use: true, windows: [used("five_hour", 0.99)] }), login("b", { next: true, windows: [used("five_hour", 1), used("seven_day", 0.999)] })])], { claude });
-    expect([shown.tracks, shown.past]).toEqual([["budget-track ok", "budget-track over_limit", "budget-track ok"], ["Claude weekly limit exceeded 90% threshold (blocks Claude calls)"]]);
+    expect(shown.tracks).toEqual(["budget-track ok", "budget-track over_limit", "budget-track ok"]);
     expect(shown.text).toContain("In useKeep");
-    const calm = provider("claude_agent", [login("a", { in_use: true, windows: windowed }), login("b")]);
-    expect((await limitsOf([calm], { claude: plans([limit("five_hour", over), limit("seven_day")]) })).past, "a reading of its own says it, and a limit not reached needs no saying").toEqual([]);
     expect((await limitsOf([provider("claude_agent", [login("a", { in_use: true }), login("b")])])).text).toContain("bValidUse");
   });
 

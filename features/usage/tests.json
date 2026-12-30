@@ -288,6 +288,10 @@
     "The user sets a lower limit that stops every call": [
       "daemon/tests/plan_limits.test.ts: a Claude call over a plan limit that blocks is refused, naming the limit and when it resets"
     ],
+    "The user sets a lower limit that stops only wakes": [
+      "daemon/tests/ledger_budget.test.ts: each action stops the calls it names and nothing else",
+      "daemon/tests/wake_pause.test.ts: a lower limit that pauses wakes holds them back from there on, before the window is full"
+    ],
     "Calls that the plan doesn't pay for go on": [
       "daemon/tests/plan_limits.test.ts: a Claude call over a plan limit that blocks is refused, naming the limit and when it resets",
       "daemon/tests/wake_pause.test.ts: a full window of a Claude plan pauses the wakes that would run on it, by the model of the thread, else of its project, else of the character, until the window starts over"

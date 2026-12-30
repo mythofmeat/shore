@@ -2,7 +2,7 @@ import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 
-import { newUsageBudget, type UsageBudgetConfig } from "../src/config/app.ts";
+import { defaultPlanLimitPolicy, newUsageBudget, type UsageBudgetConfig } from "../src/config/app.ts";
 import type { LoadedConfig } from "../src/config/loader.ts";
 import { emptyCatalog } from "../src/config/models.ts";
 import { ProviderRegistry } from "../src/config/providers.ts";
@@ -104,6 +104,17 @@ test("a full window of a Claude plan pauses the wakes that would run on it, by t
   expect(await paused({ chat_model: "paid" })).toBeUndefined();
   observeClaudeRateLimit({ status: "rejected", rateLimitType: "five_hour", resetsAt: (Date.now() - 1000) / 1000 });
   expect(await paused(), "the window has started over").toBeUndefined();
+});
+
+test("a lower limit that pauses wakes holds them back from there on, before the window is full", async () => {
+  const { config, paused } = await character("claude");
+  config.app.plan_limits.seven_day = { ...defaultPlanLimitPolicy(), limit_fraction: 0.8, limit_action: "pause_wakes" };
+  configureClaudePlanLimits();
+  const weekUsed = (utilization: number): void => { observeClaudeRateLimit({ status: "allowed", rateLimitType: "seven_day", utilization, resetsAt: (Date.now() + 72 * HOUR) / 1000 }); };
+  weekUsed(0.79);
+  expect(await paused()).toBeUndefined();
+  weekUsed(0.82);
+  expect(await paused()).toStartWith("Claude weekly limit is at 82% (limit 80%, wakes paused); resets ");
 });
 
 test("a plan last read more than five minutes ago is read again first", async () => {

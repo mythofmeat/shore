@@ -39,7 +39,7 @@ const PAGE_KEYWORDS: Readonly<Partial<Record<SettingsPage, string>>> = {
   appearance: "theme dark light text font size notifications push",
   keyboard: "keys bindings hotkeys vim enter",
   providers: "api key",
-  usage: "cost spending money tokens limits",
+  usage: "cost spending money tokens limits plan pause wakes",
   configuration: "config options",
   devices: "password sign in out qr automation key",
   diagnostics: "errors requests health",
@@ -126,7 +126,7 @@ export function Palette({ state, view = "chat", page: about, close, act, newRemi
       : [{ id: `page:${item.label}`, label: item.label, detail: about.name, keywords: about.kind.toLowerCase(), icon: item.icon ?? "folder", group: about.kind, run: run(item.onSelect) }]);
     const pages: Command[] = state.character === null ? [] : [
       { id: "projects", label: "Projects", detail: `${state.character} · every project`, keywords: "open folders list all", icon: "folder", group: "Pages and projects", run: run(() => navigate({ view: "projects" })) },
-      { id: "activity", label: "Activity", detail: `${state.character} · reminders and wakes`, keywords: "open quiet", icon: "activity", group: "Pages and projects", run: run(() => navigate({ view: "activity" })) },
+      { id: "activity", label: "Activity", detail: `${state.character} · reminders and wakes`, keywords: "open quiet wakes", icon: "activity", group: "Pages and projects", run: run(() => navigate({ view: "activity" })) },
       { id: "archived", label: "Archived", detail: `${state.character} · archived threads and projects`, keywords: "open", icon: "archive", group: "Pages and projects", run: run(() => navigate({ view: "archived" })) },
       { id: "hidden", label: "Hidden", detail: `${state.character} · threads kept out of the sidebar`, keywords: "open", icon: "hide", group: "Pages and projects", run: run(() => navigate({ view: "hidden" })) },
       { id: "new-reminder", label: "New reminder", keywords: "schedule create wake trigger", icon: "reminder", group: "Pages and projects", run: run(newReminder) },

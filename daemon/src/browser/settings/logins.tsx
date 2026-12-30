@@ -1,7 +1,7 @@
 import { useEffect, type ReactNode } from "react";
 import type { AgyPlanLimitsReport, ClaudePlanLimitsReport, CredentialStatus, PlanLimit, ProviderStatus } from "../../protocol/operations.ts";
 import { workspace } from "../app/state.ts";
-import { agyPlanLimits, claudePlanLimits, PLAN_WINDOWS, type NamedPlanLimit } from "../budget_display.ts";
+import { agyPlanLimits, claudePlanLimits, PLAN_WINDOWS, planLimitStatus, type NamedPlanLimit } from "../budget_display.ts";
 import { sentenceCase } from "../ui/words.ts";
 import type { ChromeSnapshot } from "../workspace.ts";
 import { formatTime, useAction, useOperation } from "./shared.tsx";
@@ -46,11 +46,14 @@ export function useProviderList(state: ChromeSnapshot) {
   return providers;
 }
 
-const PLAN_ACTIONS = { warn: "warns only", block: "blocks", pause_background: "pauses background work", pause_wakes: "pauses wakes" } as const;
-
-export function pastLimit(limit: PlanLimit, plan: string): string {
+function heldBack(limit: PlanLimit, plan: string): string {
   if (!limit.over_limit) return "";
-  return `exceeded ${String(Math.round(limit.limit_at * 100))}% threshold (${limit.action === "block" ? `blocks ${plan} calls` : PLAN_ACTIONS[limit.action]})`;
+  switch (limit.action) {
+    case "warn": return "";
+    case "block": return `${plan} calls blocked`;
+    case "pause_background": return "background work paused";
+    case "pause_wakes": return "wakes paused";
+  }
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -81,7 +84,6 @@ function windowName(window: CredentialStatus["windows"][number]): string {
 
 function Login({ provider, credential, plan, limits, changed }: { provider: ProviderStatus; credential: CredentialStatus; plan: string; limits: readonly NamedPlanLimit[]; changed: () => void }) {
   const { busy, run } = useAction();
-  const unmeasured = limits.filter(({ limit }) => limit.over_limit && !credential.windows.some((window) => window.window === limit.window));
   const signedOut = credential.standing === "signed_out";
   return <li className="login">
     <div className="login-head">
@@ -99,10 +101,9 @@ function Login({ provider, credential, plan, limits, changed }: { provider: Prov
       </span>
     </div>
     {credential.windows.map((window) => {
-      const limit = credential.in_use ? limits.find((each) => each.limit.window === window.window)?.limit : undefined;
-      return <LimitLine key={window.window} name={windowName(window)} label={`${credential.name}: ${windowName(window)}`} used={window.percent_used} resets={window.resets_at} status={window.percent_used >= 1 ? "over_limit" : limit?.status ?? "ok"} past={limit === undefined ? "" : pastLimit(limit, plan)} />;
+      const limit = credential.in_use ? limits.find((each) => [each.limit.window, each.name].includes(window.window))?.limit : undefined;
+      return <LimitLine key={window.window} name={windowName(window)} label={`${credential.name}: ${windowName(window)}`} used={window.percent_used} resets={window.resets_at} status={window.percent_used >= 1 ? "over_limit" : limit === undefined ? "ok" : planLimitStatus(limit)} past={limit === undefined ? "" : heldBack(limit, plan)} />;
     })}
-    {credential.in_use ? unmeasured.map(({ name, limit }) => <p key={name} className="limit-past">{name} {pastLimit(limit, plan)}</p>) : null}
   </li>;
 }
 
@@ -128,6 +129,6 @@ export function LoginLimits({ providers, claude, agy, changed, none }: { provide
         {provider.credentials.some(isNext) ? <p className="setting-description">{selectionLine(provider)}</p> : null}
       </div>;
     })}
-    {loose.length === 0 ? null : <div className="rows login">{loose.map(({ name, limit, plan }) => <LimitLine key={name} name={sentenceCase(name)} used={limit.percent_used} resets={limit.resets_at} status={limit.status} past={pastLimit(limit, plan)} />)}</div>}
+    {loose.length === 0 ? null : <div className="rows login">{loose.map(({ name, limit, plan }) => <LimitLine key={name} name={sentenceCase(name)} used={limit.percent_used} resets={limit.resets_at} status={planLimitStatus(limit)} past={heldBack(limit, plan)} />)}</div>}
   </>;
 }

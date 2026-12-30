@@ -106,6 +106,31 @@ Feature: Providers, logins and usage in the settings
       And for a limit that was passed it says what Shore stops because of it
       And the user can switch to the other login there
 
+    Scenario: The user keeps the rest of a plan for their own messages
+      Given ada uses a Claude subscription whose weekly limit is 82% used
+      When the user sets Pause wakes at to 80% of the weekly limit on the settings page Usage & limits
+      Then the page says that wakes are paused
+      And ada's wakes wait until the weekly limit is reset
+      And the user's messages are still sent to Claude
+
+    Scenario Outline: The page shows what the config says about pausing wakes
+      Given the config has:
+        """
+        [plan_limits.seven_day]
+        limit_fraction = <fraction>
+        limit_action = "<action>"
+        """
+      When the user opens the settings page Usage & limits
+      Then Pause wakes at is set to <shown>
+      And the user <can> change it there
+
+      Examples:
+        | fraction | action           | shown                    | can    |
+        | 1.0      | pause_background | 100% of the weekly limit | can    |
+        | 0.85     | pause_wakes      | 85% of the weekly limit  | can    |
+        | 0.9      | warn             | Never                    | can    |
+        | 0.9      | block            | 90% of the weekly limit  | cannot |
+
     Scenario: How much of a budget is spent
       Given the config has a budget "daily"
       When the user opens the settings page Usage & limits
