@@ -207,7 +207,10 @@ export async function previewThreadPrompt(params: {
     kept?.written,
   );
   const system = buildSystemBlocks({ thread: prompt, character_name: character, display_name: resolveDisplayName(config.app.chat), sections, texts });
-  if (kept === undefined) return { kept: keepsItsPrompt(params.resolved), system, changed, editedFiles: [...changed], pins: prompt.pins };
+  if (kept === undefined) {
+    const labels = new Set(sections.flatMap((section) => "label" in section ? section.label : []));
+    return { kept: keepsItsPrompt(params.resolved), system, changed, editedFiles: [...labels].filter((label) => changed.has(label)), pins: prompt.pins };
+  }
   const [before, now] = [contentsOf(kept.parts), contentsOf(system)];
   return {
     kept: true, system: kept.parts,

@@ -565,6 +565,15 @@ describe("the prompt files a reload names", () => {
     expect(await w.named()).toEqual(["SOUL.md", "notes/MAP.md"]);
   });
 
+  test("are in the order the prompt has them, however long each takes to read", async () => {
+    const own = "characters/ada/workspace";
+    const w = await started(listed('workspace = "SOUL.md"', 'workspace = "MAP.md"'), { [`${own}/SOUL.md`]: "Ada.", [`${own}/MAP.md`]: "- places" });
+    await ensureActivePromptSnapshot(w.data, w.workspace);
+    await w.write(`${own}/SOUL.md`, "Ada, at length. ".repeat(500_000));
+    await w.write(`${own}/MAP.md`, "- more places");
+    expect(await w.named()).toEqual(["SOUL.md", "MAP.md"]);
+  });
+
   test("are those a thread on a Claude model isn't sent as they are now, in the config folder too, and also after a note told of the edit, but not one that only another model gets", async () => {
     const soul = "characters/ada/workspace/SOUL.md";
     const parts = ['file = "TOOLS.md"', 'file = "older.md"\nmodel = "opus-4-7"', 'file = "newer.md"\nmodel = "opus-4-8"', 'workspace = "older/MAP.md"\nmodel = "opus-4-7"', 'workspace = "SOUL.md"', 'shore = "shell"'];
