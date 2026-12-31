@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
 
-import type { AutonomyService } from "../src/autonomy/service.ts";
+import { AutonomyService } from "../src/autonomy/service.ts";
 import { errorLog, status, untilSecs, type StatusContext } from "../src/commands/status.ts";
 import { Diagnostics } from "../src/diagnostics.ts";
 import { changeReminders, withNewReminder } from "../src/engine/reminders.ts";
@@ -39,6 +39,23 @@ test("status reports the activity and the MCP servers it has", async () => {
   expect(report.activity).toMatchObject({ message_count: 3, engagement_score: 0.5, sessions_per_day: 1 });
   expect(report.mcp).toEqual({ configured: 0, connected: 0, unavailable: 0, servers: [] });
   expect(report.sections).toEqual(["tokens", "reminders", "activity", "history_index", "mcp"]);
+});
+
+test("status says in which hours the user writes, which of them are the busiest and the quietest, and whether there are enough messages to tell", async () => {
+  const at = <T>(rest: T, hours: Record<number, T>): T[] => Array.from({ length: 24 }, (_unused, hour) => hours[hour] ?? rest);
+  const after = async (days: number) => {
+    const ctx = await context(true);
+    const autonomy = new AutonomyService({ ringReminders: async () => {} }, () => NOW);
+    await autonomy.register({ character: "ada", data_dir: join(ctx.dataDir, "ada") });
+    const midnight = NOW - 12 * HOUR;
+    autonomy.backfillActivity("ada", Array.from({ length: days }, (_unused, day) => [8, 8, 8, 8, 13, 13, 21].map((hour, turn) => midnight + (hour - 24 * (day + 1)) * HOUR + turn * 60_000)).flat());
+    return (await status({ ...ctx, autonomy })).activity;
+  };
+  expect(await after(7)).toMatchObject({
+    message_count: 49, has_sufficient_heatmap: true,
+    hour_histogram: at(0, { 8: 4 / 7, 13: 2 / 7, 21: 1 / 7 }), hour_classifications: at("trough", { 8: "peak", 13: "normal" }),
+  });
+  expect(await after(1)).toMatchObject({ message_count: 7, has_sufficient_heatmap: false });
 });
 
 test("status lists the character's reminders soonest first", async () => {

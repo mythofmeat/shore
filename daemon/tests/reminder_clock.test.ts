@@ -1,4 +1,4 @@
-import { describe, expect, spyOn, test } from "bun:test";
+import { describe, expect, mock, spyOn, test } from "bun:test";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -19,6 +19,7 @@ import { characterWorkspace } from "../src/tools/character_workspace.ts";
 import { selfLauncherDir } from "../src/tools/self_desk.ts";
 import { required } from "../src/util/required.ts";
 import { promptedAppConfig } from "./support/prompt_list.ts";
+import { CAN_SWITCH_USERS, daemonCapabilities, ownUserAs, standInSetpriv } from "./support/stand_in_user.ts";
 import { testTmp } from "./support/tmp.ts";
 
 const NOW = Date.parse("2026-11-18T14:30:00.000Z");
@@ -28,7 +29,7 @@ function reminder(id: number, at: string, note: string, extra: Partial<ReminderR
   return { id, at, note, created_at: "2026-11-17T09:00:00.000Z", created_by: "character", ...extra };
 }
 
-async function world(options: { enabled?: boolean; checkLimitMs?: number } = {}) {
+async function world(options: { enabled?: boolean; checkLimitMs?: number; user?: string } = {}) {
   const root = testTmp(`reminder-clock-${crypto.randomUUID()}`);
   const dirs = { config: join(root, "config"), data: join(root, "data"), cache: join(root, "cache"), runtime: join(root, "run") };
   for (const dir of Object.values(dirs)) await mkdir(dir, { recursive: true });
@@ -37,6 +38,7 @@ async function world(options: { enabled?: boolean; checkLimitMs?: number } = {})
   app.chat.display_name = "Sam";
   app.wakes.enabled = options.enabled ?? true;
   app.wakes.time_limit = ConfigDuration.fromSecs(90);
+  app.tools.user = options.user;
   if (options.checkLimitMs !== undefined) app.wakes.check_time_limit = ConfigDuration.fromMillis(options.checkLimitMs);
   const config: LoadedConfig = { app, models: emptyCatalog(), providers: ProviderRegistry.empty(), dirs, rawTable: undefined };
   const workspace = characterWorkspace(config, "ada").dir;
@@ -583,6 +585,21 @@ describe("a reminder with a check", () => {
       reminder(2, "2026-11-19T10:00:00.000Z", "Quiet", { check: "true", every: "1d" }),
     ]);
     expect(w.seen.changed).toEqual(["the list", "water-if-dry", "the list", "the list", "says-reminder"]);
+  });
+
+  test.skipIf(process.platform !== "linux")("has it run as the user the character's tools run as, in the folder chosen for it", async () => {
+    try {
+      const w = await world({ user: "ada-tools" });
+      daemonCapabilities(CAN_SWITCH_USERS);
+      const setpriv = standInSetpriv(join(w.dirs.runtime, "bin"));
+      const user = ownUserAs("ada-tools", w.dirs.runtime);
+      w.reminders([reminder(1, ISO, "Water if dry", { check: "basename \"$PWD\"", cwd: "garden" })]);
+      await w.clock.ring("ada", NOW);
+      expect(w.seen.woken.map(([, text]) => text)).toEqual([opening({ id: 1, note: "Water if dry", output: "garden" })]);
+      expect(setpriv.runs().map((run) => run.args[0])).toEqual([`--reuid=${String(user.uid)}`]);
+    } finally {
+      mock.restore();
+    }
   });
 
   test("that fails on a reminder that goes off once wakes the character, with the failure before the note, on every try", async () => {

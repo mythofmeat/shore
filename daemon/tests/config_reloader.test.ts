@@ -57,10 +57,11 @@ test("a character overlay that won't load keeps the running config, names the ch
   try {
     const { configDir, reload, emitted } = await daemonConfig();
     await writeFile(join(configDir, ".env"), `${PROBE}=from-dotenv\n`);
-    await writeFile(join(configDir, "characters", "ada", "config.toml"), "[chat\n");
+    await writeFile(join(configDir, "characters", "ada", "config.toml"), "[chat]\nmodle = \"large\"\n");
     await reload();
     expect(emitted).toHaveLength(1);
     expect(emitted[0]).toMatchObject({ type: "config_warning", path: join(configDir, "characters", "ada", "config.toml"), character: "ada" });
+    expect(emitted[0]?.type === "config_warning" && emitted[0].message, "the warning names the setting").toContain("unknown field `chat.modle`");
     expect(process.env[PROBE]).toBeUndefined();
     expect(warned.mock.calls.map(([line]) => String(line).split(" — ")[0])).toEqual(["shore: config hot reload failed on ada's overlay, keeping the running config"]);
   } finally {

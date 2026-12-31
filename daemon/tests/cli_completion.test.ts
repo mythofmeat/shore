@@ -164,6 +164,7 @@ describe("asking the daemon", () => {
   test("the characters are the ones the daemon says hello with", async () => {
     expect(await fish(daemon.env, ["--character", ""])).toEqual(["ada", "bo"]);
     expect(await fish(daemon.env, ["-c", "b"])).toEqual(["bo"]);
+    expect(await fish(daemon.env, ["character", "use", ""], ROOT)).toEqual(["ada", "bo"]);
   });
 
   test("the threads come from the daemon named on the line, for the character named there", async () => {
@@ -171,6 +172,7 @@ describe("asking the daemon", () => {
     signInFile(env, daemon.origin, daemon.token);
     const threads = await fish(env, ["--addr", daemon.origin, "--character", "bo", "lock", ""]);
     expect(threads.length).toBeGreaterThan(0);
+    expect(await fish(env, ["--addr", daemon.origin, "--character", "bo", "thread", "use", ""], ROOT)).toEqual(threads);
     expect(await fish({ ...env, SHORE_ADDR: "http://127.0.0.1:1" }, ["--addr", daemon.origin, "-c", "bo", "lock", ""])).toEqual(threads);
     expect(await fish({ ...env, SHORE_ADDR: daemon.origin, SHORE_CHARACTER: "bo" }, ["lock", ""])).toEqual(threads);
     const cal = ["--addr", daemon.origin, "--character", "cal"];

@@ -1,14 +1,21 @@
 {
   "activity.feature": {
     "The web client names the busiest and the quietest hours": [
-      "daemon/tests/activity.test.ts: the heatmap counts as sufficient from twenty messages over seven days"
+      "daemon/tests/activity.test.ts: the heatmap counts as sufficient from twenty messages over seven days",
+      "daemon/tests/dom/settings_diagnostics.test.tsx: the details say only what the rest of the page doesn't: tokens, when you write, what can be searched, and the folders",
+      "daemon/tests/status.test.ts: status says in which hours the user writes, which of them are the busiest and the quietest, and whether there are enough messages to tell"
     ],
     "The command line draws every hour of the day": [
       "daemon/tests/activity.test.ts: consistency is the share of days with messages across the span they cover",
-      "daemon/tests/activity.test.ts: quick replies within a session raise the tempo score"
+      "daemon/tests/activity.test.ts: quick replies within a session raise the tempo score",
+      "daemon/tests/cli_status.test.ts: draws each hour on a log scale of the busiest hour",
+      "daemon/tests/status.test.ts: status says in which hours the user writes, which of them are the busiest and the quietest, and whether there are enough messages to tell"
     ],
     "Too few messages to go by": [
-      "daemon/tests/activity.test.ts: the heatmap counts as sufficient from twenty messages over seven days"
+      "daemon/tests/activity.test.ts: the heatmap counts as sufficient from twenty messages over seven days",
+      "daemon/tests/dom/settings_diagnostics.test.tsx: the details say only what the rest of the page doesn't: tokens, when you write, what can be searched, and the folders",
+      "daemon/tests/cli_status.test.ts: a heatmap with too little behind it says it is sparse",
+      "daemon/tests/status.test.ts: status says in which hours the user writes, which of them are the busiest and the quietest, and whether there are enough messages to tell"
     ],
     "An hour is busy or quiet against the average of the hours with messages": [
       "daemon/tests/activity.test.ts: hours are classed against the average share of the hours that have any messages"
@@ -20,12 +27,14 @@
       "daemon/tests/activity.test.ts: a gap of exactly half an hour starts a new session, and the gap is measured from the session's last message"
     ],
     "Shore reads the last 90 days of messages when it starts": [
-      "daemon/tests/activity.test.ts: a backfill fills an empty tracker in time order"
+      "daemon/tests/activity.test.ts: a backfill fills an empty tracker in time order",
+      "daemon/tests/turn.test.ts: the user's own messages from the last 90 days count once each, live and archived, from every thread, without reading an archived message or leaving anything open"
     ]
   },
   "failed_wakes.feature": {
     "The wake fails": [
-      "daemon/tests/reminder_clock.test.ts: is off the list while its wake runs, and back on it with why when that fails, to be tried again a minute after that"
+      "daemon/tests/reminder_clock.test.ts: is off the list while its wake runs, and back on it with why when that fails, to be tried again a minute after that",
+      "daemon/tests/reminders.test.ts: the list a client gets says that a wake failed, when, why and where, and why one waits, and nothing else about it"
     ],
     "The wake is tried again in the same thread": [
       "daemon/tests/reminder_wakes.test.ts: a reminder that goes off once is kept while the model can't be reached, and tried again in the same thread with one opening that says it is late, until a wake goes through"
@@ -39,7 +48,8 @@
     "The user is told of the first failure and not of each retry": [
       "daemon/tests/router.test.ts: a wake says why it failed, and the user is told about the first try only",
       "daemon/tests/reminder_clock.test.ts: stopped at the wake's time limit is done with once the character had got anywhere, and kept when it hadn't, which the user is told of the first time",
-      "daemon/tests/daemon_run.test.ts: a wake that runs out of time before the model has answered notifies the user as one that fails does, and is listed among the errors"
+      "daemon/tests/daemon_run.test.ts: a wake that runs out of time before the model has answered notifies the user as one that fails does, and is listed among the errors",
+      "daemon/tests/daemon_run.test.ts: a wake that fails notifies the user of why, under the name of its thread, only the first time it is tried"
     ],
     "A wake the model's safeguards refuse is not tried again": [
       "daemon/tests/reminder_clock.test.ts: isn't retried after a safeguard block"
@@ -79,7 +89,8 @@
       "daemon/tests/reminder_clock.test.ts: wakes the character only when the check prints something, which the opening shows, and a quiet check moves the reminder on without a thread"
     ],
     "The check of a reminder that goes off once prints nothing": [
-      "daemon/tests/reminder_clock.test.ts: wakes the character only when the check prints something, which the opening shows, and a quiet check moves the reminder on without a thread"
+      "daemon/tests/reminder_clock.test.ts: wakes the character only when the check prints something, which the opening shows, and a quiet check moves the reminder on without a thread",
+      "daemon/tests/reminder_clock.test.ts: that is quiet on a reminder that goes off once is the end of it"
     ],
     "Long output is cut": [
       "daemon/tests/reminder_clock.test.ts: is quiet when it prints nothing but space, and what it prints is trimmed and cut past two thousand characters"
@@ -100,7 +111,8 @@
       "daemon/tests/reminder_clock.test.ts: that fails says its status and what it said, cut past five hundred characters, and one that ran too long says so"
     ],
     "The check runs in the folder chosen for it": [
-      "daemon/tests/reminder_clock.test.ts: wakes the character only when the check prints something, which the opening shows, and a quiet check moves the reminder on without a thread"
+      "daemon/tests/reminder_clock.test.ts: wakes the character only when the check prints something, which the opening shows, and a quiet check moves the reminder on without a thread",
+      "daemon/tests/reminder_clock.test.ts: has it run as the user the character's tools run as, in the folder chosen for it"
     ],
     "The check can tell which reminder it runs for": [
       "daemon/tests/reminder_clock.test.ts: wakes the character only when the check prints something, which the opening shows, and a quiet check moves the reminder on without a thread"
@@ -117,7 +129,8 @@
       "daemon/tests/reminders.test.ts: a length from now is read in minutes, hours, days and weeks, with or without in, spaces and parts added up",
       "daemon/tests/reminders.test.ts: a time of day is the next one, today while it is still ahead and tomorrow once it has come",
       "daemon/tests/reminders.test.ts: today, tomorrow and a weekday of three letters or more ring at nine unless a time is given",
-      "daemon/tests/reminders.test.ts: a date rings at nine in the morning there unless a time is given, and a date that doesn't exist is not one"
+      "daemon/tests/reminders.test.ts: a date rings at nine in the morning there unless a time is given, and a date that doesn't exist is not one",
+      "daemon/tests/reminders.test.ts: today's weekday is today while its time is ahead and next week once it has passed, but today is today even when its time has passed"
     ],
     "A time Shore can't use is refused": [
       "daemon/tests/reminders.test.ts: a time is refused with its own words when it can't be read and when it has passed",
@@ -139,10 +152,12 @@
       "daemon/tests/reminders.test.ts: is trimmed, and refused when empty or too long"
     ],
     "A reminder is put in a project by the project's name": [
-      "daemon/tests/self_actions.test.ts: are set from when, how often, where and what to check, made in this thread, and said to have changed"
+      "daemon/tests/self_actions.test.ts: are set from when, how often, where and what to check, made in this thread, and said to have changed",
+      "daemon/tests/project_commands.test.ts: the user adds a reminder with a repeat, a project and a check when given, its folder only beside a check, and is stamped as having made it"
     ],
     "A reminder can't be put in an archived project": [
-      "daemon/tests/self_actions.test.ts: aren't set at a time that can't be read, at an interval that can't, or in an archived project"
+      "daemon/tests/self_actions.test.ts: aren't set at a time that can't be read, at an interval that can't, or in an archived project",
+      "daemon/tests/projects.test.ts: refuses one there isn't, and an archived one where a live one is needed, naming it"
     ],
     "Only what is given changes": [
       "daemon/tests/reminders.test.ts: a reminder is changed by its number: only what's given changes, and it says when and by whom"
@@ -172,7 +187,9 @@
       "daemon/tests/self_actions.test.ts: are set from when, how often, where and what to check, made in this thread, and said to have changed"
     ],
     "Every open client hears of a change": [
-      "daemon/tests/project_commands.test.ts: reminders are listed soonest first, and cancelling one takes it out and says the reminders changed, or says it isn't there"
+      "daemon/tests/project_commands.test.ts: reminders are listed soonest first, and cancelling one takes it out and says the reminders changed, or says it isn't there",
+      "daemon/tests/character_threads.test.ts: making a project and cancelling a reminder from a client tells every client which changed, and a client's project files are not held to what the character may run",
+      "daemon/tests/browser_workspace.test.ts: a change to the selected character's projects or reminders lists that one again while connected, and not for another character"
     ]
   },
   "waking.feature": {
@@ -210,10 +227,13 @@
     "A reminder that comes due while wakes are held back waits": [
       "daemon/tests/reminder_clock.test.ts: does nothing while wakes are off",
       "daemon/tests/autonomy_service.test.ts: while Shore is paused no reminder rings, and the next look after it is resumed rings them",
-      "daemon/tests/reminder_wakes.test.ts: reminders that come due while a spent budget pauses wakes open no thread and call no model, are listed with why they wait, and each wakes the character once when the budget starts over"
+      "daemon/tests/reminder_wakes.test.ts: reminders that come due while a spent budget pauses wakes open no thread and call no model, are listed with why they wait, and each wakes the character once when the budget starts over",
+      "daemon/tests/characters.test.ts: a character's config that loaded is the one in use until the next reload, whatever becomes of its file",
+      "daemon/tests/reminder_wakes.test.ts: a reminder that comes due while Shore is paused opens no thread and stays as it was, and wakes the character once the user resumes Shore"
     ],
     "Time runs out after the character has written or used a tool": [
-      "daemon/tests/reminder_clock.test.ts: stopped at the wake's time limit is done with once the character had got anywhere, and kept when it hadn't, which the user is told of the first time"
+      "daemon/tests/reminder_clock.test.ts: stopped at the wake's time limit is done with once the character had got anywhere, and kept when it hadn't, which the user is told of the first time",
+      "daemon/tests/wake_standing.test.ts: a wake's thread stands by how far the character got in it"
     ],
     "Time runs out before the character has done anything": [
       "daemon/tests/reminder_clock.test.ts: stopped at the wake's time limit is done with once the character had got anywhere, and kept when it hadn't, which the user is told of the first time"

@@ -37,11 +37,13 @@ test("a new character is created under its trimmed name and chosen, the chat com
   expect((await submit(view.host)).defaultPrevented).toBe(true);
   expect([asked(since), alert(), create(), closed]).toEqual([[["create_character", { name: "bo" }]], "bo already exists", ["Create", false], 0]);
 
+  await type(view.host.querySelector("textarea"), " You are Bo.\n");
   creating = () => HOLD;
   since = app.socket().sent.length;
   await submit(view.host);
   expect([alert(), create()]).toEqual([null, ["Creating…", true]]);
   const held = app.sent(since).find((request) => request["name"] === "create_character");
+  expect(held?.["args"], "the prompt that was typed goes with the name").toEqual({ name: "bo", prompt: "You are Bo." });
   await acting(async () => {
     app.socket().receive({ type: "command_output", rid: held?.["rid"], name: "create_character", data: { character: "bo", workspace_dir: "/ws/bo", config_dir: "/cfg/bo" } });
     app.socket().receive({ type: "request_finished", rid: held?.["rid"], outcome: "completed" });

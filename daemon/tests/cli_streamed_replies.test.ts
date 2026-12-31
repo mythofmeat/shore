@@ -152,6 +152,14 @@ describe("a streamed reply", () => {
     ));
   });
 
+  test("draws the pictures it sends in a terminal that can, and only names them when it is told not to", async () => {
+    const frames = [{ type: "send_image", path: "lamp.png", caption: "the lamp", data: "cG5nLWJ5dGVz" }, chunk("It is lit.", "text"), end("end_turn")];
+    const seen = async (env: Env): Promise<string> => (await replying(["msg", "send", "Is the lamp lit?"], frames, {}, env)).stdout;
+    expect(await seen({ TERM: "xterm-kitty" })).toBe("\u001B_Ga=T,f=100,m=0;cG5nLWJ5dGVz\u001B\\\nIt is lit.\n");
+    expect(await seen({ TERM_PROGRAM: "iTerm.app" })).toBe("\u001B]1337;File=name=dGhlIGxhbXA=;size=9;inline=1:cG5nLWJ5dGVz\u0007\nIt is lit.\n");
+    expect(await seen({ TERM: "xterm-kitty", SHORE_IMAGES: "no" })).toBe("[img: the lamp]\nIt is lit.\n");
+  });
+
   test("still says it was cut off at the limit when it is to be quiet", async () => {
     expect(await printed(["msg", "send", "--quiet", "hi"], [chunk("Noon.", "text"), end("max_tokens")], TRUNCATED)).toBe("Noon.\n");
   });
@@ -366,11 +374,11 @@ describe("on the screen", () => {
   });
 
   test("on a terminal a spinner stands in for the daemon's phases, and is cleared before text and before an error", async () => {
-    const onScreen = async (frames: readonly unknown[]): Promise<{ code: number; shown: string }> => {
+    const onScreen = async (frames: readonly unknown[], ...options: string[]): Promise<{ code: number; shown: string }> => {
       const daemon = started(() => frames);
       let shown = "";
       const terminal = { ...captured(daemon.env, { outTerminal: true }), out: (text: string) => { shown += text; }, err: (text: string) => { shown += `[err]${text}`; } };
-      return { code: await runCli(["msg", "send", "hi"], terminal), shown: shown.replaceAll(/\d+\.\ds\) /g, "Ts) ") };
+      return { code: await runCli(["msg", "send", ...options, "hi"], terminal), shown: shown.replaceAll(/\d+\.\ds\) /g, "Ts) ") };
     };
     const timing = { tokens: { input: 1, output: 2, cache_read: 0, cache_write: 0 }, timing: { total_ms: 5, ttft_ms: 4 }, model: "opus" };
     const { code, shown } = await onScreen([
@@ -405,6 +413,8 @@ describe("on the screen", () => {
     expect(tools.shown).toContain("\u001B[38;5;10m✓ result\u001B[0m");
     const quiet = await onScreen([{ type: "request_finished", rid: "r1", outcome: "completed" }]);
     expect([quiet.code, quiet.shown]).toEqual([0, "\r\u001B[2K\u001B[38;5;8m(generating... Ts) \u001B[0m\r\u001B[2K"]);
+    const hushed = await onScreen([{ type: "phase", phase: "thinking" }, chunk("Hello", "text"), { ...ENDED, metadata: timing }], "--quiet");
+    expect([hushed.code, hushed.shown], "a quiet reply is its words alone").toEqual([0, "Hello\n"]);
     const failed = await onScreen([{ type: "phase", phase: "thinking" }, { type: "error", code: "provider_error", message: "gone" }]);
     expect(failed.code).toBe(1);
     expect(failed.shown).toEndWith("\r\u001B[2K[err]error: gone\n");

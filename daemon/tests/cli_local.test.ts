@@ -115,6 +115,7 @@ describe("finding the daemon", () => {
     writeFileSync(clientToml, "default_address = \"https://shore.example\"\n");
     const terminal = captured(home);
     expect(chosenAddress(undefined, terminal)).toBe(ORIGIN);
+    expect(chosenAddress("http://given", terminal), "an address that is given wins over both").toBe("http://given");
     expect(terminal.stderr).toBe("");
     writeFileSync(clientToml, "");
     expect(discoverAddress(terminal)).toBe("http://127.0.0.1:7341");

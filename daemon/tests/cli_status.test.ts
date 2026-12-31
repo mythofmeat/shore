@@ -266,7 +266,9 @@ describe("the activity heatmap", () => {
   });
 
   test("a heatmap with too little behind it says it is sparse", () => {
-    expect(lines(NARROW, { ...activity(SPREAD, normal, 3), has_sufficient_heatmap: false })[0]).toBe(`── activity · sparse ${"─".repeat(19)}`);
+    const [heading, ...drawn] = lines(NARROW, { ...activity(SPREAD, normal, 3), has_sufficient_heatmap: false });
+    expect(heading).toBe(`── activity · sparse ${"─".repeat(19)}`);
+    expect(drawn, "its hours are drawn all the same").toEqual(lines(NARROW, activity(SPREAD, normal, 3)).slice(1));
     expect(lines(NARROW, { ...activity(SPREAD, normal, 3), engagement_score: "high", sessions_per_day: null })[3]).toBe("  engagement   0.00 · 0.0 sessions/day · 3 messages");
   });
 

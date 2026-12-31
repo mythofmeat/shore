@@ -16,6 +16,7 @@ import type { Message } from "../src/engine/types.ts";
 import { Ledger } from "../src/ledger/store.ts";
 import { outcomeOf } from "./support/outcome.ts";
 import { writeConversation } from "../src/storage/conversations.ts";
+import { characterMediaDir } from "../src/storage/media.ts";
 import { asConversation } from "./support/storage.ts";
 
 describe("deleting a character", () => {
@@ -36,9 +37,11 @@ describe("deleting a character", () => {
       join(dirs.cache, "characters", "ada"),
       join(dirs.config, "characters", "ada"),
       join(dirs.data, "ada"),
+      characterMediaDir(dirs.data, "ada"),
       join(dirs.workspace as string, "ada"),
     ]);
     for (const path of result.removed) expect(existsSync(path)).toBe(false);
+    expect(existsSync(join(characterMediaDir(dirs.data, "bea"), "sent.png"))).toBe(true);
     expect(discoverCharacters(dirs.config)).toEqual(["bea"]);
 
     const history = new Database(join(dirs.data, "shore.db"), { readonly: true });
@@ -138,7 +141,7 @@ describe("what deleting a character removes", () => {
     const dirs = { ...(await root("nested-workspace")), workspace: undefined };
     await seedCharacter(dirs, "ada");
     const result = await deleteCharacter(context(dirs, new Set(["ada"]), []), { character: "ada", confirm: "ada" }) as { removed: string[] };
-    expect(result.removed).toEqual([join(dirs.config, "characters", "ada"), join(dirs.data, "ada"), join(dirs.cache, "characters", "ada")]);
+    expect(result.removed).toEqual([join(dirs.config, "characters", "ada"), join(dirs.data, "ada"), join(dirs.cache, "characters", "ada"), characterMediaDir(dirs.data, "ada")]);
     expect(existsSync(join(dirs.config, "characters", "ada"))).toBe(false);
   });
 });
@@ -166,6 +169,8 @@ async function seedCharacter(dirs: ShoreDirs, character: string): Promise<void> 
   await mkdir(join(dirs.data, character, "threads", "main"), { recursive: true });
   await mkdir(join(dirs.config, "characters", character), { recursive: true });
   await mkdir(join(dirs.cache, "characters", character), { recursive: true });
+  await mkdir(characterMediaDir(dirs.data, character), { recursive: true });
+  await writeFile(join(characterMediaDir(dirs.data, character), "sent.png"), "P");
   await writeFile(join(workspace, "SOUL.md"), `You are ${character}.\n`);
   await writeFile(join(dirs.cache, "characters", character, "history_search.db"), "");
   await writeFile(

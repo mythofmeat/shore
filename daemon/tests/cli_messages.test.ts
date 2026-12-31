@@ -75,6 +75,15 @@ describe("changing messages", () => {
     expect(JSON.parse((await asked({ injected: true }, ["msg", "send", "--system", "--json", "be", "brief"])).stdout)).toEqual({ injected: true });
   });
 
+  test("help asked for in the middle of a message is the command's own, with its options and examples, and nothing is sent", async () => {
+    const { shown, sent } = await asked({}, ["msg", "send", "Hello", "--help"]);
+    expect(shown).toContain("Usage: shore msg send [OPTIONS] [MESSAGE]...");
+    expect(shown.filter((line) => line.startsWith("-a, --attach <FILE> "))).toHaveLength(1);
+    const examples = shown.slice(shown.indexOf("Examples:") + 1);
+    expect([examples.length > 0, examples.filter((line) => !line.includes("shore msg send"))]).toEqual([true, []]);
+    expect(sent).toEqual([]);
+  });
+
   test("nothing typed and nothing attached sends nothing", async () => {
     const { shown, sent } = await asked({}, ["msg", "send"], { input: " \n" });
     expect([shown, sent]).toEqual([[], []]);
@@ -396,6 +405,12 @@ describe("streamed reply output flags", () => {
     expect([content.code, content.stdout, content.stderr]).toEqual([0, "Hello there.\n", ""]);
     const noNoise = await daemon.run(["msg", "send", "--quiet", "--no-thinking", "--no-tools", "hi"]);
     expect([noNoise.code, noNoise.stdout, noNoise.stderr]).toEqual([0, "Hello there.\n", ""]);
+    const parts = async (option: string) => {
+      const { stdout } = await daemon.run(["msg", "send", option, "hi"]);
+      return ["pondering", "→ read", "✓ result", "Hello there."].filter((part) => stdout.includes(part));
+    };
+    expect(await parts("--no-thinking")).toEqual(["→ read", "✓ result", "Hello there."]);
+    expect(await parts("--no-tools")).toEqual(["pondering", "Hello there."]);
     const json = await daemon.run(["msg", "send", "--json", "hi"]);
     expect([json.code, json.stderr, JSON.parse(json.stdout)]).toEqual([0, "", { content: "Hello there.", thinking: "pondering", metadata: META, finish_reason: "end_turn", msg_id: "m_1" }]);
   });

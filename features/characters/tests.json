@@ -3,22 +3,26 @@
     "The user makes a character": [
       "daemon/tests/create_character.test.ts: its config folder and workspace are created, and an optional prompt writes SOUL.md",
       "daemon/tests/cli_characters.test.ts: a new character names its config folder and workspace and where its prompt is laid out",
-      "daemon/tests/daemon_run.test.ts: makes a character by command that it can talk to at once, without waiting for the config watcher"
+      "daemon/tests/daemon_run.test.ts: makes a character by command that it can talk to at once, without waiting for the config watcher",
+      "daemon/tests/daemon_run.test.ts: one with a mistake in its own config is held back, with the reason, while the others work, and is there again once it is corrected"
     ],
     "The user makes a character in the web client": [
       "daemon/tests/dom/sidebar_dialogs.test.tsx: a new character is created under its trimmed name and chosen, the chat comes back and the dialog closes, and a refusal stays in the dialog until the next try"
     ],
     "The user adds a folder by hand while Shore is running": [
       "daemon/tests/characters.test.ts: every folder in the config directory's characters folder is a character, whatever it holds, and nothing else is",
-      "daemon/tests/hot_reload.test.ts: waits half a second after a change unless told otherwise"
+      "daemon/tests/hot_reload.test.ts: waits half a second after a change unless told otherwise",
+      "daemon/tests/hot_reload.test.ts: %s → %p"
     ],
     "A name that can't be used is refused": [
       "daemon/tests/create_character.test.ts: a name that would climb out of the characters dir is refused",
       "daemon/tests/create_character.test.ts: a name that is missing or empty is refused as missing",
-      "daemon/tests/create_character.test.ts: an existing character folder is not taken over"
+      "daemon/tests/create_character.test.ts: an existing character folder is not taken over",
+      "daemon/tests/agy_profile.test.ts: agy's sign-in and its book of sessions are kept in Shore's data folder, under a name no character can have, and what can be made again in its cache folder"
     ],
     "A picture for the character": [
-      "daemon/tests/character_navigation.test.ts: lists the active one first, each with the first avatar file that has something in it"
+      "daemon/tests/character_navigation.test.ts: lists the active one first, each with the first avatar file that has something in it",
+      "daemon/tests/dom/ui_small.test.tsx: show a picture when there is one, else the initial in its tone, sized as asked"
     ],
     "Which picture is used": [
       "daemon/tests/character_navigation.test.ts: lists the active one first, each with the first avatar file that has something in it"
@@ -53,7 +57,8 @@
       "daemon/tests/cli_session.test.ts: a saved character that is gone counts as none, and the one the command goes to instead is named"
     ],
     "A setting for one character": [
-      "daemon/tests/runtime.test.ts: follow each character's own config, and the main config for a character without one"
+      "daemon/tests/runtime.test.ts: follow each character's own config, and the main config for a character without one",
+      "daemon/tests/config_loader.test.ts: a prompt file or a text's file is found from the folder of the config that names it, and one named by its full path is left alone"
     ],
     "A mistake in a character's config": [
       "daemon/tests/config_reloader.test.ts: a character overlay that won't load keeps the running config, names the character, and takes in no new .env either",
@@ -141,7 +146,8 @@
       "daemon/tests/overview.test.ts: names the thread it is written for and its project, lists the others but leaves out quiet, archived and archived projects' threads, and counts each live project's threads"
     ],
     "There is more than fits": [
-      "daemon/tests/overview.test.ts: lists at most fifteen threads and twelve reminders, and counts the rest"
+      "daemon/tests/overview.test.ts: lists at most fifteen threads and twelve reminders, and counts the rest",
+      "daemon/tests/overview.test.ts: counts what it left out, cuts a long note to one line of ninety characters, and shows a time it can't read as no time"
     ],
     "A reminder that has trouble": [
       "daemon/tests/overview.test.ts: says under a reminder when its check last failed and why, on one line of ninety characters, and nothing under one whose check works"
@@ -161,7 +167,8 @@
     ],
     "A thread on a model that isn't a Claude model": [
       "daemon/tests/kept_prompt.test.ts: a thread on any other model still has its prompt refreshed by a long pause, with nothing added to the message",
-      "daemon/tests/thread_prompt.test.ts: once a thread has been quiet for the model's cache time, an hour unless the model says otherwise, shows what the next message refreshes it to"
+      "daemon/tests/thread_prompt.test.ts: once a thread has been quiet for the model's cache time, an hour unless the model says otherwise, shows what the next message refreshes it to",
+      "daemon/tests/project_files.test.ts: keeps what it printed until the thread's prompt is refreshed, and then runs again"
     ],
     "A thread on a Claude model": [
       "daemon/tests/kept_prompt.test.ts: keeps it after a long pause too, and is told once, with the next message, which lines of its files changed",
@@ -177,12 +184,15 @@
       "daemon/tests/kept_prompt.test.ts: is told again when the message that told it is gone"
     ],
     "Keepalive has held the cache for the thread": [
-      "daemon/tests/thread_prompt.test.ts: is refreshed by a long pause like any other's, but not while keepalive holds its cache warm, when a file changed since stays marked changed"
+      "daemon/tests/thread_prompt.test.ts: is refreshed by a long pause like any other's, but not while keepalive holds its cache warm, when a file changed since stays marked changed",
+      "daemon/tests/side_threads.test.ts: a thread whose cache keepalive has kept warm through the pause keeps its files until the cache lapses",
+      "daemon/tests/kept_prompt.test.ts: a long pause that keepalive has bridged leaves a thread's prompt as it was, on any model, with nothing added to the message, and that is what is shown before it is sent"
     ],
     "The prompt is refreshed": [
       "daemon/tests/thread_prompt.test.ts: refreshing the prompt of the thread the keepalive is warming rebuilds that thread's cached request, and of any other thread leaves it alone",
       "daemon/tests/kept_prompt.test.ts: shows the prompt it really sends, marks what has changed since, and gets a new one when it is refreshed",
-      "daemon/tests/compact_command.test.ts: applies the prompt-file edits the conversation put off, so the next turn's prompt has them"
+      "daemon/tests/compact_command.test.ts: applies the prompt-file edits the conversation put off, so the next turn's prompt has them",
+      "daemon/tests/kept_prompt.test.ts: compacting a thread gives its next message the files of its prompt as they are now, on any model"
     ],
     "A file is refreshed together with the config": [
       "daemon/tests/config_commands.test.ts: applied, takes the fresh config in, and with refresh_prompts also takes the changed prompt files in and says so",
@@ -195,7 +205,8 @@
     "The user looks at the prompt": [
       "daemon/tests/thread_prompt.test.ts: is shown part by part as the thread's next request sends it, before its first turn and after it",
       "daemon/tests/thread_prompt.test.ts: runs no pinned command and writes nothing, and shows a command's output once a turn has run it",
-      "daemon/tests/cli_threads.test.ts: it shows each part of the system prompt and what each prompt file shows"
+      "daemon/tests/cli_threads.test.ts: it shows each part of the system prompt and what each prompt file shows",
+      "daemon/tests/kept_prompt.test.ts: a long pause that keepalive has bridged leaves a thread's prompt as it was, on any model, with nothing added to the message, and that is what is shown before it is sent"
     ]
   }
 }

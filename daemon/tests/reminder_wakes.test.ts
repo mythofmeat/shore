@@ -220,6 +220,26 @@ test("reminders that come due while a spent budget pauses wakes open no thread a
   });
 });
 
+test("a reminder that comes due while Shore is paused opens no thread and stays as it was, and wakes the character once the user resumes Shore", async () => {
+  await withCharacter(async ({ data, script, say, ring, command, runtime }) => {
+    const said = [spyOn(shoreLog, "warn").mockImplementation(() => {}), spyOn(shoreLog, "error").mockImplementation(() => {})];
+    try {
+      const woken = () => runtime.registry.listThreads("ada").flatMap((record) => record.wake === undefined ? [] : [record.id]);
+      await say("hello");
+      writeReminders(data, "ada", { version: 1, next_id: 2, reminders: [once()] });
+      await command("halt", { on: true });
+      for (const minutes of [1, 5]) await ring(minutes);
+      expect([woken(), script.wakes.length, readReminders(data, "ada").reminders]).toEqual([[], 0, [once()]]);
+      await command("halt", { on: false });
+      await ring(6);
+      expect([woken(), readReminders(data, "ada").reminders]).toEqual([[TOLD], []]);
+      expect(textOf(required(script.wakes[0]))).toContain("The download is done, go tell Sam");
+    } finally {
+      for (const spy of said) spy.mockRestore();
+    }
+  });
+});
+
 test("a wake cut off partway is carried on in its thread, after what it had done, and only what it writes then is passed on", async () => {
   await withCharacter(async ({ data, script, thread, runtime }) => {
     const ring = async (minutes: number) => { at(minutes); await runtime.reminders.ring("ada", Date.now()); };

@@ -338,6 +338,14 @@ describe("the log", () => {
     expect(JSON.parse((await asked(listed, ["log", "--json", "-n", "3"])).stdout)).toEqual(listed);
   });
 
+  test("of one role asks for that role's messages alone, as many turns back as it was told to", async () => {
+    const theirs = page([conversation()[3]], false);
+    const { stdout, sent } = await asked(theirs, ["log", "-n", "5", "--role", "character"]);
+    expect(sent).toEqual([["log", { turns: 5, role: "assistant" }]]);
+    expect(stdout).toEndWith("ada [10:00]:\nIt is lit.\n\n");
+    expect((await asked(theirs, ["log", "--role", "user"])).sent).toEqual([["log", { turns: 64, role: "user" }]]);
+  });
+
   test("a drawn segment is framed by where it sits among the others", async () => {
     const { stdout, sent } = await asked(page([], false, {
       segment: segment(3, "storm", "2019-11-01T08:00:00Z", "2019-11-03T09:00:00Z"),

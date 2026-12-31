@@ -43,6 +43,10 @@ describe("where a new character lands", () => {
     expect(discoverCharacters(config)).toEqual(["ada"]);
     await createCharacter(config, { name: "bo", prompt: "You are Bo." }, (name) => new CharacterWorkspace(join(workspaces, name), undefined, ["WHO.md", "NOTES.md"]));
     expect(await readdir(join(workspaces, "bo"))).toEqual(["WHO.md"]);
+    for (const [name, args] of [["cy", {}], ["dee", { prompt: " \n" }]] as const) {
+      const bare = await createCharacter(config, { name, ...args }, workspaceUnder(workspaces));
+      expect([name, await readdir(bare.config_dir), await readdir(bare.workspace_dir)]).toEqual([name, [], []]);
+    }
   });
 });
 

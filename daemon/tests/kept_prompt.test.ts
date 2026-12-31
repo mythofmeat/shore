@@ -4,6 +4,7 @@ import { join } from "node:path";
 
 import { TurnAutonomyBridge } from "../src/autonomy/registration.ts";
 import { characterDataDir } from "../src/config/dirs.ts";
+import { ConfigDuration } from "../src/config/duration.ts";
 import { Diagnostics } from "../src/diagnostics.ts";
 import { dispatchCommand } from "../src/handler/commands.ts";
 import { buildCommandPathDeps } from "../src/handler/deps.ts";
@@ -11,6 +12,7 @@ import type { GenerateResponse, SidecarProvider, SidecarRequest } from "../src/l
 import { shoreLog } from "../src/log.ts";
 import { keepSnapshotFile, KEPT_PROMPTS, readPromptSnapshot } from "../src/memory/deferred_edits.ts";
 import type { ThreadPromptView } from "../src/protocol/operations.ts";
+import { startRuntimeClocks } from "../src/runtime.ts";
 import { DEFAULT_HANDSHAKE } from "../src/swp/handshake.ts";
 import { SessionRouter } from "../src/swp/session.ts";
 import { required } from "../src/util/required.ts";
@@ -38,19 +40,21 @@ interface Claude extends ChatWorld {
 
 const textsOf = (request: SidecarRequest): string[] => request.messages.map((message) => message.content.flatMap((block) => block.type === "text" ? [block.text] : []).join("\n\n"));
 
-async function onClaude(run: (world: Claude) => Promise<void>, first = "claude-opus-5-5", tools: string[] = []): Promise<void> {
+async function onClaude(run: (world: Claude) => Promise<void>, first = "claude-opus-5-5", tools: string[] = [], keptWarm = false): Promise<void> {
   const sent: SidecarRequest[] = [];
   const respond = (request: SidecarRequest): GenerateResponse => {
     sent.push(structuredClone(request));
     return {
       model: request.model, content: "Noted.", content_blocks: [{ type: "thinking", thinking: "hm", signature: `sig-${String(sent.length)}` }, { type: "text", text: "Noted." }], finish_reason: "end_turn",
-      usage: { input_tokens: 1, output_tokens: 1, cache_read_tokens: 0, cache_creation_tokens: 0 }, timing: { total_ms: 1, time_to_first_token_ms: 1 },
+      usage: { input_tokens: 1, output_tokens: 1, cache_read_tokens: keptWarm ? 4096 : 0, cache_creation_tokens: 0 }, timing: { total_ms: 1, time_to_first_token_ms: 1 },
     };
   };
   const provider: SidecarProvider = { generate: async (request) => respond(request), stream: async function* (request) { yield* eventsForResponse(respond(request)); } };
   setSystemTime(new Date(NOW));
   await afterFirstChat({
-    name: "kept-prompt", keyEnv: KEY, provider, tools, models: ["fixture", "opus-5-6"], model: { modelId: first },
+    name: "kept-prompt", keyEnv: KEY, provider, tools, models: ["fixture", "opus-5-6"],
+    model: { modelId: first, ...(keptWarm ? { cacheKeepalive: { kind: "every", interval: ConfigDuration.fromSecs(55 * 60) }, cacheKeepalivePings: 3 } : {}) },
+    ...(keptWarm ? { started: (runtime) => startRuntimeClocks(runtime).stop } : {}),
     tune: (app) => { app.prompt.unshift({ file: "older.md", model: "opus-5-5|fixture" }, { file: "newer.md", model: "opus-5-6" }); },
     prepare: async (workspace) => {
       const config = join(workspace, "..", "..", "..");
@@ -206,6 +210,41 @@ describe("a thread on a Claude model", () => {
       expect(last()).toBe("and now?");
     });
   });
+});
+
+test("a long pause that keepalive has bridged leaves a thread's prompt as it was, on any model, with nothing added to the message, and that is what is shown before it is sent", async () => {
+  for (const model of ["claude-opus-5-5", "fixture"]) {
+    await onClaude(async ({ runtime, say, sent, system, last, remember, shown }) => {
+      await remember("# Beans\nPicked today.");
+      for (const minutes of [55, 110]) {
+        setSystemTime(new Date(NOW + minutes * 60_000));
+        await runtime.keepalive.tick();
+      }
+      expect(sent.map((request) => request.context?.call_type)).toEqual(["message", "keepalive", "keepalive"]);
+      setSystemTime(new Date(NOW + 2 * HOUR));
+      const before = await shown();
+      await say("back");
+      expect(system()).toContain("Sown on the 20th.");
+      expect(system()).not.toContain("Picked today.");
+      expect(before.parts.map(({ text }) => text).join("\n\n")).toBe(system());
+      expect(last()).toMatch(/^\[2 hours later · [^\]]*\]\n\nback$/);
+    }, model, [], true);
+  }
+});
+
+test("compacting a thread gives its next message the files of its prompt as they are now, on any model", async () => {
+  for (const model of ["claude-opus-5-5", "fixture"]) {
+    await onClaude(async ({ say, system, last, remember, command }) => {
+      await remember("# Beans\nPicked today.");
+      await say("a moment later");
+      expect(system()).toContain("Sown on the 20th.");
+      await command("compact", { keep_turns: 1, handover: false });
+      await say("and now?");
+      expect(system()).toContain("Picked today.");
+      expect(system()).not.toContain("Sown on the 20th.");
+      expect(last()).toBe("and now?");
+    }, model);
+  }
 });
 
 test("a thread on any other model still has its prompt refreshed by a long pause, with nothing added to the message", async () => {

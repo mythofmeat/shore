@@ -103,7 +103,10 @@ describe("listing characters", () => {
     await writeFile(join(config, "characters", "bo", "avatar.png"), "");
     await writeFile(join(config, "characters", "bo", "avatar.jpg"), "J");
     await writeFile(join(config, "characters", "bo", "avatar.webp"), "W");
+    await writeFile(join(config, "characters", "ada", "avatar.gif"), "G");
     expect(listCharacters(config, "bo")).toEqual({ characters: [{ name: "bo", avatar: { mime_type: "image/jpeg", data: "Sg==" } }, { name: "ada" }] });
+    await writeFile(join(config, "characters", "bo", "avatar.png"), "P");
+    expect(characterMetadata(config, "bo").avatar, "a PNG comes before the others").toEqual({ mime_type: "image/png", data: "UA==" });
   });
 
   test("passes over an avatar it can't read, and never opens one that isn't a regular file", async () => {
