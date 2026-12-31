@@ -77,7 +77,6 @@ export const DAEMON_EQUIVALENTS: readonly string[] = [
   "src/browser/chat/Composer.tsx:Composer: return () => { alive = 「false → true」; unsubscribe(); };",
   "src/browser/chat/Composer.tsx:Composer: …nt)) { event.preventDefault(); 「return; → {}」 }",
   "src/browser/app/shortcuts.ts:bindingsFrom: …rse(stored ?? \"{}\"); } catch { 「saved = {}; → {}」 }",
-  "src/ledger/budget.ts:callTypeMatchesUsageKind: 「return false; → {}」",
   "src/ledger/budget.ts:formatFixed: if (exponent >= 「0 → 1」) {",
   "src/ledger/budget.ts:formatFixed: if (exponent 「>= → >」 0) {",
   "src/ledger/budget.ts:formatFixed: if (shift 「<= → <」 0) {",
