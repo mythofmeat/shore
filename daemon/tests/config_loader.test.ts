@@ -185,6 +185,7 @@ describe("the files a config is read from", () => {
       `${file("cy")} sets daemon.web.enabled, which only the main config.toml can set, so there it does nothing`,
     ]);
     expect([ada?.app.mcp.has("notes"), ada?.app.notifications.via, bo?.app.mcp.has("notes")]).toEqual([true, "notify_send", true]);
+    expect([ada?.app.daemon, cy?.app.daemon]).toEqual([load(root).app.daemon, load(root).app.daemon]);
   });
 
   test("the folder a config file is in is the path up to its last slash, past any slashes at the end", () => {

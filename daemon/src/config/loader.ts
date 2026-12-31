@@ -394,7 +394,8 @@ export function loadCharacterConfig(
   checkSource(overlay, path);
   resolveFiles(overlay, path);
   const merged = structuredClone(global.rawTable ?? {});
-  deepMerge(merged, overlay);
+  const { daemon: _mainOnly, ...theirs } = overlay;
+  deepMerge(merged, theirs);
   const loaded = parseConfigTable(merged, global.dirs, onWarn, [...(global.files ?? []), path]);
   scopeOverlayBudgetsToCharacter(loaded.app.budgets, overlay, characterName);
   const mainOnly = mainConfigOnlySettings(overlay, loaded.providers);
