@@ -63,6 +63,7 @@ describe("counting what the user thought of replies", () => {
     w.mark("at_3", { kind: "like", tags: ["warm"] });
     w.mark("at_4", { kind: "dislike", phrase: "the", tags: ["long"] });
     w.mark("at_4", { kind: "like" });
+    w.mark("at_5", { kind: "like", phrase: "the south bed", tags: ["warm"] });
     const report = markReport({ ledger: w.ledger, timezone: "UTC", now: NOW }, {});
     expect(report).toEqual({
       last: "all", since: null, by: "model",
@@ -72,7 +73,7 @@ describe("counting what the user thought of replies", () => {
         { model: null, effort: null, week: null, attempts: 1, regenerated: 0, liked: 0, disliked: 0 },
       ],
       total: { attempts: 6, regenerated: 2, liked: 2, disliked: 2 },
-      tags: [{ kind: "like", tag: "warm", count: 1 }, { kind: "dislike", tag: "flat", count: 2 }, { kind: "dislike", tag: "long", count: 2 }],
+      tags: [{ kind: "like", tag: "warm", count: 2 }, { kind: "dislike", tag: "flat", count: 2 }, { kind: "dislike", tag: "long", count: 2 }],
     });
   });
 

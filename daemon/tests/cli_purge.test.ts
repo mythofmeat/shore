@@ -75,7 +75,7 @@ test("purge requires confirmation or --yes unless --dry-run is used", async () =
   running.push(daemon);
   const refused = await daemon.run(["msg", "purge", "-1"], {});
   expect(refused.code).toBe(1);
-  expect(refused.stderr).toContain("pass --yes to confirm");
+  expect(refused.stderr).toContain("pass --yes to confirm (or --dry-run to preview)");
   expect(daemon.calls).toEqual([]);
   const cancelled = await daemon.run(["msg", "purge", "-1"], { inTerminal: true, input: "n\n" });
   expect([cancelled.code, cancelled.stderr.includes("Cancelled; nothing purged"), daemon.calls]).toEqual([0, true, []]);

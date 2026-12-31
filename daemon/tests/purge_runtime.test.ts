@@ -150,8 +150,13 @@ test("purging a reply takes the commit it made, the files it wrote with their ke
     expect((await thread("main")).map((message) => message.content).filter((text) => text !== "")).toEqual(["hello", "reply to: hello", "write the cat down"]);
     at(20);
     await say("one more");
+    for (const name of ["roof", "taxes"]) {
+      await command("create_thread", { name });
+      await say("one more here", name);
+    }
+    await command("archive_thread", { name: "taxes" });
     const rolled = await purging(command, { since: new Date(T0 + 15 * MINUTE).toISOString() });
-    expect(rolled.threads.map((each) => [each.thread, each.deleted.length])).toEqual([["main", 2]]);
+    expect(rolled.threads.map((each) => [each.thread, each.deleted.length, each.segment])).toEqual([["main", 2, null], ["roof", 2, null], ["taxes", 2, 0]]);
     expect((await thread("main")).map((message) => message.content)).toEqual(["hello", "reply to: hello", "write the cat down"]);
   });
 });

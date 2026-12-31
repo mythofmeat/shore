@@ -325,6 +325,31 @@ test("a reply stopped while a command runs keeps the results it has, and the nex
   expect(results).toEqual([["tool_quick", expect.stringContaining("watered"), false], ["tool_slow", cutOffByStop, true]]);
 });
 
+test("a reply that reaches max_output_tokens is kept as far as it got, and a call it was still writing is shown as cut off, never runs and isn't sent with the next message", async () => {
+  const root = await mkdtemp(testTmp("shore-gen-limit-"));
+  const seen: SidecarRequest[] = [];
+  const cut = (text: string, writing: StreamEvent[]): StreamEvent[] => [
+    { type: "start", model: "claude-fixture" }, { type: "text", text }, ...writing,
+    { type: "done", content: text, finish_reason: "max_tokens", usage, timing },
+  ];
+  const long = await runTurn({ history: [], regen: false, tools: ["bash"], root, seen, events: cut("First the south bed, then", []) });
+  const calling = await runTurn({ history: [], regen: false, tools: ["bash"], root, seen, text: "Go on", events: cut("Let me look.", [
+    { type: "tool_input", id: "tool_cut", name: "bash", text: '{"command":"cat beds.md' },
+    { type: "tool_use", id: "tool_cut", name: "bash", input: {}, input_error: "Unterminated string", input_length: 23 },
+  ]) });
+  expect([long.error, calling.error, seen.length]).toEqual([undefined, undefined, 2]);
+  expect((await readBack(join(root, "data"))).map((message) => [message.role, message.content_blocks, message.cut_off, message.failed])).toEqual([
+    ["user", [{ type: "text", text: "Leave me a note" }], undefined, undefined],
+    ["assistant", [{ type: "text", text: "First the south bed, then" }], undefined, undefined],
+    ["user", [{ type: "text", text: "Go on" }], undefined, undefined],
+    ["assistant", [{ type: "text", text: "Let me look." }], [{ name: "bash", input: { command: "cat beds.md" } }], undefined],
+  ]);
+
+  await runTurn({ history: [], regen: false, tools: ["bash"], root, seen, text: "And now?", events: cut("Bed 3.", []) });
+  const next = JSON.stringify(seen[2]?.messages);
+  expect([next.includes("Let me look."), next.includes("beds.md"), next.includes("tool_cut")]).toEqual([true, false, false]);
+});
+
 test("a reply that a change to its thread cuts off ends for that reason, whatever its provider makes of it, before the change is made", async () => {
   const root = await mkdtemp(testTmp("shore-gen-rewrite-"));
   let change: Promise<string[]> | undefined;
@@ -460,17 +485,22 @@ describe("a reply in a thread that has more than the user's message and its answ
   ];
   const blocks = (message: Pick<Message, "content_blocks">): string[] => message.content_blocks.map((block) => block.type === "text" ? block.text : block.type);
 
-  async function replying(history: Message[], { regen, usesTool = false, fails = false }: { regen: boolean; usesTool?: boolean; fails?: boolean }) {
+  async function replying(history: Message[], { regen, usesTool = false, fails = false, stops = false }: { regen: boolean; usesTool?: boolean; fails?: boolean; stops?: boolean }) {
     const requests: string[][] = [];
+    const stop = new AbortController();
     const sent: ServerMessage[] = [];
     const run = await runTurn({
-      history, regen, text: "", tools: ["bash"], events: [], sent,
+      history, regen, text: "", tools: ["bash"], events: [], sent, signal: stop.signal,
       provider: {
         async *stream(request) {
           requests.push(request.messages.flatMap((message) => blocks({ content_blocks: message.content })));
           if (usesTool && requests.length === 1) { yield* calling; return; }
           yield { type: "text", text: "Bed 3." };
           if (fails) throw new Error("the model went away");
+          if (stops) {
+            stop.abort(new Error("stopped by the user"));
+            throw new AbortError();
+          }
           yield { type: "done", content: "Bed 3.", finish_reason: "end_turn", usage, timing };
         },
         generate: () => { throw new Error("no turn here generates"); },
@@ -491,6 +521,14 @@ describe("a reply in a thread that has more than the user's message and its answ
     expect(looking.kept).toEqual(["m_asked", ["Checking.", "tool_use"], ["tool_result"], ["Bed 3."], "m_instruction"]);
     const failing = await replying([asked, answered, instruction], { regen: true, usesTool: true, fails: true });
     expect([failing.error, failing.kept]).toEqual(["the model went away", ["m_asked", ["Checking.", "tool_use"], ["tool_result"], ["Bed 3."], "m_instruction"]]);
+  });
+
+  test("stopped while it is writing keeps the tool calls it had made and their results but none of the words after them, and one asked for again that had made none leaves the earlier response as the only one", async () => {
+    const looking = await replying([asked], { regen: false, usesTool: true, stops: true });
+    expect([looking.error, looking.kept]).toEqual(["stopped by the user", ["m_asked", ["Checking.", "tool_use"], ["tool_result"]]]);
+    const again = await replying([asked, answered, instruction], { regen: true, stops: true });
+    expect([again.error, again.kept]).toEqual(["stopped by the user", ["m_asked", "m_answered", "m_instruction"]]);
+    expect([again.messages[1]?.content, again.messages[1]?.alternatives?.length ?? 0]).toEqual(["The south bed.", 0]);
   });
 
   test("asked for when there was none is sent the instruction that follows the user's message, and comes after it", async () => {
@@ -1063,6 +1101,22 @@ describe("what a reply checks before it runs and leaves behind after", () => {
     expect(taken.error).toBeUndefined();
     expect(seen.map((request) => request.supports_images)).toEqual([true]);
     expect((await readBack(taken.dataDir)).map((message) => [message.role, message.images.length])).toEqual([["user", 1], ["assistant", 0]]);
+  });
+
+  test("a picture the user sends goes at the size and in the format that images.upload asks for", async () => {
+    const seen: SidecarRequest[] = [];
+    const run = await runTurn({
+      history: [], regen: false, events: answered, takesPictures: true, seen,
+      pictures: [{ filename: "bed.png", mime_type: "image/png", data: (await sizedImage(2000, 1000)).toString("base64") }],
+      configure: (config) => { Object.assign(config.app.images.upload, { format: "webp", max_edge: 1000 }); },
+    });
+    expect(run.error).toBeUndefined();
+    const sent = seen.flatMap((request) => request.messages.flatMap((message) => message.content.flatMap((block) => block.type === "image" ? [block.source] : [])));
+    const shown = await Promise.all(sent.map(async ({ media_type, data }) => {
+      const { width, height, format } = await new Bun.Image(Buffer.from(data, "base64")).metadata();
+      return [media_type, format, width, height];
+    }));
+    expect(shown).toEqual([["image/webp", "webp", 1000, 500]]);
   });
 
   test("a message waits for the files sent apart from it before its reply begins, so meanwhile its thread is free, and lets go of them afterwards", async () => {

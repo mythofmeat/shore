@@ -13,6 +13,7 @@ import { eventMatchesSession } from "../src/swp/routing.ts";
 import { parseToolArgs } from "../src/llm/tool_args.ts";
 import { type SidecarProvider, type StreamEvent } from "../src/llm/types.ts";
 import { runProcess } from "../src/tools/process.ts";
+import { injectSystem } from "../src/commands/conversation.ts";
 import { ConversationEngine } from "../src/engine/conversation.ts";
 import { runCompactionPass } from "../src/memory/compaction/run.ts";
 import { legacyRow, readLegacyRow } from "./support/legacy_state.ts";
@@ -241,6 +242,24 @@ test("an archive started while a reply is running waits for the reply, and archi
   paused.release();
   await Promise.all([running, archiving]);
   expect(h.engine.messages()).toEqual([]);
+});
+
+test("an instruction added while a reply is running lets the reply finish, and is kept after it", async () => {
+  const paused = gate();
+  const started = gate();
+  const h = await reliabilityGeneration({ ...plain, async *stream(_request, signal) {
+    signal?.addEventListener("abort", paused.release, { once: true });
+    started.release();
+    await paused.ready;
+    yield done("the whole reply");
+  } });
+  const running = h.run().then(() => "finished", String);
+  await started.ready;
+  const adding = injectSystem(h.engine, { text: "Answer in French" });
+  await delay(20);
+  paused.release();
+  expect([await running, await adding]).toEqual(["finished", { injected: true }]);
+  expect(h.engine.messages().map((message) => [message.role, message.content])).toEqual([["user", "hello"], ["assistant", "the whole reply"], ["system", "Answer in French"]]);
 });
 
 test("an edit cancels the active turn and invalidates turns queued before the edit", async () => {

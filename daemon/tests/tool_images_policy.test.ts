@@ -123,6 +123,7 @@ describe("a provider that refuses pictures while streaming", () => {
     expect(await collect(wrapped.stream(first))).toEqual([{ type: "start", model: "m" }, { type: "ping" }, { type: "provider_warning", message: "slow" }, { type: "text", text: "a reply" }]);
     expect(seen.calls.map(images)).toEqual([1, 0]);
     expect(seen.rejected).toEqual([first]);
+    expect(seen.warnings).toEqual(["local/m does not accept images; 1 image(s) omitted from this request. Original images remain in conversation history."]);
     await collect(wrapped.stream(request()));
     expect(images(seen.calls[2])).toBe(0);
     expect(seen.rejected).toHaveLength(1);

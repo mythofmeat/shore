@@ -49,6 +49,7 @@ export interface Script {
   titles: SidecarRequest[];
   title?: string | Error | undefined;
   held: { started: PromiseWithResolvers<void>; release: PromiseWithResolvers<void> } | undefined;
+  begins?: string | undefined;
   closing: string;
   finishes?: (string | undefined)[];
   aside?: string | undefined;
@@ -106,6 +107,10 @@ export function scriptedProvider(script: Script): SidecarProvider {
         const held = script.held;
         if (held !== undefined) {
           script.held = undefined;
+          if (script.begins !== undefined) {
+            yield { type: "start", model: request.model };
+            yield { type: "text", text: script.begins };
+          }
           held.started.resolve();
           await heldUntilCut(held, script, signal);
         }

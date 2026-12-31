@@ -5,7 +5,7 @@ import { NotificationService } from "../src/notifications.ts";
 import type { ThreadListing } from "../src/protocol/operations.ts";
 import type { ServerMessage } from "../src/protocol/server.ts";
 import { restoreTestEnv } from "./support/env.ts";
-import { T0, withCharacter } from "./support/character_world.ts";
+import { hold, T0, withCharacter } from "./support/character_world.ts";
 import { shellCall } from "./support/self.ts";
 import { until } from "./support/until.ts";
 
@@ -108,4 +108,32 @@ test("a project's model is used by every thread in it without a model of its own
       notified.mockRestore();
     }
   });
+});
+
+test("editing, deleting or purging a message, or choosing another response, stops the reply being written in its thread, keeps none of it, and makes the change", async () => {
+  type Said = [words: string, response: number | undefined];
+  const hello: Said = ["Hello", undefined];
+  const beans: Said = ["And the beans?", undefined];
+  const changes: [name: string, args: Record<string, unknown>, left: Said[]][] = [
+    ["edit", { ref: "-2", content: "Hello again" }, [hello, ["Hello again", 1], beans]],
+    ["delete", { refs: ["-2"] }, [hello, beans]],
+    ["alt", { ref: "-2", direction: "prev" }, [hello, ["reply to: Hello", 0], beans]],
+    ["purge", { refs: ["-2"] }, [hello, beans]],
+  ];
+  for (const [name, args, left] of changes) {
+    await withCharacter(async ({ script, say, regenerate, thread, command }) => {
+      const kept = async () => (await thread("main")).map((message): Said => [message.content, message.alt_index]);
+      await say("Hello");
+      await regenerate("main");
+      const held = hold();
+      Object.assign(script, { held, begins: "Water the", cutOff: true });
+      const replying = say("And the beans?").then(() => "finished", String);
+      await held.started.promise;
+      expect(await kept(), name).toEqual([hello, ["reply to: Hello", 1], beans]);
+      const unstopped = setTimeout(held.release.resolve, 1_000);
+      expect(await command(name, args), name).toMatchObject({ type: "command_output" });
+      expect([await replying, await kept()], name).toEqual(["AbortError: Conversation was rewritten", left]);
+      clearTimeout(unstopped);
+    });
+  }
 });

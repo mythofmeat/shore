@@ -83,6 +83,8 @@ export function rotatedJpeg(jpeg: Buffer): Buffer {
 
 export const ONE_PIXEL_GIF = "R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==";
 
+export const MOVING_GIF = "R0lGODlhAQABAIAAAP///wAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQBCgAAACwAAAAAAQABAAACAkQBACH5BAEKAAAALAAAAAABAAEAAAICTAEAOw==";
+
 export function noisyTransparentPng(width: number, height: number, seed = 1): Buffer {
   const rows = Buffer.alloc(height * (width * 4 + 1));
   let state = seed;

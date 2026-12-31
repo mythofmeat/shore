@@ -438,7 +438,7 @@ describe("workspace turns", () => {
     await gitCommitAll(turns.workspace, "Ada", "later");
     const later = await gitHead(turns.workspace);
 
-    await undoTurns(turns, "main", ["mv_1"]);
+    expect(await warningsFrom(() => undoTurns(turns, "main", ["mv_1"]))).toEqual([leftHeadAlone(turns, "HEAD has moved since")]);
     expect(await gitHead(turns.workspace)).toBe(later);
   });
 
@@ -851,6 +851,19 @@ describe("workspace turns", () => {
     expect(await undoTurns(turns, "main", ["mv_1"])).toEqual({ restored: ["notes.md"], skipped: ["vendor/lib"] });
     expect(read(turns, "vendor/lib/code.md")).toBe("code\n");
     expect(existsSync(file(turns, "notes.md"))).toBe(false);
+  });
+
+  test("a file the workspace tells git to ignore, and one outside the workspace, stay as the reply left them", async () => {
+    const turns = setup();
+    write(turns, ".gitignore", "*.log\n");
+    write(turns, "beds.log", "dry\n");
+    const outside = "../outside.md";
+    write(turns, outside, "dry\n");
+    await turn(turns, "mv_1", () => {
+      for (const path of ["beds.log", outside, "notes.md"]) write(turns, path, "watered\n");
+    });
+    expect(await undoTurns(turns, "main", ["mv_1"])).toEqual({ restored: ["notes.md"], skipped: [] });
+    expect([read(turns, "beds.log"), read(turns, outside)]).toEqual(["watered\n", "watered\n"]);
   });
 
   test("snapshots of a committed workspace are commits by shore at the epoch, labelled with HEAD and its branch", async () => {

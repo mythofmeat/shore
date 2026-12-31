@@ -108,7 +108,7 @@ describe("sound and video on their way to a provider", () => {
 
   test("only the newest sound and video that fit the request's budget go, older ones are told in their place", () => {
     const support = mediaSupportFor("gemini", "gemini-3-flash");
-    const half = MAX_REQUEST_MEDIA_BASE64_CHARS / 2;
+    const half = Buffer.alloc(15_000_000).toString("base64").length;
     const exact = request([heard([media("audio/wav", "A".repeat(half))]), heard([media("audio/wav", "B".repeat(half))])], support);
     expect(limitRequestMedia(exact)).toBe(exact);
     const over = request([heard([media("audio/wav", "A".repeat(half))]), heard([media("audio/wav", "B".repeat(half + 1))])], support);

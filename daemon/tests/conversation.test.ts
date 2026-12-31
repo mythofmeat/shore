@@ -105,18 +105,23 @@ describe("deleting a tool loop leaves nothing the API will reject", () => {
   });
 
   test("a multi-round loop goes as one turn", async () => {
-    const engine = await engineOver([
+    const looped = [
       msg("m_1", "user", [{ type: "text", text: "go" }]),
       msg("m_2", "assistant", [{ type: "tool_use", id: "t1", name: "a", input: {} }]),
       msg("m_3", "user", [{ type: "tool_result", tool_use_id: "t1", content: "r1" }]),
       msg("m_4", "assistant", [{ type: "tool_use", id: "t2", name: "b", input: {} }]),
       msg("m_5", "user", [{ type: "tool_result", tool_use_id: "t2", content: "r2" }]),
       msg("m_6", "assistant", [{ type: "text", text: "done" }]),
-    ]);
+    ];
+    const engine = await engineOver(looped);
     await deleteMessages(engine, { refs: "last" });
 
     expect(engine.messages().map((m) => m.msg_id)).toEqual(["m_1"]);
     expect(orphanedToolResults(engine.messages())).toEqual([]);
+
+    const counted = await engineOver(looped);
+    expect((await deleteMessages(counted, { refs: "-2" })).deleted, "and counts as one, so the message before it is the second from the end").toEqual(["m_1"]);
+    expect(counted.messages().map((m) => m.msg_id)).toEqual(["m_2", "m_3", "m_4", "m_5", "m_6"]);
   });
 
   test("an already-orphaned tool_result is swept by the next delete", async () => {
@@ -144,6 +149,7 @@ describe("deleting a tool loop leaves nothing the API will reject", () => {
     }
 
     expect(thrown).toBeInstanceOf(CommandError);
+    expect(String(thrown)).toContain("message not found: nope");
     expect(engine.messages().map((m) => m.msg_id)).toEqual(["m_1", "m_2"]);
   });
 

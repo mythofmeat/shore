@@ -229,11 +229,13 @@ describe("regenerating", () => {
       [2, true, "with_reason", []],
     ]);
 
+    await marked(at, { reason: "so vivid" });
     await at.say("Thanks.");
     const next = wire(at.sent[2]);
     expect(next).toContain("Second try about waves.");
     expect(next).not.toContain("First try about tides.");
     expect(next).not.toContain("too formal");
+    expect(next, "nor a like on the reply it is shown").not.toContain("so vivid");
     expect(notes(at.sent[2])).toEqual([]);
   });
 

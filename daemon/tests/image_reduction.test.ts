@@ -5,7 +5,7 @@ import { DEFAULT_IMAGE_LIMITS, fullResolution, imageLimitsFor, limitImageBlock, 
 import type { ContentBlock } from "../src/engine/types.ts";
 import { base64Bytes } from "../src/util/base64.ts";
 import { sizedImage } from "./support/sized_image.ts";
-import { noisePng, noisyTransparentPng, ONE_PIXEL_GIF, transparentPng } from "./support/test_images.ts";
+import { MOVING_GIF, noisePng, noisyTransparentPng, ONE_PIXEL_GIF, transparentPng } from "./support/test_images.ts";
 
 const source = (media_type: string, data: Buffer | string) => ({ type: "base64" as const, media_type, data: typeof data === "string" ? data : data.toString("base64") });
 const settings = (over: Partial<ImageSettings>): ImageSettings => ({ ...DEFAULT_IMAGE_SETTINGS, ...over });
@@ -19,6 +19,8 @@ describe("reducing a picture", () => {
     const gif = await reduceImage(source("image/gif", ONE_PIXEL_GIF), DEFAULT_IMAGE_SETTINGS);
     expect(gif).toMatchObject({ changed: true, original: { mediaType: "image/gif" }, sent: { mediaType: "image/png" }, source: { media_type: "image/png" } });
     expect(Buffer.from(gif.source.data, "base64").subarray(1, 4).toString()).toBe("PNG");
+    const moving = await reduceImage(source("image/gif", MOVING_GIF), DEFAULT_IMAGE_SETTINGS);
+    expect([moving.source.media_type, moving.source.data === gif.source.data], "one that moves goes as its first frame").toEqual(["image/png", true]);
     const png = await sizedImage(40, 30);
     expect(await reduceImage(source("image/png", png), DEFAULT_IMAGE_SETTINGS)).toMatchObject({ changed: false, source: source("image/png", png) });
   });
@@ -84,6 +86,13 @@ describe("choosing a picture's format", () => {
     const paletted = await reduceImage(jpeg, settings({ format: "png", png_palette: true }));
     const full = await reduceImage(jpeg, settings({ format: "png", png_palette: false }));
     expect([colorType(paletted.source.data), colorType(full.source.data)]).toEqual([3, 6]);
+  });
+
+  test("a PNG is packed at the level the settings ask for, up to the highest", async () => {
+    const photo = await encoded(await noisePng(20, 15), "jpeg", 90, { width: 200, height: 150 });
+    const packed = async (level: number) => await new Bun.Image(Buffer.from(photo, "base64")).png({ compressionLevel: level }).toBase64();
+    const highest = await reduceImage(source("image/jpeg", photo), settings({ format: "png", png_compression: 9 }));
+    expect([highest.source.data === await packed(9), highest.source.data === await packed(6)]).toEqual([true, false]);
   });
 });
 

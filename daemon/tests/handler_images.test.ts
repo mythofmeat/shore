@@ -204,8 +204,10 @@ describe("a file sent apart from its message", () => {
     const path = join(imageCache.attachmentCacheDir(dir, "ada"), `${sha256Hex(film)}.mkv`);
     expect(taken).toEqual({ images: [{ path, name: "film.mkv", sha256: sha256Hex(film), file: true }], blocks: [] });
     expect(Bun.file(path).size).toBe(film.byteLength);
-    const { images } = await ingestImages(new Texts(), dir, "ada", [], [{ filename: "notes.apng", file: await arrived(dir, Buffer.from("words")) }]);
-    expect(images.map(({ name, file }) => [name, file])).toEqual([["notes.apng", true]]);
+    for (const [filename, words, mime_type] of [["notes.apng", "words", undefined], ["bed.svg", '<svg xmlns="http://www.w3.org/2000/svg"/>', "image/svg+xml"], ["beds.pdf", "%PDF-1.7", "application/pdf"]] as const) {
+      const { images } = await ingestImages(new Texts(), dir, "ada", [], [{ filename, ...(mime_type === undefined ? {} : { mime_type }), file: await arrived(dir, Buffer.from(words)) }]);
+      expect(images.map(({ name, file }) => [name, file])).toEqual([[filename, true]]);
+    }
   });
 
   test("a picture too large to open at all isn't read to find that out, and goes as a file", async () => {
