@@ -19,11 +19,11 @@ import {
   type WireMessage,
 } from "./types";
 import type { ContentBlock } from "../engine/types";
-import { zaiBaseUrl, ZAI_API_PROVIDER, ZAI_SUB_PROVIDER } from "./providers/zai_config";
-import { NANOGPT_BASE_URL, NANOGPT_PROVIDER, nanogptTransportError } from "./providers/nanogpt_config";
+import { nanogptTransportError } from "./providers/nanogpt_config";
 import { ConfigDuration } from "../config/duration.ts";
 import { DEFAULT_KEEPALIVE_PINGS } from "../config/keepalive.ts";
 import { DEFAULT_MAX_OUTPUT_TOKENS } from "../config/model_defaults.ts";
+import { hardcodedProviderDefaults } from "../config/models.ts";
 import type { Texts } from "../texts/texts.ts";
 import type { MediaSupport } from "./media_support.ts";
 
@@ -77,26 +77,8 @@ export function defaultBaseUrl(providerKey: string): string | undefined {
       return "https://api.anthropic.com";
     case "openai":
       return "https://api.openai.com/v1";
-    case "deepseek":
-      return "https://api.deepseek.com";
-    case "openrouter":
-      return "https://openrouter.ai/api/v1";
-    case "moonshot":
-    case "moonshotai":
-      return "https://api.moonshot.ai/v1";
-    case "xai":
-      return "https://api.x.ai/v1";
-    case "zhipuai":
-      return "https://open.bigmodel.cn/api/paas/v4";
-    case ZAI_API_PROVIDER:
-    case ZAI_SUB_PROVIDER:
-      return zaiBaseUrl(providerKey);
-    case NANOGPT_PROVIDER:
-      return NANOGPT_BASE_URL;
-    case "opencode-go":
-      return "https://opencode.ai/zen/go/v1";
     default:
-      return undefined;
+      return hardcodedProviderDefaults(providerKey).fields.baseUrl;
   }
 }
 

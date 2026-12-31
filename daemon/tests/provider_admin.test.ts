@@ -125,7 +125,7 @@ describe("where a provider's requests go", () => {
     const known = {
       anthropic: "https://api.anthropic.com",
       openai: "https://api.openai.com/v1",
-      deepseek: "https://api.deepseek.com",
+      deepseek: "https://api.deepseek.com/v1",
       openrouter: "https://openrouter.ai/api/v1",
       moonshot: "https://api.moonshot.ai/v1",
       moonshotai: "https://api.moonshot.ai/v1",
@@ -805,7 +805,7 @@ describe("adding and changing providers", () => {
   test("a provider's sdk and address go back to their defaults when cleared", async () => {
     const w = await world('[providers.deepseek]\nsdk = "openai"\nbase_url = "http://127.0.0.1:9/v1"\n');
     const cleared = updateProvider(w.ctx, { provider: "deepseek", sdk: null, base_url: null });
-    expect([cleared.message, cleared.provider.sdk, cleared.provider.base_url]).toEqual(["deepseek: sdk reset to default, base_url reset to default", "deepseek", "https://api.deepseek.com"]);
+    expect([cleared.message, cleared.provider.sdk, cleared.provider.base_url]).toEqual(["deepseek: sdk reset to default, base_url reset to default", "deepseek", "https://api.deepseek.com/v1"]);
     expect(await readFile(w.configPath, "utf8")).toBe("[providers.deepseek]\n");
   });
 
@@ -947,7 +947,7 @@ describe("choosing and limiting keys", () => {
   test("the key a provider reads from its default variable is tested under the name default", async () => {
     const w = await world("[providers.deepseek]\n", { env: { DEEPSEEK_API_KEY: SECRET } });
     expect(await testCredential(w.ctx, { provider: "deepseek", credential: "default" })).toEqual({ provider: "deepseek", credential: "default", ok: true, standing: "works", detail: "2 models", model_count: 2 });
-    expect(w.seen).toEqual([`https://api.deepseek.com/models Bearer ${SECRET}`]);
+    expect(w.seen).toEqual([`https://api.deepseek.com/v1/models Bearer ${SECRET}`]);
   });
 
   test("a spend limit is a positive amount over a known period, and says whether calls move on past it", async () => {

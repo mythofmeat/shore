@@ -75,7 +75,7 @@ function presetOf(name: string) {
   const sdk = fields.sdk ?? defaultSdk(name);
   return {
     sdk,
-    baseUrl: fields.baseUrl ?? defaultBaseUrl(name),
+    baseUrl: defaultBaseUrl(name),
     apiKeyEnv: isKeylessSdk(sdk) || usesOwnSignIn(sdk) ? undefined : defaultApiKeyEnv(name),
   };
 }
