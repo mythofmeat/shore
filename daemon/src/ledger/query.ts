@@ -2,6 +2,7 @@ import type { Database } from "bun:sqlite";
 
 import type { CostBreakdown } from "./pricing.ts";
 import type { CallRow } from "./store.ts";
+import { finishedKinds } from "./usage_kinds.ts";
 
 export interface QueryFilter {
   since?: string | undefined;
@@ -60,11 +61,12 @@ function buildWhere(filter: QueryFilter): {
   eq("call_type", filter.call_type);
 
   if (filter.usage_kinds !== undefined && filter.usage_kinds.length > 0) {
-    const placeholders = filter.usage_kinds.map((v) => {
+    const placeholders = (among: readonly string[]): string => among.map((v) => {
       values.push(v);
       return `?${values.length}`;
-    });
-    clauses.push(`(${USAGE_KIND_EXPR}) IN (${placeholders.join(", ")})`);
+    }).join(", ");
+    const { callTypes, byEnding } = finishedKinds(filter.usage_kinds);
+    clauses.push(`(call_type IN (${placeholders(callTypes)}) OR (${USAGE_KIND_EXPR}) IN (${placeholders(byEnding)}))`);
   }
 
   return {

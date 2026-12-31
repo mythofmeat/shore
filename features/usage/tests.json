@@ -30,6 +30,9 @@
       "daemon/tests/provider_admin.test.ts: each key's spending limit reports that key's own spend, whatever other budgets and other providers' keys there are",
       "daemon/tests/budget.test.ts: a budget filtered by %s is spent only by the finished calls it names"
     ],
+    "A budget for some calls is spent by those calls": [
+      "daemon/tests/budget.test.ts: a budget limited to usage kinds is spent by the finished calls that it stops, a reply's by whether it went on to use a tool"
+    ],
     "A call counts before its cost is known": [
       "daemon/tests/budget.test.ts: pending and unresolved calls count toward the budget, and finished or earlier ones don't",
       "daemon/tests/ledger_record.test.ts: an attempt is estimated from the recent calls of its kind, else of its model, and not from unpriced or endless costs"

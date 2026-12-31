@@ -6,6 +6,7 @@ import type { Database } from "bun:sqlite";
 import type { AppConfig, PlanLimitsConfig } from "../config/app.ts";
 
 import { isSubscriptionCall } from "./store.ts";
+import { callTypesOfKinds } from "./usage_kinds.ts";
 import { namesModel, usageCostEntries, usageTotals, type QueryFilter } from "./query.ts";
 import {
   atHour,
@@ -622,20 +623,7 @@ function pendingAttemptCost(
   add("call_type", "call_type", budget.call_type);
   const kinds = budgetUsageKind(budget);
   if (kinds.length > 0) {
-    const accepted = [
-      "message",
-      "tool_loop",
-      "wake",
-      "wake_tool_loop",
-      "keepalive",
-      "compaction",
-      "label",
-      "dreaming",
-      "dreaming_tool_loop",
-      "memory_query",
-      "subagent",
-    ].filter((callType) => kinds.some((kind) => callTypeMatchesUsageKind(callType, kind)));
-    const placeholders = accepted.map((callType, index) => {
+    const placeholders = callTypesOfKinds(kinds).map((callType, index) => {
       const key = `$kind_${index}`;
       bindings[key] = callType;
       return key;
@@ -997,43 +985,7 @@ function budgetMatchesCall(
     }
   }
   const kinds = budgetUsageKind(budget);
-  if (
-    kinds.length > 0 &&
-    !kinds.some((kind) => callTypeMatchesUsageKind(call.call_type, kind))
-  ) {
-    return false;
-  }
-  return true;
-}
-
-function callTypeMatchesUsageKind(callType: string, usageKind: string): boolean {
-  switch (callType) {
-    case "message":
-      return (
-        usageKind === "message" ||
-        usageKind === "message_no_tools" ||
-        usageKind === "message_with_tools"
-      );
-    case "tool_loop":
-      return usageKind === "message_with_tools" || usageKind === "tool_loop";
-    case "wake_tool_loop":
-    case "wake":
-      return usageKind === "wake";
-    case "keepalive":
-      return usageKind === "keepalive";
-    case "compaction":
-    case "label":
-      return usageKind === "compaction";
-    case "dreaming":
-    case "dreaming_tool_loop":
-      return usageKind === "dreaming";
-    case "memory_query":
-      return usageKind === "memory_query";
-    case "subagent":
-      return usageKind === "subagent";
-    default:
-      return false;
-  }
+  return kinds.length === 0 || callTypesOfKinds(kinds).includes(call.call_type);
 }
 
 function shouldBlock(

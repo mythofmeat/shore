@@ -83,6 +83,11 @@ Feature: Budgets
         | call_type = "compaction"     | the writing of a handover            | a message to ada                             |
         | usage_kinds = ["wake"]       | every call a wake makes              | a message to ada                             |
 
+    Scenario: A budget for some calls is spent by those calls
+      Given a budget of $5 with usage_kinds = ["message"]
+      When replies have cost $3 and wakes $2
+      Then $3 of the budget is spent
+
     Scenario: A call counts before its cost is known
       Given a budget of $5 with limit_action = "block", of which $4.90 is spent
       And ada is writing a reply with a model whose calls have lately cost $0.20 each

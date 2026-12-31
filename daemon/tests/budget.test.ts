@@ -23,6 +23,7 @@ interface Spend {
   key?: string;
   model?: string;
   type?: string;
+  finish?: string;
 }
 
 interface Attempt extends Spend {
@@ -41,10 +42,10 @@ function ledgerWith(spends: Spend[] = [], attempts: Attempt[] = []): Database {
   const insertCall = db.query(
     `INSERT INTO calls (ts, character, provider, api_key_name, model, call_type, input_tokens, output_tokens,
        cache_read_tokens, cache_write_tokens, total_ms, ttft_ms, finish_reason, thinking_enabled, total_cost)
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6, 10, 5, 0, 0, 100, 10, 'end_turn', 0, ?7)`,
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, 10, 5, 0, 0, 100, 10, ?8, 0, ?7)`,
   );
   for (const s of spends) {
-    insertCall.run(s.at, s.character ?? "aria", s.provider ?? "anthropic", s.key ?? "default", s.model ?? "claude-opus-4-6", s.type ?? "message", s.cost);
+    insertCall.run(s.at, s.character ?? "aria", s.provider ?? "anthropic", s.key ?? "default", s.model ?? "claude-opus-4-6", s.type ?? "message", s.cost, s.finish ?? "end_turn");
   }
   const insertAttempt = db.query(
     `INSERT INTO call_attempts (id, started_at, status, character, provider, api_key_name, model, call_type, estimated_cost)
@@ -607,9 +608,10 @@ describe("stopping a call", () => {
     custom: [],
   };
 
+  const kinds = [...new Set(Object.values(KINDS_BY_CALL).flat())];
+
   test("a budget limited to usage kinds stops exactly the call types those kinds cover", () => {
     const db = ledgerWith();
-    const kinds = ["message", "message_no_tools", "message_with_tools", "tool_loop", "wake", "keepalive", "compaction", "dreaming", "memory_query", "subagent"];
     for (const [callType, covering] of Object.entries(KINDS_BY_CALL)) {
       for (const kind of kinds) {
         const config = inUtc(daily({ cost_usd: 0, limit_action: "block", usage_kinds: [kind] }));
@@ -617,6 +619,19 @@ describe("stopping a call", () => {
         expect(stopped, `${callType} under ${kind}`).toBe(covering.includes(kind));
       }
     }
+  });
+
+  test("a budget limited to usage kinds is spent by the finished calls that it stops, a reply's by whether it went on to use a tool", () => {
+    const spent = (kind: string, type: string, finish: string): boolean =>
+      statusOf(ledgerWith([{ at: TODAY, cost: 1, type, finish }]), daily({ cost_usd: 10, usage_kinds: [kind] })).current_cost === 1;
+    for (const [callType, covering] of Object.entries(KINDS_BY_CALL)) {
+      for (const kind of kinds) {
+        expect(spent(kind, callType, "end_turn"), `${callType} under ${kind}`).toBe(covering.includes(kind) && !(callType === "message" && kind === "message_with_tools"));
+        expect(spent(kind, callType, "tool_use"), `${callType} with a tool under ${kind}`).toBe(covering.includes(kind) && !(callType === "message" && kind === "message_no_tools"));
+      }
+    }
+    const both = ledgerWith([{ at: TODAY, cost: 1 }, { at: TODAY, cost: 2, type: "wake" }, { at: TODAY, cost: 4, type: "keepalive" }]);
+    expect(statusOf(both, daily({ cost_usd: 10, usage_kinds: ["message", "wake"] })).current_cost).toBe(3);
   });
 });
 
