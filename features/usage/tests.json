@@ -399,8 +399,11 @@
     ],
     "The state of the caches is shown with the usage": [
       "daemon/tests/cli_usage.test.ts: the cache line is a warning only when a character has gone cold",
-      "daemon/tests/ledger_usage.test.ts: a character's Anthropic cache counts as warm for just under an hour after its last read",
+      "daemon/tests/ledger_usage.test.ts: a character's Anthropic cache counts as warm after its last read for as long as that call asked it to last, and for an hour when it didn't say",
       "daemon/tests/ledger_usage.test.ts: the summary counts the anomalies of the last seven days, and how many of the period's calls found the cache warm or cold, with the tokens they read and wrote"
+    ],
+    "A cache counts as warm only for as long as it was asked to last": [
+      "daemon/tests/ledger_usage.test.ts: a character's Anthropic cache counts as warm after its last read for as long as that call asked it to last, and for an hour when it didn't say"
     ],
     "How well the cache served over a period": [
       "daemon/tests/cli_usage.test.ts: shows coverage, each character's keepalive, and the anomalies",

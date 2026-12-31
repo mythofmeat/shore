@@ -17,6 +17,7 @@ import { testTmp } from "./support/tmp.ts";
 
 const NOON = Date.parse("2026-03-18T12:00:00Z");
 const HOUR = 3_600_000;
+const MINUTE = 60_000;
 const DAY = 24 * HOUR;
 const UTC: UsageConfig = { timezone: "utc" };
 const NEW_YORK = { localZone: "America/New_York" };
@@ -42,6 +43,7 @@ interface Call {
   output?: number;
   read?: number;
   write?: number;
+  ttl?: string | null;
   finish?: string;
   state?: string | null;
   anomaly?: string | null;
@@ -61,14 +63,14 @@ function ledgerWith(calls: Call[] = [], attempts: Attempt[] = []): { path: strin
   const insert = db.query(
     `INSERT INTO calls (ts, character, provider, api_key_name, model, call_type, input_tokens, output_tokens,
        cache_read_tokens, cache_write_tokens, total_ms, ttft_ms, finish_reason, thinking_enabled,
-       cache_state, cache_anomaly, cost_source, total_cost)
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 100, 10, ?11, 0, ?12, ?13, ?14, ?15)`,
+       cache_state, cache_anomaly, cost_source, total_cost, cache_ttl)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 100, 10, ?11, 0, ?12, ?13, ?14, ?15, ?16)`,
   );
   for (const c of calls) {
     insert.run(
       new Date(c.at).toISOString(), c.character ?? "ada", c.provider ?? "deepseek", c.key ?? "default", c.model ?? "deepseek-chat", c.type ?? "message",
       c.input ?? 1000, c.output ?? 100, c.read ?? 0, c.write ?? 0, c.finish ?? "end_turn", c.state ?? null, c.anomaly ?? null,
-      c.source === undefined ? "pricing_catalog" : c.source, c.cost === undefined ? 1 : c.cost,
+      c.source === undefined ? "pricing_catalog" : c.source, c.cost === undefined ? 1 : c.cost, c.ttl === undefined ? "1h" : c.ttl,
     );
   }
   const attempt = db.query(
@@ -282,12 +284,18 @@ test("anomalies reach back a week when no period is asked, whatever the budgets,
   expect(all.mode === "anomalies" ? [all.period, all.anomalies.length] : all).toEqual(["all", 3]);
 });
 
-test("a character's Anthropic cache counts as warm for just under an hour after its last read", async () => {
+test("a character's Anthropic cache counts as warm after its last read for as long as that call asked it to last, and for an hour when it didn't say", async () => {
   const { path } = ledgerWith([
     { at: NOON - HOUR, character: "nova", provider: "anthropic", model: "claude-opus-4-6", read: 500, state: "warm" },
     { at: NOON - HOUR + 1000, character: "ada", provider: "anthropic", model: "claude-opus-4-6", read: 500, state: "warm" },
+    { at: NOON - HOUR + 1000, character: "bo", provider: "anthropic", model: "claude-opus-4-6", read: 500, state: "warm", ttl: null },
+    { at: NOON - 5 * MINUTE, character: "cy", provider: "anthropic", model: "claude-opus-4-6", read: 500, state: "warm", ttl: "5m" },
+    { at: NOON - 5 * MINUTE + 1000, character: "dee", provider: "anthropic", model: "claude-opus-4-6", read: 500, state: "warm", ttl: "5m" },
   ]);
   expect((await summaryOf(path)).cache_health).toEqual([
+    { character: "dee", state: "warm", streak: 1 },
+    { character: "cy", state: "cold", streak: 1 },
+    { character: "bo", state: "warm", streak: 1 },
     { character: "ada", state: "warm", streak: 1 },
     { character: "nova", state: "cold", streak: 1 },
   ]);

@@ -102,6 +102,17 @@ Feature: The prompt cache
       When the user runs "shore usage"
       Then the command says that ada's cache is cold, and that there were 2 anomalies
 
+    Scenario Outline: A cache counts as warm only for as long as it was asked to last
+      Given ada's last reply read from its cache, which was asked to last <time>
+      When the user runs "shore usage" <later> after that reply
+      Then the command says that ada's cache is <state>
+
+      Examples:
+        | time         | later      | state |
+        | five minutes | 4 minutes  | warm  |
+        | five minutes | 10 minutes | cold  |
+        | an hour      | 10 minutes | warm  |
+
     Scenario: How well the cache served over a period
       When the user runs "shore usage cache --last week"
       Then the command shows how many of the week's calls found the cache warm and how many cold

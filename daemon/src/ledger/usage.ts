@@ -28,7 +28,7 @@ import {
   warmStreak,
   type QueryFilter,
 } from "./query.ts";
-import { ledgerFor } from "./record.ts";
+import { cacheTtlSeconds, ledgerFor } from "./record.ts";
 import {
   CLAUDE_PLAN_REPORT_REFRESH_MS,
   claudePlanLimitsReport,
@@ -52,7 +52,7 @@ import {
   type Naive,
 } from "./zoned.ts";
 
-const CACHE_HEALTH_TTL_SECS = 3600;
+const UNSAID_CACHE_TTL_SECS = 3600;
 
 const ANOMALY_LOOKBACK = "7d";
 
@@ -321,7 +321,7 @@ function summaryPayload(
     state: reconstructState(
       lastRow.ts,
       lastRow.cache_read_tokens,
-      CACHE_HEALTH_TTL_SECS,
+      cacheTtlSeconds(lastRow.cache_ttl ?? undefined) ?? UNSAID_CACHE_TTL_SECS,
       now,
     ),
     streak: warmStreak(db, character),
