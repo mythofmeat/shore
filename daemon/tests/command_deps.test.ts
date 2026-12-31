@@ -35,6 +35,7 @@ import { createRuntime, type ShoreRuntime } from "../src/runtime.ts";
 import { DEFAULT_HANDSHAKE, type HandshakeProvider, type HistorySnapshot } from "../src/swp/handshake.ts";
 import { SessionRouter } from "../src/swp/session.ts";
 import { characterWorkspace } from "../src/tools/character_workspace.ts";
+import { mcpServerKey } from "../src/tools/mcp_holder.ts";
 import { Texts } from "../src/texts/texts.ts";
 import { conversationOf, writeConversation } from "../src/storage/conversations.ts";
 import { required } from "../src/util/required.ts";
@@ -578,6 +579,59 @@ describe("reloading MCP servers", () => {
         }
         await new Promise((resolve) => { setImmediate(resolve); });
         expect([mcp.connected, mcp.shut, held(assembly), reloads()]).toEqual([["notes", "search"], [], running, []]);
+      });
+    } finally {
+      for (const spy of quiet) spy.mockRestore();
+    }
+  });
+
+  test("a server that can't be reached with its new settings goes on being served over the connection it had, to each character its own, until a reload reaches it", async () => {
+    const mcp = mcpServers({ notes: [{ server: "notes", name: "find", description: "find", input_schema: { type: "object", properties: {} }, repeatable: false }] });
+    const quiet = [spyOn(shoreLog, "error").mockImplementation(() => {}), spyOn(shoreLog, "warn").mockImplementation(() => {})];
+    const at = (deep: string) => `[mcp.notes]\ncommand = "notes"\nargs = ["${deep}"]\n`;
+    try {
+      await withDaemon({ toml: at("one"), connectMcp: mcp.connectMcp }, async ({ configDir, runtime, assembly, load }) => {
+        const own = join(configDir, "characters", "bo", "config.toml");
+        await mkdir(join(configDir, "characters", "bo", "workspace"), { recursive: true });
+        await writeFile(join(configDir, "characters", "bo", "workspace", "SOUL.md"), "Bo");
+        await writeFile(own, at("bo's"));
+        await applyReloadedConfig(assembly, await load(at("one")));
+        const serving = (character: string) => runtime.mcp.serverStatus(runtime.registry.effectiveConfig(character).app.mcp).map((server) => [server.name, server.state]);
+        const offered = (character: string) => runtime.mcp.tools(runtime.registry.effectiveConfig(character).app.mcp).map((tool) => tool.full_name);
+        const heldBy = (character: string) => {
+          const [[name, server] = []] = [...runtime.registry.effectiveConfig(character).app.mcp];
+          return name === undefined || server === undefined ? undefined : runtime.mcp.registries.get(mcpServerKey(name, server));
+        };
+        const [adas, bos] = [heldBy("ada"), heldBy("bo")];
+        expect([adas === undefined, bos === undefined, adas === bos]).toEqual([false, false, false]);
+
+        mcp.refusing.add("notes");
+        await writeFile(own, at("bo's new"));
+        for (const again of ["two", "three"]) {
+          await applyReloadedConfig(assembly, await load(at(again)));
+          expect([offered("ada"), offered("bo"), serving("ada"), mcp.shut]).toEqual([["mcp__notes__find"], ["mcp__notes__find"], [["notes", "connected"]], []]);
+          expect([heldBy("ada") === adas, heldBy("bo") === bos]).toEqual([true, true]);
+        }
+
+        mcp.refusing.clear();
+        await applyReloadedConfig(assembly, await load(at("three")));
+        expect([offered("ada"), serving("ada"), mcp.shut]).toEqual([["mcp__notes__find"], [["notes", "connected"]], ["notes", "notes"]]);
+        expect(heldBy("ada") === adas).toBe(false);
+      });
+    } finally {
+      for (const spy of quiet) spy.mockRestore();
+    }
+  });
+
+  test("a server that could never be reached is looked for at its new settings, not at the old ones", async () => {
+    const mcp = mcpServers();
+    const quiet = [spyOn(shoreLog, "error").mockImplementation(() => {}), spyOn(shoreLog, "warn").mockImplementation(() => {})];
+    try {
+      mcp.refusing.add("notes");
+      await withDaemon({ toml: NOTES, connectMcp: mcp.connectMcp }, async ({ assembly, load }) => {
+        const [before] = held(assembly);
+        await applyReloadedConfig(assembly, await load('[mcp.notes]\ncommand = "notes"\nargs = ["--deep"]\n'));
+        expect([held(assembly).length, held(assembly)[0] === before]).toEqual([1, false]);
       });
     } finally {
       for (const spy of quiet) spy.mockRestore();

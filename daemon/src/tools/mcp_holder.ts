@@ -18,6 +18,12 @@ export interface WantedMcpServer {
   view: McpServerConfigView;
 }
 
+export interface McpServerUse {
+  who: string;
+  name: string;
+  key: string;
+}
+
 function sortedEntries(map: ReadonlyMap<string, string>): [string, string][] {
   return [...map].sort(([a], [b]) => compareByCodePoint(a, b));
 }
@@ -38,6 +44,7 @@ export function mcpServerKey(name: string, server: McpServerConfig): string {
 
 export class McpHolder implements McpTools {
   #registries: ReadonlyMap<string, McpRegistry>;
+  #uses: readonly McpServerUse[] = [];
 
   constructor(registries: ReadonlyMap<string, McpRegistry>) {
     this.#registries = registries;
@@ -51,11 +58,23 @@ export class McpHolder implements McpTools {
     return [...this.#registries.values()].includes(registry);
   }
 
-  replace(next: ReadonlyMap<string, McpRegistry>): McpRegistry[] {
+  replace(next: ReadonlyMap<string, McpRegistry>, uses: readonly McpServerUse[] = []): McpRegistry[] {
+    this.#uses = uses;
     const kept = new Set(next.values());
     const dropped = [...this.#registries.values()].filter((registry) => !kept.has(registry));
     this.#registries = next;
     return dropped;
+  }
+
+  keepFor(uses: readonly McpServerUse[]): void {
+    const kept = new Map(this.#registries);
+    for (const { who, name, key } of uses) {
+      const before = this.#uses.find((use) => use.who === who && use.name === name);
+      const registry = before === undefined ? undefined : this.#registries.get(before.key);
+      if (registry !== undefined && !kept.has(key)) kept.set(key, registry);
+    }
+    this.#registries = kept;
+    this.#uses = uses;
   }
 
   #servedBy(servers: McpServers): [string, McpRegistry][] {

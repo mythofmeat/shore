@@ -247,7 +247,8 @@
       "daemon/tests/command_deps.test.ts: the same servers keep running as they are, and the cached requests are left alone"
     ],
     "No MCP server can be reached with the new settings": [
-      "daemon/tests/command_deps.test.ts: servers that all fail to connect leave the running ones in place, and are not retried"
+      "daemon/tests/command_deps.test.ts: servers that all fail to connect leave the running ones in place, and are not retried",
+      "daemon/tests/command_deps.test.ts: a server that can't be reached with its new settings goes on being served over the connection it had, to each character its own, until a reload reaches it"
     ],
     "The user saves a mistake": [
       "daemon/tests/config_reloader.test.ts: a config that won't load keeps the running one, warns once with the error's own message, and goes no further",

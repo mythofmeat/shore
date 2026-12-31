@@ -485,10 +485,9 @@ export async function reconnectMcpServers(
   connecting: McpConnecting,
 ): Promise<boolean> {
   const global = registry.globalConfig();
-  const wanted = wantedMcpServers(
-    [global, ...registry.configuredCharacters().map((character) => registry.effectiveConfig(character))],
-    connecting.env ?? process.env,
-  );
+  const configs: [string, LoadedConfig][] = [["", global], ...registry.configuredCharacters().map((character): [string, LoadedConfig] => [character, registry.effectiveConfig(character)])];
+  const wanted = wantedMcpServers(configs.map(([, config]) => config), connecting.env ?? process.env);
+  const uses = configs.flatMap(([who, config]) => [...config.app.mcp].map(([name, server]) => ({ who, name, key: mcpServerKey(name, server) })));
   const running = holder.registries;
   const fresh: McpRegistry[] = [];
   const next = new Map<string, McpRegistry>();
@@ -504,12 +503,14 @@ export async function reconnectMcpServers(
     next.set(key, connected);
   }
   if (fresh.length === 0 && next.size === running.size) return false;
-  if (running.size > 0 && next.size > 0 && [...next.values()].every((each) => each.connectedServers() === 0)) {
+  const reached = (registries: ReadonlyMap<string, McpRegistry>): boolean => [...registries.values()].some((each) => each.connectedServers() > 0);
+  if (next.size > 0 && reached(running) && !reached(next)) {
     shoreLog.error("shore: [mcp] reload connected none of the configured servers; keeping the running ones");
+    holder.keepFor(uses);
     await Promise.all(fresh.map(async (each) => { await each.shutdown(); }));
     return false;
   }
-  await Promise.all(holder.replace(next).map(async (each) => { await each.shutdown(); }));
+  await Promise.all(holder.replace(next, uses).map(async (each) => { await each.shutdown(); }));
   return true;
 }
 
