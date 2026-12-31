@@ -43,7 +43,7 @@ Feature: Pictures, sound and video
       Examples:
         | setting         | value | result                                                 |
         | png_palette     | true  | has at most 256 colours                                |
-        | png_compression | 9     | is packed as tightly as PNG can be, which takes longer |
+        | png_compression | 9     | is packed at PNG's highest level, which takes longer   |
 
     Scenario: A photo is small enough in pixels but not in bytes
       Given images.upload.format is "jpeg"
