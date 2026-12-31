@@ -197,6 +197,9 @@ describe("a project's page", () => {
     expect([asked(since, "edit_project"), view.toasts()]).toEqual([[{ id: "garden", archived: false }], ["Unarchived Garden"]]);
     await click(button(view.host, "Archived"));
     expect(parseRoute(location.hash)).toEqual({ view: "archived" });
+    await click(view.rows("Threads")[0]?.querySelector(".pg-open"));
+    await until(() => asked(since, "switch_thread").length === 1, "the thread opening");
+    expect([asked(since, "switch_thread"), parseRoute(location.hash)]).toEqual([[{ name: "gone", resync: true }], { view: "chat" }]);
   });
 
   test("that failed to unarchive says why, and nothing can be changed while Shore is away", async () => {
@@ -1224,7 +1227,9 @@ test("a row on a page that goes gives the focus to the one in its place, and the
   const names = () => [...view.host.querySelectorAll<HTMLElement>("[data-row]")];
   const before = names().map((row) => row.textContent);
   expect([before.length, view.host.querySelector(".pg-scroll")?.getAttribute("tabindex")]).toEqual([3, "-1"]);
-  await acting(() => { names()[1]?.focus(); });
+  await acting(() => { names()[0]?.focus(); });
+  await acting(() => { names()[0]?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true })); });
+  expect(document.activeElement?.textContent, "the arrow keys go through the rows").toBe(before[1]);
   await view.rerender({ threads: [gone("a"), gone("b"), gone("c")].filter((each) => each.id !== before[1]) });
   expect([names().length, document.activeElement?.textContent]).toEqual([2, before[2]]);
 });

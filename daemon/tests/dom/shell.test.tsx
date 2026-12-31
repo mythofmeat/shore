@@ -77,6 +77,7 @@ function serve(): void {
   });
 }
 
+const made = (since: number) => app.sent(since).filter((request) => request["name"] === "create_thread");
 const switched = (since: number) => app.sent(since).filter((request) => request["name"] === "switch_thread").map((request) => request["args"]);
 
 test("on a wide screen the sidebar shows until it is collapsed or hidden, and the choice is kept", async () => {
@@ -169,9 +170,11 @@ test("the shortcuts open the palette, a new thread, settings and the keyboard he
   await focus.unmount();
 
   const thread = await shell();
+  const opened = app.socket().sent.length;
   await press("O", { ...MOD, shiftKey: true });
   await frame();
   expect([thread.dialog(), location.hash, document.querySelector(".empty-title")?.textContent, document.activeElement?.id, thread.layout()[1]]).toEqual([undefined, "#new", "New thread with ada", "message-composer", "open"]);
+  expect(made(opened), "the thread is made by its first message").toEqual([]);
   await acting(() => { navigate({ view: "chat" }); });
   await thread.unmount();
 
@@ -274,8 +277,9 @@ test("a new thread needs a character, and opens from the sidebar's drawer, which
   const narrow = await shell();
   await press("\\", MOD);
   expect(narrow.layout()[1]).toBe("open");
+  const since = app.socket().sent.length;
   await click(narrow.host.querySelector("[aria-label='New thread']"));
-  expect([location.hash, narrow.layout()]).toEqual(["#new", ["mobile", "closed", false, false]]);
+  expect([location.hash, narrow.layout(), made(since)]).toEqual(["#new", ["mobile", "closed", false, false], []]);
 });
 
 test("New project beside the sidebar's projects opens its dialog, which goes when there is no longer a character to make it for", async () => {
@@ -384,6 +388,12 @@ test("Alt, Shift and Down open the next thread with unread messages, or say ther
   await press("ArrowDown", { altKey: true, shiftKey: true });
   expect([switched(since), toasts.getSnapshot()]).toEqual([[{ name: "side", resync: true }], []]);
   await view.unmount();
+
+  const hidden = await shell({ threads: [HOME, { ...SIDE, unread: 1, hidden: "2026-11-03T00:00:00Z" }] });
+  since = app.socket().sent.length;
+  await press("ArrowDown", { altKey: true, shiftKey: true });
+  expect([hidden.host.querySelector(".sidebar [data-thread='side']") === null, switched(since)], "one hidden from the sidebar too").toEqual([true, [{ name: "side", resync: true }]]);
+  await hidden.unmount();
 
   const waiting = await shell({ threads: unread, status: "reconnecting" });
   since = app.socket().sent.length;
@@ -641,6 +651,24 @@ test("on a project's page the palette has what its menu has, for that project, a
   expect(await editing()).toEqual([["Edit project…", "Lamps"]]);
   await press("O", { ...MOD, shiftKey: true });
   expect([location.hash, view.dialog()]).toEqual(["#new/lamps", undefined]);
+  await acting(() => { navigate({ view: "chat" }); });
+  await view.rerender({ threads: [{ ...HOME, project: "garden" }], projects: [project("garden", "Garden")] });
+  await press("O", { ...MOD, shiftKey: true });
+  expect(location.hash, "as it does from a thread in one").toBe("#new/garden");
+});
+
+test("while Shore is paused every page says so and since when, with a way to resume", async () => {
+  const { haltedText } = await import("../../src/browser/app/banner.tsx");
+  const { navigate } = await import("../../src/browser/app/route.ts");
+  const since = "2026-12-03T14:02:00.000Z";
+  const view = await shell({ projects: [project("garden", "Garden")], halt: { halted: true, since } });
+  const pages = [{ view: "chat" }, { view: "new" }, { view: "settings", page: "keyboard" }, { view: "activity" }, { view: "archived" }, { view: "hidden" }, { view: "projects" }, { view: "project", id: "garden" }] as const;
+  const told: unknown[] = [];
+  for (const page of pages) {
+    await acting(() => { navigate(page); });
+    told.push([page.view, [...view.host.querySelectorAll(".banner.halted")].map((banner) => [banner.firstChild?.textContent, banner.querySelector("button")?.textContent, banner.querySelector("button")?.disabled])]);
+  }
+  expect(told).toEqual(pages.map((page) => [page.view, [[haltedText(since), "Resume", false]]]));
 });
 
 test("on a folder's page the palette has what its menu has, for that folder, and on the page of every project it has none", async () => {

@@ -213,6 +213,11 @@ test("the palette opens each folder that has a live project, and on a folder's p
   const view = await palette(await chrome({ projects }), () => {}, undefined, { view: "projects", page });
   expect([view.row("making"), view.row("old"), view.row("Rename folder…")]).toEqual([[{ detail: "Folder", keys: null }], [], [{ detail: "making", keys: null }]]);
   expect(view.sections().map(([name]) => name)).toContain("Folder");
+  await view.search("omi");
+  expect([view.row("comic"), view.row("boat")], "a project is found by part of its name").toEqual([[{ detail: "Project in Making", keys: null }], []]);
+  await view.search("aki");
+  expect([view.row("making"), view.row("old")], "and so is a folder").toEqual([[{ detail: "Folder", keys: null }], []]);
+  await view.search("");
   await view.choose("Rename folder…");
   await view.choose("making");
   expect([did, location.hash]).toEqual([["rename"], "#projects/making"]);

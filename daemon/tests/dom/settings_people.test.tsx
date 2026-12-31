@@ -220,6 +220,10 @@ describe("the devices page", () => {
     await click(button(view.host, "Generate sign-in code"));
     await acting(() => Promise.resolve());
     expect([view.host.querySelector(".login-code-link")?.textContent, view.host.querySelector("svg.qr-code")?.getAttribute("aria-label")]).toEqual(["http://desktop.lan:7340/#login=c0de", "Sign-in code"]);
+    const { encode } = await import("uqr");
+    const link = encode("http://desktop.lan:7340/#login=c0de", { ecc: "M", border: 4 }).data.flatMap((line, y) => line.flatMap((dark, x) => dark ? [`M${String(x)} ${String(y)}`] : []));
+    const drawn = view.host.querySelector("svg.qr-code path")?.getAttribute("d")?.match(/M\d+ \d+/g) ?? [];
+    expect(drawn.join() === link.join(), "the code holds the link").toBe(true);
     expect(view.host.textContent).toContain("Expires in 1:05");
     expect(button(view.host, "Generate new code").disabled).toBe(false);
     await acting(() => { jest.advanceTimersByTime(1000); });
@@ -250,6 +254,7 @@ describe("the devices page", () => {
     await acting(() => Promise.resolve());
     await click(view.host.querySelector(".setting-row button"));
     expect([view.host.querySelector("dialog h2")?.textContent, stub.revoked.mock.calls]).toEqual(["Sign out this device?", []]);
+    expect(view.host.querySelector("dialog")?.textContent).toContain("You will need your password or a sign-in link to sign back in.");
     await acting(async () => { view.host.querySelector("dialog form")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); await Bun.sleep(5); });
     expect([view.host.querySelector("dialog") === null, stub.revoked.mock.calls]).toEqual([true, [["b1"]]]);
   });

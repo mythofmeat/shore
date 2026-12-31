@@ -469,21 +469,23 @@ async function leftover(rid: unknown): Promise<string[]> {
 }
 
 test("in an empty box ↑ opens the last message to edit, and Alt+← / Alt+→ step through existing responses without regenerating", async () => {
-  await history([asked("m_ask"), { ...reply("m_reply"), alt_index: 1, alt_count: 2 }]);
+  await history([asked("m_ask"), { ...reply("m_reply"), alt_index: 1, alt_count: 3 }]);
   const edits: unknown[] = [];
   const edit = () => { edits.push("edit"); };
   addEventListener("shore:edit-last", edit);
   app.restores.push(() => { removeEventListener("shore:edit-last", edit); });
-  app.answer((request) => request["name"] === "alt" ? { msg_id: "m_reply", alt_index: 0, alt_count: 2 } : undefined);
+  app.answer((request) => request["name"] === "alt" ? { msg_id: "m_reply", alt_index: 0, alt_count: 3 } : undefined);
   const view = await composer();
   expect(await view.press("ArrowUp")).toBe(true);
   expect(edits).toEqual(["edit"]);
   const since = app.socket().sent.length;
   expect(await view.press("ArrowLeft", { altKey: true })).toBe(true);
-  expect(app.sent(since).filter((request) => request["name"] === "alt").map((request) => request["args"])).toEqual([{ ref: "m_reply", direction: "prev" }]);
+  expect(await view.press("ArrowRight", { altKey: true })).toBe(true);
+  expect(app.sent(since).filter((request) => request["name"] === "alt").map((request) => request["args"])).toEqual([{ ref: "m_reply", direction: "prev" }, { ref: "m_reply", direction: "next" }]);
+  await history([asked("m_ask"), { ...reply("m_reply"), alt_index: 2, alt_count: 3 }]);
   const regens = app.socket().sent.length;
   expect(await view.press("ArrowRight", { altKey: true })).toBe(true);
-  expect(app.sent(regens).filter((request) => request["type"] === "regen")).toEqual([]);
+  expect(app.sent(regens).filter((request) => request["type"] === "regen" || request["name"] === "alt"), "there is none after the last").toEqual([]);
   expect([await view.press("ArrowLeft"), await view.press("ArrowUp", { shiftKey: true }), await view.press("a"), edits.length]).toEqual([false, false, false, 1]);
 });
 

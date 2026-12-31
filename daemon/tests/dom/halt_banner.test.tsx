@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 
 import type { ChromeSnapshot } from "../../src/browser/workspace.ts";
 import { HOLD, useApp } from "./app.ts";
-import { acting, mount } from "./dom.ts";
+import { acting, mount, type } from "./dom.ts";
 
 const app = useApp();
 
@@ -68,8 +68,11 @@ test("while Shore is paused the message box can still be typed in, but its Send 
   await until(() => view.host.querySelector<HTMLButtonElement>("[aria-label='Attach files']")?.disabled === false, "the draft loading");
   const box = view.host.querySelector<HTMLTextAreaElement>("textarea");
   expect(box?.disabled).toBe(false);
+  await type(box, "Hello");
   const send = () => view.host.querySelector<HTMLButtonElement>("button.send");
-  expect([send()?.disabled, send()?.title]).toEqual([true, "Shore is paused"]);
+  expect([box?.value, send()?.disabled, send()?.title]).toEqual(["Hello", true, "Shore is paused"]);
   await view.update(<Composer state={await chrome({ halt: { halted: false } })} character="ada" mobile={false} />);
-  expect(send()?.title).toBe("Send");
+  expect([send()?.disabled, send()?.title]).toEqual([false, "Send"]);
+  await type(box, "");
+  await settle();
 });

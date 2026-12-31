@@ -504,7 +504,8 @@ test("a reply keeps its row from the first dots to the saved message, with what 
 });
 
 test("an archived segment is shown read-only under a banner, with the way to the segments before and after it", async () => {
-  pages({ first: { messages: [message("s_1", "user"), message("s_2")], segment: segment(3, "The lamp"), previous: segment(2), next: null } });
+  const lamp: Record<string, Page> = { first: { messages: [message("s_1", "user"), message("s_2")], segment: segment(3, "The lamp"), previous: segment(2), next: null } };
+  pages(lamp);
   const view = await transcript();
   await history([message("m_1", "user")]);
   await frame({ type: "stream_start", rid: "r_live", regen: false });
@@ -514,6 +515,13 @@ test("an archived segment is shown read-only under a banner, with the way to the
   expect([view.host.querySelector(".segment-banner-name")?.textContent, view.log()?.getAttribute("aria-label"), view.ids(), view.host.querySelectorAll(".message.streaming").length]).toEqual(["Viewing Segment 3 · The lamp", "Segment 3 · The lamp with ada", ["s_1", "s_2"], 0]);
   expect([present(view.host.querySelector("article [aria-label='Edit']")), view.last()], "nothing in an archive can be changed").toEqual([false, []]);
   expect([...view.host.querySelectorAll(".segment-link-name")].map((link) => link.textContent)).toEqual(["Previous: Segment 2", "Next: current context"]);
+  const follow = async (served: ReturnType<typeof pages>) => {
+    await click(view.host.querySelector(".segment-link button"));
+    await settle();
+    return [served.asked, view.host.querySelector(".segment-banner-name")?.textContent, view.ids()];
+  };
+  expect(await follow(pages({ first: { messages: [message("r_1", "user")], segment: segment(2), previous: null, next: segment(3, "The lamp") } })), "to the one before").toEqual([[{ segment: 2, turns: 32 }], "Viewing Segment 2", ["r_1"]]);
+  expect(await follow(pages(lamp)), "and on to the one after").toEqual([[{ segment: 3, turns: 32 }], "Viewing Segment 3 · The lamp", ["s_1", "s_2"]]);
   await click(button(view.host, "Back to current"));
   expect([present(view.host.querySelector(".segment-banner")), view.ids()]).toEqual([false, ["m_1"]]);
 });
@@ -987,6 +995,8 @@ test("a request in flight when the connection dropped is listed once the daemon 
   const alert = await mount(<Icon name="alert" size={16} />);
   expect(notice?.querySelector("svg")?.outerHTML).toBe(alert.host.innerHTML);
   const listed = view.host.querySelectorAll(".notice-card").length;
+  await click(button(view.host, "Details"));
+  expect(location.hash).toBe("#settings/diagnostics");
   await click(button(view.host, "Dismiss"));
   expect([listed > 0, view.host.querySelectorAll(".notice-card").length]).toEqual([true, listed - 1]);
 });

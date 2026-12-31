@@ -499,8 +499,9 @@ test("a reply that failed partway says so, with why, and the list of responses t
   const shown = await row(swiped(1, 2), true);
   await click(button(shown, "Response 2 / 2. Show all responses"));
   const listing = LISTED("Try");
-  await held[0]?.finish({ ...listing, alternatives: listing.alternatives.map((alternative) => alternative.position === 1 ? { ...alternative, failed: "agy went silent" } : alternative) });
-  expect([...document.querySelectorAll("dialog .alternative-head")].map((head) => [...head.querySelectorAll(".tag")].map((tag) => tag.textContent))).toEqual([["failed"], ["active"]]);
+  await held[0]?.finish({ ...listing, alternatives: listing.alternatives.map((alternative) => alternative.position === 1 ? { ...alternative, failed: "agy went silent", timestamp: "2026-10-30T09:05:00.000Z" } : alternative) });
+  const earlier = new Date("2026-10-30T09:05:00.000Z").toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  expect([...document.querySelectorAll("dialog .alternative-head")].map((head) => [...head.querySelectorAll(".tag, time")].map((each) => each.textContent))).toEqual([["failed", earlier], ["active", clock]]);
 });
 
 test("a call that was cut off is shown open after the reply, before why it failed, and can be copied or folded away", async () => {

@@ -987,7 +987,7 @@ describe("what a connection keeps between attempts", () => {
 
   test("a reconnected daemon that started its revisions over is followed from its new revisions", async () => {
     jest.useFakeTimers();
-    const link = await ready();
+    const link = await ready({ character: "ada", thread: "main" });
     const arrived = (revision: number) => ({ type: "new_message", revision, character: "ada", thread: "story", msg_id: `m_${String(revision)}`, role: "user", content: "", images: [], content_blocks: [], timestamp: "2026-11-10T00:00:00Z" });
     link.socket.receive({ ...HISTORY, revision: 5 });
     link.socket.receive(arrived(6));
@@ -996,6 +996,7 @@ describe("what a connection keeps between attempts", () => {
     await settle();
     const socket = link.sockets.at(-1);
     socket?.fire("open");
+    expect(socket?.frames(), "it asks for the thread that was open, not the one the page started on").toMatchObject([{ type: "hello", character: "ada", thread: "story" }]);
     socket?.receive(HELLO);
     socket?.receive({ ...HISTORY, revision: 1 });
     socket?.receive(arrived(2));

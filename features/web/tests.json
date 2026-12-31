@@ -17,7 +17,8 @@
       "daemon/tests/dom/controls.test.tsx: opens from its button on the first enabled item, and closes with a choice, outside, or Escape back on its button"
     ],
     "The arrow keys go through a list": [
-      "daemon/tests/dom/rows.test.tsx: the arrow keys, Home and End go from row to row, past what can't be used, and stop at the ends"
+      "daemon/tests/dom/rows.test.tsx: the arrow keys, Home and End go from row to row, past what can't be used, and stop at the ends",
+      "daemon/tests/dom/pages.test.tsx: a row on a page that goes gives the focus to the one in its place, and the page itself can be focused without being a stop for Tab"
     ],
     "The row with the focus goes away": [
       "daemon/tests/dom/pages.test.tsx: a row on a page that goes gives the focus to the one in its place, and the page itself can be focused without being a stop for Tab",
@@ -36,13 +37,16 @@
       "daemon/tests/dom/settings_people.test.tsx: lists every signed-in device with what it is and when it was last used, and signs one out"
     ],
     "Another browser is signed out": [
-      "daemon/tests/dom/settings_people.test.tsx: looks again at once after signing a device out, and says it did"
+      "daemon/tests/dom/settings_people.test.tsx: looks again at once after signing a device out, and says it did",
+      "daemon/tests/web_socket.test.ts: a socket takes its listener off its sign-in when it closes, and one whose sign-in ends is told to sign in again",
+      "daemon/tests/browser_connection.test.ts: a socket that closes or fails says how, and one that sends bytes is refused"
     ],
     "The browser the user is in is signed out": [
       "daemon/tests/dom/settings_people.test.tsx: signing this browser out is confirmed first, and the question goes once it is done"
     ],
     "The password is changed": [
-      "daemon/tests/dom/settings_people.test.tsx: changes the password with the current one and the new one typed twice, and says it did"
+      "daemon/tests/dom/settings_people.test.tsx: changes the password with the current one and the new one typed twice, and says it did",
+      "daemon/tests/web.test.ts: changes only with the current one, and then the old one no longer works"
     ],
     "A sign-in code for a phone": [
       "daemon/tests/dom/settings_people.test.tsx: shows a one-time code as a link and QR code that counts down to its expiry, and copies the link"
@@ -64,7 +68,8 @@
     ],
     "A character is exported": [
       "daemon/tests/dom/settings_archives.test.tsx: exports the chosen character, then lists it again at once",
-      "daemon/tests/dom/settings_archives.test.tsx: shows each transfer with its state, size and expiry, and only the actions that fit it"
+      "daemon/tests/dom/settings_archives.test.tsx: shows each transfer with its state, size and expiry, and only the actions that fit it",
+      "daemon/tests/dom/settings_archives.test.tsx: lists transfers while connected, polls only while a transfer is active, and stops once idle or unmounted"
     ],
     "A download that broke off": [
       "daemon/tests/dom/settings_archives.test.tsx: downloads a ready archive only when it arrives whole, and lets go of it after a second"
@@ -91,11 +96,13 @@
   },
   "compacted_threads.feature": {
     "How full the open thread is": [
-      "daemon/tests/dom/chat_topbar.test.tsx: the context chip sits in the topbar, not over the message box, and opens the compact dialog with how full the thread is"
+      "daemon/tests/dom/chat_topbar.test.tsx: the context chip sits in the topbar, not over the message box, and opens the compact dialog with how full the thread is",
+      "daemon/tests/dom/context_use.test.tsx: the chip shows how full the open thread is and opens the compact dialog, asks again when the thread, its last message, its handover or the connection changes and after a reply, and hides another thread's answer"
     ],
     "The handover is written in the background": [
       "daemon/tests/dom/conversation_dialogs.test.tsx: compacting the context closes the dialog, then says how many turns were archived once the thread is back in step",
-      "daemon/tests/dom/context_use.test.tsx: while a thread is being compacted its banner says who is writing, only in that thread, and goes when the work ends, however it ends"
+      "daemon/tests/dom/context_use.test.tsx: while a thread is being compacted its banner says who is writing, only in that thread, and goes when the work ends, however it ends",
+      "daemon/tests/browser/projects.e2e.ts: a thread being compacted shows it in another browser, in the sidebar, the palette and the thread itself, until the handover is written"
     ],
     "The user has gone to another thread in the meantime": [
       "daemon/tests/dom/conversation_dialogs.test.tsx: a compaction that finishes after the user has moved on names the thread it compacted"
@@ -109,7 +116,8 @@
     ],
     "The start of a compacted thread": [
       "daemon/tests/dom/transcript.test.tsx: a thread whose earlier turns were archived starts with the way to them, which opens the segment and says so while it does",
-      "daemon/tests/dom/handover.test.tsx: the handover can be edited in place, cleared by leaving it empty, and is kept on screen with why when saving it fails"
+      "daemon/tests/dom/handover.test.tsx: the handover can be edited in place, cleared by leaving it empty, and is kept on screen with why when saving it fails",
+      "daemon/tests/dom/handover.test.tsx: a compacted thread starts with its handover, open and shown as written, and a thread that was never compacted has none and no way to add one"
     ],
     "A compacted thread that has no handover": [
       "daemon/tests/dom/handover.test.tsx: a compacted thread without a handover offers to add one, unless nothing can be written in it, and neither works while away"
@@ -129,7 +137,8 @@
       "daemon/tests/dom/composer.test.tsx: Enter sends unless Shift or Alt is held, Ctrl or Command and Enter always send, and a phone or Enter sends being off leaves Enter for new lines"
     ],
     "Nothing can be sent": [
-      "daemon/tests/dom/composer.test.tsx: Send waits for words or a picture and for the connection, and for the daemon to take messages"
+      "daemon/tests/dom/composer.test.tsx: Send waits for words or a picture and for the connection, and for the daemon to take messages",
+      "daemon/tests/dom/halt_banner.test.tsx: while Shore is paused the message box can still be typed in, but its Send is off and says why"
     ],
     "A file is enough": [
       "daemon/tests/dom/composer.test.tsx: a single picture goes on its own, with no words"
@@ -143,7 +152,8 @@
     ],
     "Stopping a reply from the message box": [
       "daemon/tests/dom/composer.test.tsx: while a reply is on its way here the box offers Stop instead of Send, which stops it once, and a finished stream doesn't count",
-      "daemon/tests/dom/composer.test.tsx: Esc stops a reply on its way, and otherwise moves to the thread"
+      "daemon/tests/dom/composer.test.tsx: Esc stops a reply on its way, and otherwise moves to the thread",
+      "daemon/tests/browser/chat.e2e.ts: sending clears the message box at once and regenerating replaces the reply in place"
     ],
     "Stopping a reply without a connection": [
       "daemon/tests/dom/waking.test.tsx: Stop pressed right after a sleep sends nothing into the dead socket, says the reply wasn't stopped, and works once reconnected"
@@ -189,7 +199,8 @@
       "daemon/tests/dom/text_editor.test.tsx: the key is left to the browser, and listed nowhere, without an app that can open an editor"
     ],
     "Adding a system message from the palette": [
-      "daemon/tests/dom/conversation_dialogs.test.tsx: adding a system message waits for some text, then sends it trimmed and closes"
+      "daemon/tests/dom/conversation_dialogs.test.tsx: adding a system message waits for some text, then sends it trimmed and closes",
+      "daemon/tests/conversation.test.ts: a system note goes at the end of the conversation"
     ]
   },
   "connection.feature": {
@@ -206,14 +217,16 @@
       "daemon/tests/dom/app_sign_in.test.tsx: signs in with the link's code, takes it out of the address bar, and lands on the sign-in page saying why when the code is spent"
     ],
     "The user signs out": [
-      "daemon/tests/browser_connection.test.ts: signing out ends the server session first and the connection after it, with nothing to say about it"
+      "daemon/tests/browser_connection.test.ts: signing out ends the server session first and the connection after it, with nothing to say about it",
+      "daemon/tests/web.test.ts: logout revokes active sockets and prevents cookie reuse"
     ],
     "Signing out fails": [
       "daemon/tests/browser_connection.test.ts: a sign-out that didn't reach the server session says so and leaves the connection as it was",
       "daemon/tests/dom/settings_pages.test.tsx: lists every page by group, marks the open one, and moves between them and back to the chat"
     ],
     "The daemon restarts under an open web client": [
-      "daemon/tests/browser_connection.test.ts: passes on frames it does not know yet, and a shutdown before reconnecting"
+      "daemon/tests/browser_connection.test.ts: passes on frames it does not know yet, and a shutdown before reconnecting",
+      "daemon/tests/browser_connection.test.ts: a reconnected daemon that started its revisions over is followed from its new revisions"
     ],
     "Shore stays out of reach": [
       "daemon/tests/browser_connection.test.ts: a failing session check retries after a delay that doubles to a cap",
@@ -227,14 +240,16 @@
       "daemon/tests/dom/settings_shared.test.tsx: the connection banner keeps out of the way while the page first connects, unless that takes a second"
     ],
     "The web client is back and asks what happened to a request": [
-      "daemon/tests/browser_workspace.test.ts: after reconnecting, only an interrupted request the daemon still runs or lost track of stays listed, and one that failed is reported"
+      "daemon/tests/browser_workspace.test.ts: after reconnecting, only an interrupted request the daemon still runs or lost track of stays listed, and one that failed is reported",
+      "daemon/tests/dom/transcript.test.tsx: a request in flight when the connection dropped is listed once the daemon says it is still running, until dismissed, and waiting for the daemon shows a spinner"
     ],
     "Shore was updated while the web client was open": [
       "daemon/tests/browser_connection.test.ts: a session for another build, or one that makes no sense, stops with a reason",
       "daemon/tests/dom/settings_shared.test.tsx: the connection banner offers a reload after an upgrade, and a retry otherwise"
     ],
     "The banner while Shore is paused": [
-      "daemon/tests/dom/halt_banner.test.tsx: while Shore is paused a banner says so and since when, and its Resume asks the daemon to start again"
+      "daemon/tests/dom/halt_banner.test.tsx: while Shore is paused a banner says so and since when, and its Resume asks the daemon to start again",
+      "daemon/tests/dom/shell.test.tsx: while Shore is paused every page says so and since when, with a way to resume"
     ],
     "Shore is paused from somewhere else": [
       "daemon/tests/browser_workspace.test.ts: whether Shore is paused is asked once a connection is ready, every change the daemon announces replaces it, and each is noted once"
@@ -254,10 +269,12 @@
     ],
     "Going to another thread and back": [
       "daemon/tests/dom/composer.test.tsx: what is typed is kept as the draft and comes back with the box, and a draft that can't be kept says so",
-      "daemon/tests/browser/chat.e2e.ts: vim mode edits with vim keys, keeps the draft over a reload, attaches pasted images and follows the Enter preference in insert mode"
+      "daemon/tests/browser/chat.e2e.ts: vim mode edits with vim keys, keeps the draft over a reload, attaches pasted images and follows the Enter preference in insert mode",
+      "daemon/tests/dom/chat_topbar.test.tsx: what is typed in one thread isn't in another's message box, and is there again on coming back"
     ],
     "The draft can't be kept": [
-      "daemon/tests/dom/composer.test.tsx: what is typed is kept as the draft and comes back with the box, and a draft that can't be kept says so"
+      "daemon/tests/dom/composer.test.tsx: what is typed is kept as the draft and comes back with the box, and a draft that can't be kept says so",
+      "daemon/tests/dom/drafts.test.ts: tells its listeners at once and when stored, and is unsaved until the last save lands"
     ],
     "The same thread in a new tab": [
       "daemon/tests/browser/threads.e2e.ts: two tabs can show two threads, and a thread opened in a new tab has an empty message box while the first tab keeps what was typed there"
@@ -294,13 +311,16 @@
   },
   "message_actions.feature": {
     "What a message offers": [
-      "daemon/tests/dom/reply_marks.test.tsx: the newest reply offers another take, in the toolbar and the phone menu, and a message of the user's never does"
+      "daemon/tests/dom/reply_marks.test.tsx: the newest reply offers another take, in the toolbar and the phone menu, and a message of the user's never does",
+      "daemon/tests/dom/message_row.test.tsx: on a phone a row's actions are in its menu, where Delete is marked as dangerous, and its avatar is smaller",
+      "daemon/tests/dom/transcript.test.tsx: an archived segment is shown read-only under a banner, with the way to the segments before and after it"
     ],
     "The actions on a phone": [
       "daemon/tests/dom/message_row.test.tsx: on a phone a row's actions are in its menu, where Delete is marked as dangerous, and its avatar is smaller"
     ],
     "Saving an edit": [
-      "daemon/tests/dom/message_row.test.tsx: an unchanged message just closes, a changed one is saved with Ctrl or Command and Enter or Save, and Save waits for words"
+      "daemon/tests/dom/message_row.test.tsx: an unchanged message just closes, a changed one is saved with Ctrl or Command and Enter or Save, and Save waits for words",
+      "daemon/tests/browser/keyboard.e2e.ts: a message is selected, quoted, edited and deleted from the keyboard"
     ],
     "Editing the message the last reply answers": [
       "daemon/tests/dom/message_row.test.tsx: the last message sent can be saved and answered afresh in one step once it has been answered, whether or not its words changed"
@@ -317,7 +337,8 @@
     ],
     "What a deletion did to the workspace": [
       "daemon/tests/dom/message_row.test.tsx: confirming a delete removes the message, saying which workspace files came back, and a delete that fails says why",
-      "daemon/tests/browser/chat.e2e.ts: regenerating, swiping and deleting take the reply's workspace changes with them"
+      "daemon/tests/browser/chat.e2e.ts: regenerating, swiping and deleting take the reply's workspace changes with them",
+      "daemon/tests/browser_small_modules.test.ts: says what was restored and which changed files were left alone"
     ],
     "Choosing Purge": [
       "daemon/tests/dom/purge.test.tsx: each kind of purge asks first in its own words, can be called off, and says what to purge"
@@ -330,7 +351,8 @@
       "daemon/tests/dom/purge.test.tsx: what was purged is listed with what was left and the later turns that read it, the threads and other pages are told, and a reader opens its thread"
     ],
     "Choosing Regenerate": [
-      "daemon/tests/browser/chat.e2e.ts: sending clears the message box at once and regenerating replaces the reply in place"
+      "daemon/tests/browser/chat.e2e.ts: sending clears the message box at once and regenerating replaces the reply in place",
+      "daemon/tests/browser/chat.e2e.ts: regenerating, swiping and deleting take the reply's workspace changes with them"
     ],
     "Choosing Another take": [
       "daemon/tests/dom/reply_marks.test.tsx: another take needs nothing more, and a tag or words go with it as the reason"
@@ -345,7 +367,8 @@
     ],
     "Responses wait for a reply on its way": [
       "daemon/tests/dom/message_row.test.tsx: a reply with more than one response can be stepped through, and the arrows wait while the reply is busy or a step is being taken",
-      "daemon/tests/dom/message_row.test.tsx: the list of responses can be read while a reply is on its way, but none can be picked until it is done"
+      "daemon/tests/dom/message_row.test.tsx: the list of responses can be read while a reply is on its way, but none can be picked until it is done",
+      "daemon/tests/dom/composer.test.tsx: the response keys wait for an answer to step through and for the reply to finish, and say why a step failed"
     ],
     "Choosing Like on a reply": [
       "daemon/tests/dom/reply_marks.test.tsx: a reply's like and dislike show its mark, liking it opens a place to say why, and the reason is kept with tags"
@@ -374,16 +397,20 @@
       "daemon/tests/dom/effort.test.tsx: the model chip shows the effort a model honours, and none for a model that ignores effort, offers no levels or has none set"
     ],
     "Where the choice applies": [
-      "daemon/tests/dom/models.test.tsx: in a thread of a project the picker can choose for the project, and a thread of it goes back to the project's model"
+      "daemon/tests/dom/models.test.tsx: in a thread of a project the picker can choose for the project, and a thread of it goes back to the project's model",
+      "daemon/tests/dom/models.test.tsx: the chip opens the picker when clicked or asked for by name, defaulting to this thread, and the picker closes"
     ],
     "Going back to the model that applies anyway": [
-      "daemon/tests/dom/models.test.tsx: a thread keeps the effort it has until another is chosen, and going back to the default gives up both its model and its effort"
+      "daemon/tests/dom/models.test.tsx: a thread keeps the effort it has until another is chosen, and going back to the default gives up both its model and its effort",
+      "daemon/tests/model_selection.test.ts: a thread's model and effort can be set together, the effort checked against that model, or the project's when none is named, and neither is changed when it is refused"
     ],
     "Searching for a model": [
       "daemon/tests/dom/models.test.tsx: the picker marks the model the thread uses, says which one it would inherit, names each model's details, and finds models by either name"
     ],
     "Narrowing or widening the list": [
-      "daemon/tests/dom/models.test.tsx: the picker asks for favorites alone or hidden models too, says when there are no favorites, and says why the models couldn't be listed until a listing works"
+      "daemon/tests/dom/models.test.tsx: the picker asks for favorites alone or hidden models too, says when there are no favorites, and says why the models couldn't be listed until a listing works",
+      "daemon/tests/model_commands.test.ts: favorites are marked, shown when hidden, listed alone when asked, and found even where the catalog doesn't walk",
+      "daemon/tests/model_commands.test.ts: shows each provider's models, keeps hidden ones back unless asked, and counts them"
     ],
     "Marking a favorite": [
       "daemon/tests/dom/models.test.tsx: a star changes at once and is saved, with its row staying where it is, and a star that can't be saved goes back and says why"
@@ -399,7 +426,10 @@
   "new_threads.feature": {
     "Opening the page for a new thread": [
       "daemon/tests/dom/new_thread.test.tsx: a new thread starts as an empty page with only the message box, and its first message makes the thread, with an id from its first words and its name left to the daemon, opens it and is sent there",
-      "daemon/tests/dom/sidebar.test.tsx: the header starts a thread with its +, collapses the sidebar or closes the drawer, and its menu opens every character or makes a new one, none of it working while the daemon is away"
+      "daemon/tests/dom/sidebar.test.tsx: the header starts a thread with its +, collapses the sidebar or closes the drawer, and its menu opens every character or makes a new one, none of it working while the daemon is away",
+      "daemon/tests/dom/shell.test.tsx: the shortcuts open the palette, a new thread, settings and the keyboard help, and focus the message box",
+      "daemon/tests/dom/sidebar_threads.test.tsx: a pinned project's row opens its page, says when something in it is being written, and has a menu that starts a thread in it, edits it, unpins it, moves it to a folder or archives it",
+      "daemon/tests/dom/shell.test.tsx: a new thread needs a character, and opens from the sidebar's drawer, which it closes"
     ],
     "The first message makes the thread": [
       "daemon/tests/dom/new_thread.test.tsx: a new thread starts as an empty page with only the message box, and its first message makes the thread, with an id from its first words and its name left to the daemon, opens it and is sent there",
@@ -415,7 +445,8 @@
       "daemon/tests/dom/new_thread.test.tsx: a message half written on the new thread page is still there when the page comes back, and is gone once it has started a thread"
     ],
     "Where the page was opened from": [
-      "daemon/tests/dom/sidebar_threads.test.tsx: a new thread starts in the project of the place it is asked for from, as long as that project is live"
+      "daemon/tests/dom/sidebar_threads.test.tsx: a new thread starts in the project of the place it is asked for from, as long as that project is live",
+      "daemon/tests/dom/shell.test.tsx: on a project's page the palette has what its menu has, for that project, and a new thread starts in it"
     ],
     "Choosing a project on the page": [
       "daemon/tests/dom/new_thread.test.tsx: the new thread page's project button lists the live projects by name, marks the one chosen, and takes what was typed along to another or out of them all, in place of the page it was on"
@@ -425,7 +456,8 @@
     ],
     "The model that is offered": [
       "daemon/tests/dom/new_thread.test.tsx: the new thread page offers the character's default model and its effort, not the open thread's, and what is chosen there is the new thread's, then forgotten for the next one",
-      "daemon/tests/dom/new_thread.test.tsx: a new thread in a project starts from the project's model and effort, an effort the model doesn't offer gives way to the model's own, and the picker goes back to the project's model"
+      "daemon/tests/dom/new_thread.test.tsx: a new thread in a project starts from the project's model and effort, an effort the model doesn't offer gives way to the model's own, and the picker goes back to the project's model",
+      "daemon/tests/browser/threads.e2e.ts: New thread opens an empty page where its model can be chosen, and the first message there makes the thread on that model, opens it with the reply, and the thread is named from that message"
     ],
     "Choosing a model for the new thread": [
       "daemon/tests/dom/new_thread.test.tsx: the new thread page offers the character's default model and its effort, not the open thread's, and what is chosen there is the new thread's, then forgotten for the next one"
@@ -450,11 +482,13 @@
       "daemon/tests/browser_notifications.test.ts: uses the page's own window and notifications by default, the latter only in a secure page"
     ],
     "The daemon can't take the browser's pushes": [
-      "daemon/tests/browser_web_push.test.ts: a daemon that can't take the subscription leaves the switch where it was, no longer busy, and says why"
+      "daemon/tests/browser_web_push.test.ts: a daemon that can't take the subscription leaves the switch where it was, no longer busy, and says why",
+      "daemon/tests/dom/settings_pages.test.tsx: in a browser the switch turns pushes to it on and off, and is held while one is in hand"
     ],
     "Only the newest one of a thread stays": [
       "daemon/tests/browser_web_push.test.ts: shows every push as a notification with Shore's icon, in place of the one before it about the same, also while Shore is open",
-      "daemon/tests/browser_notifications.test.ts: is shown as it was sent, with its picture, in place of the one before it about the same"
+      "daemon/tests/browser_notifications.test.ts: is shown as it was sent, with its picture, in place of the one before it about the same",
+      "daemon/tests/web_push.test.ts: a page says whether a thread is in front in it, and what the daemon shows goes to the connected pages and the subscribed browsers alike, with where it leads and what takes its place"
     ],
     "The thread is read while Shore is open on the device": [
       "daemon/tests/dom/state.test.ts: shows what the daemon notifies of, unless its thread is in front, and takes it away once the thread is read on any device",
@@ -493,18 +527,22 @@
       "daemon/tests/dom/route.test.ts: Back and Forward show the page they lead to, whichever way the browser says so"
     ],
     "Choosing what a page shows is not a step to go back through": [
-      "daemon/tests/dom/route.test.ts: knows a route put in place of the current one at once, at the path it is given, without a new history entry"
+      "daemon/tests/dom/route.test.ts: knows a route put in place of the current one at once, at the path it is given, without a new history entry",
+      "daemon/tests/dom/projects_page.test.tsx: a folder's chip shows only its projects and keeps that in the address, and any name there that isn't a folder shows them all"
     ],
     "Shore's plain address opens where this browser last was": [
       "daemon/tests/browser_small_modules.test.ts: an address that names no thread starts where this browser last was, and one that names a thread or another page is kept to",
-      "daemon/tests/dom/shell.test.tsx: the address last open is kept for the next visit"
+      "daemon/tests/dom/shell.test.tsx: the address last open is kept for the next visit",
+      "daemon/tests/browser/chat.e2e.ts: going quickly through the threads by keyboard keeps the connection, and Shore opens again on the last one"
     ],
     "An address that names something Shore doesn't have": [
-      "daemon/tests/dom/shell.test.tsx: an address naming a thread or character that isn't there says so once, and an address that names neither says nothing"
+      "daemon/tests/dom/shell.test.tsx: an address naming a thread or character that isn't there says so once, and an address that names neither says nothing",
+      "daemon/tests/swp_handshake.test.ts: a history for a character opens the thread asked for when it has one, else its usual one, and names the model that thread uses"
     ],
     "An address whose character can't be used": [
       "daemon/tests/local_peer.test.ts: whose conversation can't be loaded is attached without a character, and told why",
-      "daemon/tests/daemon_run.test.ts: one with a mistake in its own config is held back, with the reason, while the others work, and is there again once it is corrected"
+      "daemon/tests/daemon_run.test.ts: one with a mistake in its own config is held back, with the reason, while the others work, and is there again once it is corrected",
+      "daemon/tests/dom/chat_topbar.test.tsx: with no character open the chat asks for one to be chosen, or to be made when there are none"
     ],
     "The tab's title says what is open and how much is unread": [
       "daemon/tests/dom/shell.test.tsx: the tab title names the thread and character, the new-thread page, Activity, Archived, a project's page or settings, counts the unread replies the daemon counts, and goes back to Shore when the shell closes"
@@ -533,13 +571,15 @@
     ],
     "The newest wakes come first, 30 at a time": [
       "daemon/tests/dom/pages.test.tsx: shows thirty wakes at first and thirty more each time Show older is pressed, which leaves the focus on the first of those, and starts over for another list",
-      "daemon/tests/dom/pages.test.tsx: lists every wake there was newest first, with when, whether it wrote to you, its name if it has one, where, and what its reminder says, and opens one"
+      "daemon/tests/dom/pages.test.tsx: lists every wake there was newest first, with when, whether it wrote to you, its name if it has one, where, and what its reminder says, and opens one",
+      "daemon/tests/dom/pages.test.tsx: says which wake is still running, which is neither quiet nor one that wrote yet"
     ],
     "Activity is narrowed to one project": [
       "daemon/tests/dom/pages.test.tsx: can be narrowed to one project, or to what is in none, which goes for every list, its counts and its address"
     ],
     "A new reminder is shown in the list it went to": [
-      "daemon/tests/dom/pages.test.tsx: a new one is shown in the list it went to, in the project it was made in when only that one is shown"
+      "daemon/tests/dom/pages.test.tsx: a new one is shown in the list it went to, in the project it was made in when only that one is shown",
+      "daemon/tests/dom/pages.test.tsx: a new one starts an hour from now, needs a note and a time, sends a folder only with a check, and says it is scheduled"
     ],
     "A hidden thread is shown again": [
       "daemon/tests/dom/pages.test.tsx: lists the hidden threads, latest message first, with their project, age and what is new in them, opens one, and puts one back in the sidebar"
@@ -558,7 +598,8 @@
   "palette_and_keyboard.feature": {
     "Going back to the thread before": [
       "daemon/tests/dom/palette.test.tsx: Enter on the switcher as it opens goes back to the thread visited before this one",
-      "daemon/tests/browser_recent.test.ts: the visit before this one is the last other thread opened, on any character, and staying put changes nothing"
+      "daemon/tests/browser_recent.test.ts: the visit before this one is the last other thread opened, on any character, and staying put changes nothing",
+      "daemon/tests/dom/shell.test.tsx: the sidebar's search opens the switcher, where Enter goes back to the thread open before this one"
     ],
     "Before anything is typed": [
       "daemon/tests/dom/palette.test.tsx: with nothing typed the commands are under headings, after no more than six threads, and the ones with a shortcut show its first key",
@@ -591,7 +632,10 @@
     "Shortcuts that work anywhere": [
       "daemon/tests/dom/keyboard.test.tsx: what is done to the open thread has a key, which works while typing",
       "daemon/tests/dom/keyboard.test.tsx: a key goes to the sidebar, at the open thread, showing it first if it is hidden, and back again",
-      "daemon/tests/browser_shortcuts.test.ts: each action has its own combination, and an extra modifier makes it something else"
+      "daemon/tests/browser_shortcuts.test.ts: each action has its own combination, and an extra modifier makes it something else",
+      "daemon/tests/dom/shell.test.tsx: the shortcuts open the palette, a new thread, settings and the keyboard help, and focus the message box",
+      "daemon/tests/dom/keyboard.test.tsx: pinning a thread says what was done, and undoes it when it is already so",
+      "daemon/tests/dom/keyboard.test.tsx: a dialog's own key closes it again, and goes no further"
     ],
     "Going through the threads": [
       "daemon/tests/browser/chat.e2e.ts: Alt and the arrows follow the sidebar as it is shown, pinned threads first and then the latest, or by project, where a new message in a project's thread lights its row, or its project's row when that is folded",
@@ -599,13 +643,15 @@
     ],
     "Going to the next unread thread": [
       "daemon/tests/browser_thread_order.test.ts: the next unread thread is looked for in every thread: the ones on screen, then the rest newest first, the archived last",
-      "daemon/tests/browser_shortcuts.test.ts: the next unread thread is found going forward and around, never the current one"
+      "daemon/tests/browser_shortcuts.test.ts: the next unread thread is found going forward and around, never the current one",
+      "daemon/tests/dom/shell.test.tsx: Alt, Shift and Down open the next thread with unread messages, or say there is none"
     ],
     "Acting on a thread from its row": [
       "daemon/tests/dom/keyboard.test.tsx: with a thread's row focused in the sidebar, the keys that file a thread act on that one, and the rest on the open one"
     ],
     "Typing wins over shortcuts": [
-      "daemon/tests/browser_shortcuts.test.ts: while typing, only a chord with Control, Command or Alt in it, or a function key, is a shortcut"
+      "daemon/tests/browser_shortcuts.test.ts: while typing, only a chord with Control, Command or Alt in it, or a function key, is a shortcut",
+      "daemon/tests/dom/shell.test.tsx: the help key is a key typed into a box while typing, and other keys are left to the page"
     ],
     "Letters typed outside the message box": [
       "daemon/tests/dom/keyboard.test.tsx: a letter typed with nothing selected goes to the message box, and keys that scroll go to what scrolls"
@@ -620,14 +666,18 @@
     "Giving a shortcut other keys": [
       "daemon/tests/dom/keyboard.test.tsx: the list of shortcuts shows the keys as they are now, leaves out the ones with none, and leads to changing them",
       "daemon/tests/browser_shortcuts.test.ts: follow the keys the user chose, and leave the message box's keys to it",
-      "daemon/tests/dom/settings_keyboard.test.tsx: changing a shortcut waits for a key, takes the first one pressed with its modifiers, and keeps it for every browser"
+      "daemon/tests/dom/settings_keyboard.test.tsx: changing a shortcut waits for a key, takes the first one pressed with its modifiers, and keeps it for every browser",
+      "daemon/tests/dom/shell.test.tsx: the shortcuts follow the keys the user chose, so a moved key works and the one it left does nothing",
+      "daemon/tests/dom/palette.test.tsx: with nothing typed the commands are under headings, after no more than six threads, and the ones with a shortcut show its first key"
     ],
     "Keys that another shortcut has": [
-      "daemon/tests/browser_shortcuts.test.ts: takes the keys from any other shortcut that had them, and says which"
+      "daemon/tests/browser_shortcuts.test.ts: takes the keys from any other shortcut that had them, and says which",
+      "daemon/tests/dom/settings_keyboard.test.tsx: changing a shortcut waits for a key, takes the first one pressed with its modifiers, and keeps it for every browser"
     ],
     "Keys that can't be given": [
       "daemon/tests/browser_shortcuts.test.ts: can't use Enter anywhere, or a key that types text in the message box",
-      "daemon/tests/dom/settings_keyboard.test.tsx: a key that can't be a shortcut there is refused with the reason, and the page keeps waiting for another"
+      "daemon/tests/dom/settings_keyboard.test.tsx: a key that can't be a shortcut there is refused with the reason, and the page keeps waiting for another",
+      "daemon/tests/dom/settings_keyboard.test.tsx: a shortcut can be left with no key, a change can be called off, and Reset all puts back every first key"
     ],
     "Going back to the first keys": [
       "daemon/tests/dom/settings_keyboard.test.tsx: a shortcut can be left with no key, a change can be called off, and Reset all puts back every first key"
@@ -648,7 +698,8 @@
       "daemon/tests/dom/message_body.test.tsx: pictures a tool gave back are shown in the open chip, numbered after the tool, and open full size"
     ],
     "A video in a reply": [
-      "daemon/tests/browser/chat.e2e.ts: a sent video plays in the browser's own player at a size its controls fit however small the clip, a click pauses it and the next reply leaves it paused where it was, and it keeps inside the column on the narrowest phone and under the height of a short window"
+      "daemon/tests/browser/chat.e2e.ts: a sent video plays in the browser's own player at a size its controls fit however small the clip, a click pauses it and the next reply leaves it paused where it was, and it keeps inside the column on the narrowest phone and under the height of a short window",
+      "daemon/tests/dom/markdown.test.tsx: a sent video has the browser's own player controls and loops inline without sound, which is what lets a phone start it without being asked"
     ],
     "A sound in a reply": [
       "daemon/tests/browser/chat.e2e.ts: sent audio waits under its name to be started, plays on when the next reply comes, and keeps inside the column on the narrowest phone"
@@ -664,7 +715,8 @@
     "The pictures and videos of a thread": [
       "daemon/tests/dom/gallery.test.tsx: the images dialog shows each picture and video in the current context, and leaves out a picture it has nothing to show for",
       "daemon/tests/dom/gallery.test.tsx: an image opens large with a way to download it, Previous and Next step through the rest, and Close goes back to all of them before closing the dialog",
-      "daemon/tests/browser_media.test.ts: lists attached pictures with their best caption, sent ones with their full size, then inline and live ones, and no audio"
+      "daemon/tests/browser_media.test.ts: lists attached pictures with their best caption, sent ones with their full size, then inline and live ones, and no audio",
+      "daemon/tests/dom/chat_topbar.test.tsx: Images… in the thread menu shows every picture and video of the thread"
     ],
     "The pictures of an earlier segment": [
       "daemon/tests/dom/gallery.test.tsx: in an archived segment the dialog shows only the segment's images, and loads earlier ones a page at a time"
@@ -694,7 +746,8 @@
     ],
     "A folder keeps its place under a new name": [
       "daemon/tests/dom/projects_page.test.tsx: a folder's menu makes a project in it, renames it, or removes it and keeps its projects",
-      "daemon/tests/dom/state.test.ts: keep their place when renamed, once if the new name is there already, and only under that character"
+      "daemon/tests/dom/state.test.ts: keep their place when renamed, once if the new name is there already, and only under that character",
+      "daemon/tests/dom/sidebar_threads.test.tsx: a pinned folder leads the pinned projects with how many are in it, opens on the Projects page as the place shown, and has the menu it has there"
     ],
     "Removing a folder leaves its projects": [
       "daemon/tests/dom/projects_page.test.tsx: a folder is pinned to the sidebar from beside its chip or from its menu, whatever its letters, and removing it takes its pin",

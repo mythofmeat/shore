@@ -119,6 +119,10 @@ describe("the appearance page", () => {
     await click(view.host.querySelector(`[aria-label='${NOTIFY}']`));
     await settle();
     expect([enable.mock.calls.length, disable.mock.calls.length]).toEqual([1, 0]);
+    enable.mockRejectedValueOnce(new Error("Shore can't send to that address"));
+    await click(view.host.querySelector(`[aria-label='${NOTIFY}']`));
+    await settle();
+    expect([checked(view.host, NOTIFY), state.workspace.getSnapshot().error]).toEqual(["false", "Shore can't send to that address"]);
     await view.unmount();
 
     snapshot = { status: "on", busy: false };
@@ -126,7 +130,7 @@ describe("the appearance page", () => {
     expect([checked(on.host, NOTIFY), notifyDescription(on.host)]).toEqual(["true", base]);
     await click(on.host.querySelector(`[aria-label='${NOTIFY}']`));
     await settle();
-    expect([enable.mock.calls.length, disable.mock.calls.length]).toEqual([1, 1]);
+    expect([enable.mock.calls.length, disable.mock.calls.length]).toEqual([2, 1]);
     await on.unmount();
 
     snapshot = { status: "blocked", busy: true };

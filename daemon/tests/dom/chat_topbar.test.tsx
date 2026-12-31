@@ -3,7 +3,7 @@ import { expect, spyOn, test } from "bun:test";
 import type { ThreadView } from "../../src/protocol/operations.ts";
 import type { ChromeSnapshot } from "../../src/browser/workspace.ts";
 import { useApp } from "./app.ts";
-import { acting, button, click, mount } from "./dom.ts";
+import { acting, button, click, mount, type } from "./dom.ts";
 import { HOLD, replace } from "./daemon.ts";
 
 const app = useApp();
@@ -208,6 +208,17 @@ test("Roll back… in the thread menu asks for the time to roll back to", async 
   expect(wanted).toEqual([{ kind: "rollback" }]);
 });
 
+test("Images… in the thread menu shows every picture and video of the thread", async () => {
+  const view = await chat(await chrome());
+  const images = [...["dot.png", "leaf.png", "lamp.png"].map((path) => ({ path, data: "iVBORw0KGgo=", caption: path })), { path: "walk.mp4", embed: "walk.mp4", data: null, caption: "A walk" }];
+  await acting(() => { app.socket().receive({ type: "history", messages: images.map((image, at) => ({ msg_id: `m_${String(at)}`, role: "assistant", content: "", content_blocks: [], timestamp: "2026-11-27T10:00:00.000Z", images: [image] })), config: {}, revision: (revision += 1), selected_character: "ada", selected_thread: "story" }); });
+  await click(button(view.host, "Thread options"));
+  await click([...view.host.querySelectorAll<HTMLButtonElement>(".topbar [role=menuitem]")].find((item) => item.textContent === "Images…"));
+  await settle();
+  const dialog = document.body.querySelector("dialog");
+  expect([dialog?.querySelector("h2")?.textContent, [...(dialog?.querySelectorAll(".image-thumb") ?? [])].map((thumb) => thumb.getAttribute("aria-label"))]).toEqual(["Images in current context", ["Open dot.png", "Open leaf.png", "Open lamp.png", "Open A walk"]]);
+});
+
 test("a dialog asked for from elsewhere opens over the chat, closes when the thread or character changes, and a chat that is gone stops listening", async () => {
   const { openConversationDialog, CONVERSATION_DIALOG_EVENT } = await import("../../src/browser/app/intents.ts");
   const title = () => document.body.querySelector("dialog h2")?.textContent;
@@ -225,7 +236,7 @@ test("a dialog asked for from elsewhere opens over the chat, closes when the thr
   expect(title()).toBeUndefined();
 
   await view.unmount();
-  const listening = (calls: readonly (readonly unknown[])[]) => calls.filter(([type]) => type === CONVERSATION_DIALOG_EVENT).map(([, listener]) => listener);
+  const listening = (calls: readonly (readonly unknown[])[]) => calls.filter(([name]) => name === CONVERSATION_DIALOG_EVENT).map(([, listener]) => listener);
   expect(listening(added.mock.calls)).not.toEqual([]);
   expect(listening(added.mock.calls).filter((listener) => !listening(removed.mock.calls).includes(listener))).toEqual([]);
 });
@@ -309,4 +320,27 @@ test("with no character open the chat asks for one to be chosen, or to be made w
   expect(made).toBe(1);
   expect(await empty([])).toEqual(["Shore", "Welcome to Shore", "Connect a model provider and create your first character to start chatting.", []]);
   expect(await empty([{ name: "ada" }])).toEqual(["Shore", "Choose a character", undefined, ["Aada"]]);
+  app.answer((request) => request["name"] === "switch_character" ? { character: "bo", changed: false } : undefined);
+  const view = await chat(await chrome({ character: null, thread: null }));
+  const since = app.socket().sent.length;
+  await click([...view.host.querySelectorAll(".character-choices button")].find((each) => each.textContent?.endsWith("bo")));
+  await settle();
+  expect(app.sent(since).filter((request) => request["name"] === "switch_character").map((request) => request["args"])).toEqual([{ name: "bo" }]);
+});
+
+test("what is typed in one thread isn't in another's message box, and is there again on coming back", async () => {
+  const { until } = await import("../support/until.ts");
+  const view = await chat(await chrome());
+  const box = async () => {
+    const shown = () => view.host.querySelector<HTMLTextAreaElement>("#message-composer");
+    await until(() => shown()?.disabled === false, "the draft loading");
+    return shown();
+  };
+  await type(await box(), "Water the beans");
+  await view.rerender(await chrome({ thread: "side" }));
+  expect((await box())?.value).toBe("");
+  await view.rerender(await chrome());
+  expect((await box())?.value).toBe("Water the beans");
+  await type(await box(), "");
+  await settle();
 });

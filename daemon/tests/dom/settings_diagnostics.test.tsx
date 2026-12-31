@@ -251,9 +251,13 @@ describe("the recent requests", () => {
     const { DiagnosticsPage } = await import("../../src/browser/settings/Diagnostics.tsx");
     const view = await mount(<DiagnosticsPage state={{ ...app.state().workspace.getSnapshot(), character: null, status: "ready" }} />);
     await settle();
-    const seen = () => [...view.host.querySelectorAll(".archive")].map((each) => [each.querySelector(".setting-description")?.textContent, each.querySelector("button")?.textContent ?? null]);
+    const seen = () => [...view.host.querySelectorAll(".archive")].map((each) => [each.querySelector(".status-text")?.textContent, each.querySelector(".setting-description")?.textContent, each.querySelector("button")?.textContent ?? null]);
     const when = formatTime(new Date(started).toISOString());
-    expect(seen()).toEqual([[`ada / story · ${when}`, null], [`ada · ${when}`, "Acknowledge"], [`Daemon · ${when} · result too large to store`, "Dismiss"]]);
+    expect(seen()).toEqual([
+      ["Still running", `ada / story · ${when}`, null],
+      ["Outcome unknown: connection dropped before completion. Verify the affected thread or setting before retrying.", `ada · ${when}`, "Acknowledge"],
+      ["Completed", `Daemon · ${when} · result too large to store`, "Dismiss"],
+    ]);
     const before = asked.length;
     await click(button(view.host, "Dismiss"));
     await settle();

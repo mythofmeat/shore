@@ -149,11 +149,14 @@ describe("the Projects page", () => {
     const { navigate } = await import("../../src/browser/app/route.ts");
     const view = await page({ projects: [project("boat", { folder: "making" }), project("comic", { folder: "Making" }), project("chess", { folder: "games" }), project("loose"), project("attic", { folder: "old", archived: ARCHIVED })] });
     const all = ["boat", "chess", "comic", "loose"];
+    const pushed = spyOn(history, "pushState");
+    app.restores.push(() => { pushed.mockRestore(); });
     expect([view.chips(), view.names(), view.host.querySelector("[aria-label^='Options for folder']") === null]).toEqual([[["All 4", "true"], ["games 1", "false"], ["making 2", "false"]], all, true]);
     await click(button(view.host, "making 2"));
     expect([location.hash, view.chips().map(([, on]) => on), view.names(), view.text(".pg-sub")]).toEqual(["#projects/making", ["false", "false", "true"], ["boat", "comic"], ["2 projects are idle."]]);
     await click(button(view.host, "All 4"));
     expect([location.hash, view.names()]).toEqual(["#projects", all]);
+    expect(pushed.mock.calls.length, "Back leads to where the page was opened from, not through the folders").toBe(0);
     await acting(() => { navigate({ view: "projects", folder: "MAKING" }); });
     expect(view.names()).toEqual(["boat", "comic"]);
     await acting(() => { navigate({ view: "projects", folder: "old" }); });
