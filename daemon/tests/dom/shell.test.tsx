@@ -487,6 +487,41 @@ test("an address naming a thread or character that isn't there says so once, and
   expect(await said(START)).toEqual([[], 0]);
 });
 
+test("an address naming a character that isn't there opens the one last open here, or else the first, and says so, but one that can't be used is left for the user to choose from", async () => {
+  const { PLACE_KEY, workspace } = await import("../../src/browser/app/state.ts");
+  const { toasts } = await import("../../src/browser/ui/toast.tsx");
+  const opened: string[][] = [];
+  const spies = [
+    spyOn(workspace, "openCharacter").mockImplementation((name) => { opened.push([name]); return Promise.resolve(); }),
+    spyOn(workspace, "openThreadIn").mockImplementation((name, thread) => { opened.push([name, thread]); return Promise.resolve(); }),
+  ];
+  app.restores.push(() => { for (const spy of spies) spy.mockRestore(); });
+  const at = async (path: string, last: string | null, over: Partial<ChromeSnapshot> = {}) => {
+    opened.length = 0;
+    history.replaceState(null, "", path);
+    if (last !== null) localStorage.setItem(PLACE_KEY, last);
+    const nobody = { character: null, thread: null, threads: [], characters: [{ name: "ada" }, { name: "bo" }], ...over };
+    const view = await shell({ ...nobody, status: "connecting" });
+    const early = opened.length;
+    await view.rerender(nobody);
+    await view.rerender({ ...nobody, status: "reconnecting" });
+    await view.rerender(nobody);
+    const asked = [...opened];
+    await view.rerender({ ...nobody, character: "bo", thread: "notes" });
+    const said = toasts.getSnapshot().map((toast) => toast.text);
+    await view.unmount();
+    localStorage.removeItem(PLACE_KEY);
+    return [early, asked, said];
+  };
+  const missing = ["Character “cal” not found; opened bo instead."];
+  expect(await at("/workspace/cal/notes", "/workspace/bo/notes")).toEqual([0, [["bo", "notes"]], missing]);
+  expect(await at("/workspace/cal/notes", "/workspace/cal/notes")).toEqual([0, [["ada"]], missing]);
+  expect(await at("/workspace/cal/notes", null)).toEqual([0, [["ada"]], missing]);
+  expect((await at("/workspace/cal/notes", null, { characters: [] }))[1]).toEqual([]);
+  expect((await at("/workspace/bo/notes", "/workspace/ada/story"))[1]).toEqual([]);
+  expect((await at("/workspace", null))[1]).toEqual([]);
+});
+
 test("the first address the shell sees is replaced, not added to the history", async () => {
   history.replaceState(null, "", "/workspace");
   const pushed = spyOn(history, "pushState");

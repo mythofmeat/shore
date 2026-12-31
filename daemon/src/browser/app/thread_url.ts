@@ -1,17 +1,31 @@
 import { useEffect, useRef } from "react";
 import { threadInPath, threadPath, type ThreadPlace } from "../../util/thread_address.ts";
-import { writeStored } from "../stored.ts";
+import { readStored, writeStored } from "../stored.ts";
 import { perform, PLACE_KEY, workspace } from "./state.ts";
 import { toasts } from "../ui/toast.tsx";
 import { noteVisit } from "./recent.ts";
+import type { ChromeSnapshot } from "../workspace.ts";
 
 function sayWhatIsMissing(asked: ThreadPlace | undefined, character: string, thread: string | null): void {
   if (asked === undefined) return;
   toasts.show(asked.character === character ? `Thread “${asked.thread}” not found for ${character}; opened ${thread ?? "main"} instead.` : `Character “${asked.character}” not found; opened ${character} instead.`, "error");
 }
 
-export function useThreadUrl(character: string | null, thread: string | null, settled: boolean): void {
+export function useThreadUrl({ character, thread, characters, opening, status }: Pick<ChromeSnapshot, "character" | "thread" | "characters" | "opening" | "status">): void {
+  const settled = opening === null;
   const shown = useRef<string | null>(null);
+  const looked = useRef(false);
+  useEffect(() => {
+    if (status !== "ready" || looked.current) return;
+    looked.current = true;
+    const there = (place: ThreadPlace | undefined) => characters.some((each) => each.name === place?.character);
+    const asked = threadInPath(location.pathname);
+    if (character !== null || asked === undefined || there(asked)) return;
+    const last = threadInPath(readStored(PLACE_KEY) ?? "");
+    const [first] = characters;
+    if (last !== undefined && there(last)) perform(() => workspace.openThreadIn(last.character, last.thread));
+    else if (first !== undefined) perform(() => workspace.openCharacter(first.name));
+  }, [status]);
   useEffect(() => {
     if (character === null || !settled) return;
     noteVisit(character, thread ?? "main");

@@ -103,7 +103,7 @@ export function Shell({ state }: { state: ChromeSnapshot }) {
     workspace.dismissError();
   }, [state.error]);
   useFileDrop(undefined);
-  useThreadUrl(state.character, state.thread, state.opening === null);
+  useThreadUrl(state);
   const shownThread = state.threads.find((thread) => thread.id === state.thread);
   const place = shownThread === undefined ? state.thread ?? "main" : threadLabel(shownThread);
   useEffect(() => {

@@ -410,7 +410,8 @@
     "Narrowing or widening the list": [
       "daemon/tests/dom/models.test.tsx: the picker asks for favorites alone or hidden models too, says when there are no favorites, and says why the models couldn't be listed until a listing works",
       "daemon/tests/model_commands.test.ts: favorites are marked, shown when hidden, listed alone when asked, and found even where the catalog doesn't walk",
-      "daemon/tests/model_commands.test.ts: shows each provider's models, keeps hidden ones back unless asked, and counts them"
+      "daemon/tests/model_commands.test.ts: shows each provider's models, keeps hidden ones back unless asked, and counts them",
+      "daemon/tests/dom/models.test.tsx: Favorites leaves only the starred models, without the one in use when it has no star, and the keys then start at the top"
     ],
     "Marking a favorite": [
       "daemon/tests/dom/models.test.tsx: a star changes at once and is saved, with its row staying where it is, and a star that can't be saved goes back and says why"
@@ -537,7 +538,8 @@
     ],
     "An address that names something Shore doesn't have": [
       "daemon/tests/dom/shell.test.tsx: an address naming a thread or character that isn't there says so once, and an address that names neither says nothing",
-      "daemon/tests/swp_handshake.test.ts: a history for a character opens the thread asked for when it has one, else its usual one, and names the model that thread uses"
+      "daemon/tests/swp_handshake.test.ts: a history for a character opens the thread asked for when it has one, else its usual one, and names the model that thread uses",
+      "daemon/tests/dom/shell.test.tsx: an address naming a character that isn't there opens the one last open here, or else the first, and says so, but one that can't be used is left for the user to choose from"
     ],
     "An address whose character can't be used": [
       "daemon/tests/local_peer.test.ts: whose conversation can't be loaded is attached without a character, and told why",
