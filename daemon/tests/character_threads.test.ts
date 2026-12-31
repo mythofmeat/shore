@@ -2,6 +2,8 @@ import { afterAll, afterEach, expect, setSystemTime, spyOn, test } from "bun:tes
 
 import { writeReminders } from "../src/engine/reminders.ts";
 import { NotificationService } from "../src/notifications.ts";
+import type { ThreadListing } from "../src/protocol/operations.ts";
+import type { ServerMessage } from "../src/protocol/server.ts";
 import { restoreTestEnv } from "./support/env.ts";
 import { T0, withCharacter } from "./support/character_world.ts";
 import { shellCall } from "./support/self.ts";
@@ -18,6 +20,28 @@ test("a thread the character starts with only its first message is named by the 
     await until(() => record()?.label !== undefined, "the thread being named");
     expect(record()?.auto_label).toBe(true);
     expect(fromReplies.filter((event) => event.type === "threads_changed" && event.thread === "plant-the-garlic-before-the").length, "once for the thread, once for its name").toBe(2);
+  });
+});
+
+test("a thread the user makes with a title is listed under it in its project, and keeps it once the character has replied", async () => {
+  await withCharacter(async ({ command, say, script }) => {
+    script.title = "By the model";
+    await command("create_project", { name: "House" });
+    const shown = (listing: ServerMessage) => (listing as unknown as { data: ThreadListing }).data.threads.filter((each) => each.id === "garden").map((each) => [each.label, each.project, each.turns]);
+    expect(shown(await command("create_thread", { name: "garden", label: "The garden", project: "house" }))).toEqual([["The garden", "house", 0]]);
+    await say("what goes in first?", "garden");
+    await Bun.sleep(20);
+    expect([shown(await command("list_threads", {})), script.titles.length]).toEqual([[["The garden", "house", 1]], 0]);
+  });
+});
+
+test("a message in a thread is answered by its project's model with the thread's own effort, and with the project's effort where the thread has none", async () => {
+  await withCharacter(async ({ command, say, script }) => {
+    await command("create_project", { name: "House", model: "pinned", effort: "low" });
+    for (const name of ["garden", "roof"]) await command("create_thread", { name, project: "house" });
+    await command("thread_effort", { name: "garden", effort: "high" });
+    for (const thread of ["garden", "roof", "main"]) await say("what goes in first?", thread);
+    expect(script.replies.map((request) => [request.model, request.provider_options?.reasoning_effort])).toEqual([["claude-pinned", "high"], ["claude-pinned", "low"], ["claude-fixture", undefined]]);
   });
 });
 

@@ -180,6 +180,7 @@ test("a thread's model and effort can be set together, the effort checked agains
     expect(await set({ model: "measured" }), "one not named stays").toEqual(["anthropic:claude-measured", "max"]);
     expect(await set({ model: "measured", effort: "low" })).toEqual(["anthropic:claude-measured", "low"]);
     expect([await set({ model: null, effort: "max" }), own()], "the project's model is the one it would run").toEqual([refused, ["anthropic:claude-measured", "low"]]);
+    expect(await set({}), "with neither named the model is taken back and the effort stays").toEqual([undefined, "low"]);
     expect(await set({ model: null, effort: "high" })).toEqual([undefined, "high"]);
     expect(await set({ model: "", effort: " " })).toEqual([undefined, undefined]);
     await set({ model: "fixture", effort: "max" });

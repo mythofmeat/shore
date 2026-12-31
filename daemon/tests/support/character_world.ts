@@ -107,7 +107,7 @@ export function scriptedProvider(script: Script): SidecarProvider {
         if (held !== undefined) {
           script.held = undefined;
           held.started.resolve();
-          await held.release.promise;
+          await heldUntilCut(held, script, signal);
         }
         const replyTool = script.replyTool;
         script.replyTool = undefined;

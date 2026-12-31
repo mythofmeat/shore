@@ -379,7 +379,8 @@ describe("forking a thread", () => {
     const root = await freshDataDir();
     await seed(root, "ada", "main", [user("u1", "first"), assistant("a1", "reply")]);
     expect(await outcomeOf(forkThread(root, "ada", "main", "../escape", { now: () => NOW }))).toThrow("invalid thread id");
-    expect(await outcomeOf(createThread(root, "ada", "../escape", NOW))).toThrow("invalid thread id");
+    for (const id of ["../escape", "two words", "-garden", ".garden"]) expect(await outcomeOf(createThread(root, "ada", id, NOW))).toThrow("invalid thread id");
+    expect((await readThreadsIndex(root, "ada"))?.threads.map((thread) => thread.id)).toEqual(["main"]);
     expect(existsSync(join(root, "ada", "escape"))).toBe(false);
     expect(existsSync(join(root, "escape"))).toBe(false);
   });

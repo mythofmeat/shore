@@ -98,6 +98,7 @@ test("an archived thread is kept to read: the character finds it marked archived
     expect([Number.isNaN(Date.parse(archived.archived ?? "")), archived.label]).toEqual([false, "Beans"]);
     const listed = async () => (await chatLogRows<{ id: string; label: string | null; archived: string | null }>(data, "ada", "SELECT id, label, archived FROM threads")).map((row) => `${row.id} ${String(row.label)}${row.archived === null ? "" : " archived"}`);
     expect(await listed()).toEqual(["main null", "garden Beans archived"]);
+    expect((await chatLogRows<{ text: string }>(data, "ada", "SELECT text FROM messages WHERE thread = 'garden' ORDER BY id")).map((row) => row.text), "what was said in it is still there to find").toEqual(["the beans are up", "reply to: the beans are up"]);
 
     expect(String(await rejectionOf(say("let me in", "garden")))).toBe('ArchivedThreadError: "garden" is archived, so you can read it but not write there. Unarchive it to write to ada there again.');
     expect(await command("thread_pin", { name: "garden", pinned: true })).toMatchObject({ type: "error", message: 'thread "garden" for ada is archived, so it can\'t be pinned; unarchive it first' });

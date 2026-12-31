@@ -17,7 +17,7 @@ import { dispatchCommand } from "../src/handler/commands.ts";
 import { buildCommandPathDeps } from "../src/handler/deps.ts";
 import { buildGenerationRequest } from "../src/handler/setup.ts";
 import { Diagnostics } from "../src/diagnostics.ts";
-import type { GenerateResponse, SidecarProvider, SidecarRequest } from "../src/llm/types.ts";
+import { systemToText, type GenerateResponse, type SidecarProvider, type SidecarRequest } from "../src/llm/types.ts";
 import type { ThreadPromptView } from "../src/protocol/operations.ts";
 import { DEFAULT_HANDSHAKE } from "../src/swp/handshake.ts";
 import { SessionRouter } from "../src/swp/session.ts";
@@ -25,6 +25,7 @@ import { initializeDatabase } from "../src/storage/database.ts";
 import { withStorage } from "../src/storage/store.ts";
 import { characterWorkspace } from "../src/tools/character_workspace.ts";
 import { required } from "../src/util/required.ts";
+import { at, withCharacter } from "./support/character_world.ts";
 import { afterFirstChat } from "./support/chat_world.ts";
 import { restoreTestEnv } from "./support/env.ts";
 import { outcomeOf } from "./support/outcome.ts";
@@ -298,6 +299,39 @@ describe("through the daemon", () => {
       await say("and now?", "story");
       expect(shownParts(later)).toEqual(required(sent.at(-1)));
       expect(await command("thread_prompt_refresh", { name: "story" })).toMatchObject({ type: "command_output", name: "thread_prompt_refresh", data: { thread: "story" } });
+    });
+  });
+
+  test("moving a thread in use into a project, or changing its project's instructions or files, leaves the prompt it is sent with until it is refreshed or has been quiet for long", async () => {
+    await withCharacter(async ({ command, say, script, workspace }) => {
+      await writeFile(join(workspace, "beds.md"), "Beans along the fence.");
+      let minutes = 0;
+      const catchUps: [string, () => Promise<unknown>][] = [
+        ["garden", async () => await command("thread_prompt_refresh", { name: "garden" })],
+        ["roof", async () => { minutes += 120; at(minutes); await Promise.resolve(); }],
+      ];
+      for (const [thread, catchUp] of catchUps) {
+        const project = `${thread}-house`;
+        await command("create_project", { name: project });
+        await command("create_thread", { name: thread });
+        const next = async (): Promise<string> => {
+          await say("what goes in first?", thread);
+          return systemToText(script.replies.at(-1)?.system);
+        };
+        let before = await next();
+        const changes: [change: () => Promise<unknown>, shows: string][] = [
+          [async () => await command("thread_project", { name: thread, project }), `This thread belongs to project "${project}".`],
+          [async () => await command("edit_project", { id: project, instructions: "One bed at a time." }), "One bed at a time."],
+          [async () => await command("edit_project", { id: project, files: ["beds.md"] }), "## beds.md\n\nBeans along the fence."],
+        ];
+        for (const [change, shows] of changes) {
+          expect(await change()).toMatchObject({ type: "command_output" });
+          expect([await next() === before, before.includes(shows)], `${thread}, before it catches up: ${shows}`).toEqual([true, false]);
+          await catchUp();
+          before = await next();
+          expect(before.includes(shows), `${thread}, once it has: ${shows}`).toBe(true);
+        }
+      }
     });
   });
 

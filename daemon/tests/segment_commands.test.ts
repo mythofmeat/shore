@@ -14,6 +14,7 @@ import type { Message } from "../src/engine/types.ts";
 import { archiveAndRetain, priorContext } from "../src/memory/compaction/archive.ts";
 import { historyIndexPath, withHistoryIndexLock } from "../src/memory/history_index.ts";
 import { HistoryIndexService } from "../src/memory/history_index_service.ts";
+import type { SegmentSummary } from "../src/protocol/operations.ts";
 import { initializeDatabase } from "../src/storage/database.ts";
 import { handlesUnder } from "./support/handles.ts";
 import { rejectionOf } from "./support/outcome.ts";
@@ -61,6 +62,23 @@ describe("a thread's segments", () => {
     for (const index of [-1, 1.5, "1"]) {
       expect(await refusal(() => segments(data, "frank", MAIN_THREAD, { action: "show", index: index as number }))).toEqual(["invalid_request", "segment index must be a non-negative integer"]);
     }
+  });
+
+  test("the list says of each when its messages were written, how many turns it holds, its label and note, and whether the character's search leaves it out", async () => {
+    const { data } = await frank();
+    const at = (hour: number): string => `2026-11-03T${String(hour).padStart(2, "0")}:00:00Z`;
+    const wrote = (id: string, text: string, hour: number): Message => ({ ...message(id, text), timestamp: at(hour) });
+    await archive(data, MAIN_THREAD, [wrote("u1", "the lamp", 8), wrote("a1", "lit", 9)]);
+    await archive(data, MAIN_THREAD, [wrote("u2", "the boat", 11), wrote("a2", "leaks", 12), wrote("u3", "and the oars", 13), wrote("a3", "gone", 14)]);
+    await segments(data, "frank", MAIN_THREAD, { action: "exclude", index: 0 });
+    await segments(data, "frank", MAIN_THREAD, { action: "label", index: 1, value: "The boat" });
+    await segments(data, "frank", MAIN_THREAD, { action: "note", index: 1, value: "Buy oars" });
+    const listed = await segments(data, "frank", MAIN_THREAD, {}) as { segments: SegmentSummary[]; count: number };
+    expect(listed.count).toBe(2);
+    expect(listed.segments.map((each) => [each.index, each.first_message_at, each.last_message_at, each.turn_count, each.label, each.note, each.excluded])).toEqual([
+      [0, at(8), at(9), 1, null, null, true],
+      [1, at(11), at(14), 2, "The boat", "Buy oars", false],
+    ]);
   });
 
   test("one excluded can be included again, its label and note are each set alone, cleared with null, and must be text", async () => {

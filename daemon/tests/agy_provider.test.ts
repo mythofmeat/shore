@@ -440,6 +440,31 @@ test("a silent turn agy does not stop when asked is ended by stopping agy once t
   expect(fake.kills).toBe(1);
 });
 
+test("left to itself, a provider gives agy ten seconds to end a reply the user stopped before it stops agy, and ten minutes of silence before it gives a reply up", async () => {
+  const { fake, connection } = open({ turns: [{ steps: [{ hold: true }], ignoreCancel: true }, { steps: [{ hold: true }] }] });
+  const provider = new AgyProvider({ connection });
+  const prompted = (count: number) => (): boolean => fake.received.filter((message) => message.method === "session/prompt").length === count;
+  jest.useFakeTimers();
+  const stop = new AbortController();
+  const stopped = rejectionOf(events(provider.stream(request(), stop.signal)));
+  await settle(prompted(1));
+  stop.abort();
+  jest.advanceTimersByTime(9_999);
+  expect([cancels(fake).length, fake.kills]).toEqual([1, 0]);
+  jest.advanceTimersByTime(1);
+  expect(fake.kills).toBe(1);
+  expect(await stopped).toBeInstanceOf(AbortError);
+
+  const silent = rejectionOf(events(provider.stream(request())));
+  await settle(prompted(2));
+  jest.advanceTimersByTime(599_999);
+  expect(cancels(fake)).toHaveLength(1);
+  jest.advanceTimersByTime(1);
+  expect(cancels(fake)).toHaveLength(2);
+  expect(await silent).toBeInstanceOf(AgyStalled);
+  expect(fake.kills).toBe(2);
+});
+
 test("each word from agy, a note in its log that it is trying a model call again included, gives the turn the whole stall limit again", async () => {
   const gate = Promise.withResolvers<void>();
   const { fake, provider, connection } = open({ turns: [{ steps: [{ pause: gate.promise }, { text: "Hi." }, { hold: true }] }] }, undefined, { stallMs: 1000 });

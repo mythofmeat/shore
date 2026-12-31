@@ -224,7 +224,7 @@ describe("editing a project", () => {
     const archived = withProjectEdit(kept, "garden", { archived: true }, "user", LATER);
     expect([archived.project.archived, archived.changes]).toEqual([LATER, [{ at: LATER, by: "user", archived: true }]]);
     expect(withProjectEdit(kept, "garden", { archived: false }, "user", LATER).changes).toEqual([]);
-    expect(refusal(() => withProjectEdit(archived.index, "garden", { name: "New" }, "user", LATER))?.kind).toBe("archived");
+    for (const edit of [{ name: "New" }, { instructions: "New." }, { files: ["new.md"] }]) expect(refusal(() => withProjectEdit(archived.index, "garden", edit, "user", LATER))?.kind).toBe("archived");
     expect(refusal(() => withProjectEdit(archived.index, "garden", { archived: true }, "user", LATER))?.kind).toBe("archived");
     const back = withProjectEdit(archived.index, "garden", { archived: false, name: "Back" }, "user", NOW);
     expect([back.project.archived, back.project.name, back.changes]).toEqual([undefined, "Back", [{ at: NOW, by: "user", renamed: "Back" }, { at: NOW, by: "user", archived: false }]]);

@@ -15,6 +15,7 @@ import { T0, at, hold, withCharacter } from "./support/character_world.ts";
 import { restoreTestEnv } from "./support/env.ts";
 import { outcomeOf, rejectionOf } from "./support/outcome.ts";
 import { testTmp } from "./support/tmp.ts";
+import { until } from "./support/until.ts";
 
 afterAll(restoreTestEnv);
 afterEach(() => setSystemTime());
@@ -130,13 +131,19 @@ describe("archiving a project", () => {
       await runtime.registry.createThread("ada", "beans", { project: "garden" });
       const held = hold();
       script.held = held;
-      const replying = say("the beans are up", "beans").catch((error: unknown) => error);
+      script.cutOff = true;
+      let stopped = false;
+      const replying = say("the beans are up", "beans").catch((error: unknown) => error).finally(() => { stopped = true; });
       await held.started.promise;
       const archiving = command("edit_project", { id: "garden", archived: true });
-      held.release.resolve();
+      try {
+        await until(() => stopped, "the reply being stopped", 2_000);
+      } finally {
+        held.release.resolve();
+      }
       await replying;
       expect(dataOf<ProjectEdited>(await archiving).threads).toEqual(["beans"]);
-      expect(segments(data, "beans").flatMap(([, said]) => said)[0]).toBe("the beans are up");
+      expect(segments(data, "beans").flatMap(([, said]) => said)).toEqual(["the beans are up"]);
     });
   });
 

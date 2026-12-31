@@ -15,13 +15,14 @@ import { emptyCatalog } from "../src/config/models.ts";
 import { ProviderRegistry } from "../src/config/providers.ts";
 import { HISTORY_DB_FILE, HistoryStore } from "../src/engine/history_store.ts";
 import { MessageStore } from "../src/engine/message_store.ts";
+import { markThreadRead } from "../src/engine/threads.ts";
 import type { Message } from "../src/engine/types.ts";
 import type { GenerateResponse } from "../src/llm/types.ts";
 import { shoreLog } from "../src/log.ts";
 import { priorContext } from "../src/memory/compaction/archive.ts";
 import { tryBeginCompaction } from "../src/memory/compaction/manager.ts";
 import type { HandoverAsk, HandoverDeps } from "../src/memory/compaction/handover.ts";
-import { effectiveConfig, runCompactionPass, type CompactionRunDeps } from "../src/memory/compaction/run.ts";
+import { effectiveConfig, readArchivedSegment, runCompactionPass, type CompactionRunDeps } from "../src/memory/compaction/run.ts";
 import { CompactionError } from "../src/memory/compaction/types.ts";
 import { ensureActivePromptSnapshot, loadActivePromptFile, pendingDeferredEditPaths, queueDeferredEdit } from "../src/memory/deferred_edits.ts";
 import { NO_PRIOR_CONTEXT } from "../src/engine/segments.ts";
@@ -108,6 +109,27 @@ describe("compacting from a command", () => {
     w.config.app.compaction.keep_recent_turns = 2;
     expect(await compact(engine("main"), command(w.config), {})).toMatchObject({ compacted_turns: 2, retained_turns: 0 });
     expect(w.archived("main")).toBe(1);
+  });
+
+  test("as many of the latest turns stay as are normally kept, or as was said, and the older ones move into a segment", async () => {
+    const turns = Array.from({ length: 10 }, (_, at) => [said(`u${String(at)}`, "user", "is the lamp lit"), said(`a${String(at)}`, "assistant", "it is")]);
+    const w = await world({ normal: turns.flat(), five: turns.flat(), none: turns.flat() });
+    w.config.app.compaction.keep_recent_turns = 2;
+    const ids = (messages: readonly Message[]) => messages.map((message) => message.msg_id);
+    for (const [thread, args, archived] of [["normal", {}, 8], ["five", { keep_turns: 5 }, 5], ["none", { keep_turns: 0 }, 10]] as const) {
+      expect(await compact(engine(thread), command(w.config), args)).toMatchObject({ compacted_turns: archived, retained_turns: 10 - archived });
+      expect(ids(readArchivedSegment(w.data, "ada", thread, 0))).toEqual(ids(turns.slice(0, archived).flat()));
+      expect(ids(w.active(thread).split("\n").filter(Boolean).map((line) => JSON.parse(line) as Message))).toEqual(ids(turns.slice(archived).flat()));
+    }
+  });
+
+  test("a reply the user hasn't read stays in the thread when no turns are kept, and everything before it moves into a segment", async () => {
+    const unread = said("d", "assistant", "shut", { timestamp: "2026-11-18T10:05:00.000Z" });
+    const w = await world({ main: [...TALK.slice(0, 3), unread] });
+    markThreadRead(w.data, "ada", "main", Date.parse("2026-11-18T10:01:00.000Z"));
+    expect(await compact(engine("main"), command(w.config), { keep_turns: 0 })).toMatchObject({ compacted_turns: 2, retained_turns: 0 });
+    expect(readArchivedSegment(w.data, "ada", "main", 0).map((message) => message.msg_id)).toEqual(["a", "b", "c"]);
+    expect(w.active("main").split("\n").filter(Boolean)).toEqual([JSON.stringify(unread)]);
   });
 
   test("says why when there is nothing to archive, the thread is already being compacted or the handover can't be written, and archives nothing", async () => {
@@ -238,7 +260,7 @@ describe("an archive", () => {
       return { text: HANDOVER };
     } });
     const refused = await rejectionOf(runCompactionPass("ada", meanwhile("main", (lines) => lines.replaceAll("is the lamp lit", "was the lamp lit")), { thread: "main" }));
-    expect([(refused as CompactionError).kind, w.archived("main")]).toEqual(["changed", 0]);
+    expect([(refused as CompactionError).kind, (refused as CompactionError).message, w.archived("main")]).toEqual(["changed", "Older messages changed during compaction (nothing archived). Try compacting again.", 0]);
     const late = said("e", "user", "one more thing");
     await runCompactionPass("ada", meanwhile("side", (lines) => `${lines}${JSON.stringify(late)}\n`), { thread: "side" });
     expect([w.archived("side"), w.active("side").split("\n").filter(Boolean).map((line) => (JSON.parse(line) as Message).msg_id)]).toEqual([1, ["e"]]);

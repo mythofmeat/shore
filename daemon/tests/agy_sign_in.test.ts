@@ -123,6 +123,7 @@ test("another account is added beside the one in use, under a name of its own wh
   ]);
   await w.agy.connection.session({ systemPrompt: "x" });
   expect(w.agy.startedAs).toStrictEqual(["bea@example.com"]);
+  expect(await readFile(w.configPath, "utf8")).toBe("[providers.agy]\n");
 });
 
 test("a new login is refused when its name can't be one or is taken, and when its account is there already", async () => {

@@ -649,7 +649,7 @@ describe("removing a login", () => {
     const removed = await removeCredential(w.ctx, { provider: "claude_agent", credential: "a@example.com" });
     expect(removed.message).toContain("daemon's default Claude login");
     expect(removed.provider.credentials.map((login) => login.name)).toEqual(["subscription"]);
-    expect(await outcomeOf(removeCredential(w.ctx, { provider: "claude_agent", credential: "subscription" }))).toThrow("cannot be removed by Shore");
+    expect(await outcomeOf(removeCredential(w.ctx, { provider: "claude_agent", credential: "subscription" }))).toThrow("cannot be removed by Shore; run `claude auth logout` on the daemon host to sign out");
   });
 });
 

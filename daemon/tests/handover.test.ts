@@ -6,6 +6,7 @@ import { join } from "node:path";
 import type { LoadedConfig } from "../src/config/loader.ts";
 import { emptyCatalog } from "../src/config/models.ts";
 import { ProviderRegistry } from "../src/config/providers.ts";
+import { createThread } from "../src/engine/threads.ts";
 import type { ContentBlock, Message } from "../src/engine/types.ts";
 import { refusingTools } from "../src/llm/aside.ts";
 import type { GenerationOptions, KeySource } from "../src/llm/generate.ts";
@@ -129,6 +130,17 @@ test("a handover runs as an aside with the thread's own prompt, model, messages,
   const result = typeof tools === "object" ? await tools.runTool({ id: "t", name: "read", input: { file_path: "note.txt" } }) : undefined;
   expect(result?.type === "tool_result" && !result.is_error && typeof result.content === "string" && result.content.includes("lamp oil")).toBe(true);
   expect(Object.keys(second?.options ?? {})).toEqual(["tools"]);
+});
+
+test("a thread with a model of its own is asked for its handover with that model, and one without with the character's", async () => {
+  const config = await world();
+  config.models.chat.set("chat.own", { ...required(config.models.chat.get("chat.fixture")), name: "own", qualifiedName: "chat.own", modelId: "claude-own" });
+  await createThread(config.dirs.data, "ada", "garden", "2026-12-14T10:00:00.000Z", { chat_model: "chat.own" });
+  const asked: string[] = [];
+  for (const thread of ["garden", "main"]) {
+    await writeHandover(config, { ...NO_MCP, env: { [KEY_ENV]: "key" }, generate: async (request) => { asked.push(request.model); return replying([text("Ada lit it.")]); } }, { ...ASK, thread });
+  }
+  expect(asked).toEqual(["claude-own", "claude-fixture"]);
 });
 
 test("a thread with no tools on is asked for its handover without any, nor how many rounds of them it may take", async () => {

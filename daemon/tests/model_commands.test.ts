@@ -32,7 +32,7 @@ async function world(options: Options = {}): Promise<ModelsContext & { configPat
   await writeCache(cachePath(config.dirs.cache, "anthropic"), {
     version: CACHE_VERSION, provider_key: "anthropic", fetched_at: "2026-11-24T00:00:00Z",
     models: [
-      { provider_key: "anthropic", model_id: "claude-w", sdk: "anthropic", discovered_at: "2026-11-24T00:00:00Z", subscription_included: true },
+      { provider_key: "anthropic", model_id: "claude-w", sdk: "anthropic", discovered_at: "2026-11-24T00:00:00Z", subscription_included: true, support: { effort: { supported: true, levels: ["low", "high"] } } },
       { provider_key: "anthropic", model_id: "claude-z", sdk: "anthropic", discovered_at: "2026-11-24T00:00:00Z" },
     ],
   });
@@ -260,7 +260,8 @@ describe("choosing the character's model", () => {
     switchModel(ada, { name: "claude-y" });
     expect(kept()).toEqual(["claude-y", { "anthropic:claude-y": { maxOutputTokens: 9000, reasoningEffort: "max" } }]);
     expect(refusal(() => switchModel(ada, { name: "claude-x", effort: "" })).code).toBe("invalid_request");
-    expect(kept()[0]).toBe("claude-y");
+    expect(refusal(() => switchModel(ada, { name: "claude-w", effort: "max" }))).toEqual({ code: "invalid_request", message: '`reasoning_effort` value "max" is out of domain; allowed: low, high, off' });
+    expect(kept()).toEqual(["claude-y", { "anthropic:claude-y": { maxOutputTokens: 9000, reasoningEffort: "max" } }]);
     switchModel(ada, { name: "claude-z", include_hidden: true, effort: " none " });
     expect(kept(), "a hidden model's too, kept as the setting would be").toEqual(["claude-z", { "anthropic:claude-y": { maxOutputTokens: 9000, reasoningEffort: "max" }, "anthropic:claude-z": { reasoningEffort: "off" } }]);
     switchModel(ada, { name: "claude-z", include_hidden: true, effort: null });

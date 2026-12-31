@@ -274,6 +274,26 @@ describe("a project's files at their limits", () => {
     expect(shown).toEndWith(`## d.md\n\n${full("d")}`);
   });
 
+  test("ones that come to more than 128 KB together are refused with the limit, and the project keeps the files it had", async () => {
+    const full = "a".repeat(32 * 1024);
+    const { config, dirs } = await setup({ files: { "a.md": full, "b.md": full, "c.md": full, "d.md": full, "e.md": "e" } });
+    const registry = await CharacterRegistry.create(config.dirs.config, config.dirs.data, config);
+    await story(dirs.data, ["a.md"]);
+    const user: ProjectsContext = { data: dirs.data, character: "frank", resolveFiles: async (files) => await registry.resolveProjectFiles("frank", files, false), threads: { listed: () => registry.listThreads("frank"), archive: async () => [], unarchive: async () => [] }, now: () => Date.parse(NOW) };
+    expect(await outcomeOf(editProject(user, { id: "story", files: ["a.md", "b.md", "c.md", "d.md", "e.md"] }))).toThrow("total size is 129 KB (max 128 KB for all project files)");
+    expect(readProjects(dirs.data, "frank").projects[0]?.files).toEqual(["a.md"]);
+  });
+
+  test("ones that have grown past 128 KB together are shown up to it, and the character is told which file to read for the rest and which was left out", async () => {
+    const grown = (letter: string) => letter.repeat(30 * 1024);
+    const { dirs, system } = await setup({ files: { "a.md": grown("a"), "b.md": grown("b"), "c.md": grown("c"), "d.md": grown("d"), "e.md": grown("e"), "f.md": "f" } });
+    await story(dirs.data, ["a.md", "b.md", "c.md", "d.md", "e.md", "f.md"]);
+
+    const shown = await system();
+    for (const letter of ["a", "b", "c", "d"]) expect(shown).toContain(`## ${letter}.md\n\n${grown(letter)}\n\n## `);
+    expect(shown).toContain(`## e.md\n\n${"e".repeat(8 * 1024)}\n\n[Truncated: project files limit is 128 KB total; use \`read\` on e.md for the rest.]\n\n## f.md\n\n[Omitted: project files limit is 128 KB total; use \`read\` on f.md to view it.]`);
+  });
+
   test("setting them stops when the request is cancelled, rather than reporting the files it couldn't look for", async () => {
     const { config } = await setup();
     const registry = await CharacterRegistry.create(config.dirs.config, config.dirs.data, config);

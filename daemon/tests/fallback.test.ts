@@ -170,13 +170,14 @@ describe("credential rotation", () => {
   test("a warning is given only by a key that asks for one and only when there is a key to move to", async () => {
     const h = harness({ A: "sk-a", B: "sk-b", C: "sk-c" });
     const refused: LlmError = { kind: "http_status", status: 401, body: "nope" };
+    const refusedLast: LlmError = { kind: "http_status", status: 401, body: "nor this one" };
     expect(await rejectionOf(streamWithCredentialFallback(
       "openrouter",
       [cand("quiet", "A"), cand("loud", "B", true), cand("last", "C", true)],
       h.readEnv,
-      h.attempt({ quiet: refused, loud: refused, last: refused }),
+      h.attempt({ quiet: refused, loud: refused, last: refusedLast }),
       h.hooks,
-    ))).toBe(refused);
+    )), "the failure is what was said of the last key").toBe(refusedLast);
     expect(h.events).toStrictEqual([
       { from: cand("quiet", "A"), to: cand("loud", "B", true), kind: "invalid_key", status: 401, reason: "HTTP 401" },
       { from: cand("loud", "B", true), to: cand("last", "C", true), kind: "invalid_key", status: 401, reason: "HTTP 401", warning: 'openrouter key "loud" was rejected. Continuing with fallback key "last".' },

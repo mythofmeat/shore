@@ -146,7 +146,7 @@ function provider(script: Script): SidecarProvider {
 async function world(run: (chat: ChatWorld, script: Script) => Promise<void>): Promise<void> {
   const script: Script = { calls: [], title: "{\"title\": \"Lamp trip plans\"}" };
   await afterFirstChat({
-    name: "thread-titles", keyEnv: KEY_ENV, provider: provider(script), tools: [],
+    name: "thread-titles", keyEnv: KEY_ENV, provider: provider(script), tools: [], models: ["fixture", "pinned"],
     tune: (app) => { app.chat.display_name = "Mara"; },
   }, async (chat) => { await run(chat, script); });
 }
@@ -166,12 +166,13 @@ const prompted = (call: SidecarRequest | undefined, lead: string) => { const [co
 
 test("a thread made to be named is named once its first reply is saved, from the message and the reply, by its chat model without thinking, and later messages and regenerations leave the name alone", async () => {
   await world(async (chat, script) => {
-    await chat.runtime.registry.createThread("ada", "lamp", { auto_label: true });
+    await chat.runtime.registry.createThread("ada", "lamp", { auto_label: true, chat_model: "chat.pinned" });
     expect(record(chat, "lamp")).toMatchObject({ id: "lamp", auto_label: true });
     await chat.say("Can we plan the lamp trip for Saturday?", "lamp");
     expect(await named(chat, "lamp")).toBe("Lamp trip plans");
     expect(record(chat, "lamp")?.auto_label).toBe(true);
     expect(script.calls.slice(-2).map((call) => call.context?.call_type), "the title is asked for after the reply").toEqual(["message", "label"]);
+    expect([chats(script).at(-1)?.model, asked(script)[0]?.model], "both by the thread's own model").toEqual(["claude-pinned", "claude-pinned"]);
     expect(prompted(asked(script)[0], START)).toEqual(["Mara: Can we plan the lamp trip for Saturday?\nada: The lamp is lit.", true, true]);
     expect(asked(script)[0]?.provider_options).toEqual({ thinking_enabled: false, cache_ttl: "5m" });
 

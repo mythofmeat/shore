@@ -183,6 +183,12 @@ describe("keys", () => {
         `check failed: connection reset${unsaved}`, [bearer("https://openrouter.ai/api/v1/key")], null],
       ["[providers.openrouter]\n", "openrouter", at("/key", () => Response.json({}, { status: 400 })),
         `check failed: provider openrouter: discovery HTTP 400${unsaved}`, [bearer("https://openrouter.ai/api/v1/key")], null],
+      ["[providers.openrouter]\n", "openrouter", at("/key", () => Response.json({ error: { code: "insufficient_quota" } }, { status: 429 })),
+        `openrouter over quota: HTTP 429${unsaved}`, [bearer("https://openrouter.ai/api/v1/key")], null],
+      ["[providers.openrouter]\n", "openrouter", at("/key", () => Response.json({ error: { message: "Too many requests" } }, { status: 429 })),
+        `check failed: provider openrouter: discovery HTTP 429${unsaved}`, [bearer("https://openrouter.ai/api/v1/key")], null],
+      ["[providers.openrouter]\n", "openrouter", at("/key", () => Response.json({ error: { type: "account_rate_limit" } }, { status: 429 })),
+        "works · rate-limited", [bearer("https://openrouter.ai/api/v1/key")], ["rate-limited"]],
       [nano, "mygpt", at("/usage", () => Response.json({ active: true, state: "active" })), "works · 2 models",
         [bearer("https://nano.example/api/subscription/v1/usage"), bearer("https://nano.example/api/v1/models")], ["2 models"]],
       [nano, "mygpt", at("/usage", () => Response.json({}, { status: 401 })), `mygpt rejected: HTTP 401${unsaved}`,
@@ -190,6 +196,7 @@ describe("keys", () => {
       ['[providers.bare]\nsdk = "openai"\n', "bare", () => roster(), "not checked · not checked: provider has no validation endpoint", [], [null]],
     ];
     const outcomes: unknown[] = [];
+    const saved: unknown[] = [];
     for (const [toml, name, answer] of rows) {
       const w = await world(toml, { answer });
       try {
@@ -198,8 +205,10 @@ describe("keys", () => {
       } catch (e) {
         outcomes.push([e instanceof Error ? e.message : String(e), w.seen, null]);
       }
+      saved.push([secretStoreFor(w.session.config.dirs.data).get(name, "work"), w.session.config.providers.get(name)?.keys.map((key) => key.name)]);
     }
     expect(outcomes).toEqual(rows.map(([, , , said, seen, details]) => [said, seen, details]));
+    expect(saved).toEqual(rows.map(([, , , , , details]) => details === null ? [undefined, []] : [SECRET, ["work"]]));
   });
 
   test("a key the provider rejects is not saved", async () => {
@@ -304,6 +313,9 @@ describe("keys", () => {
     expect(empty.message).toContain("from env SHORE_ADMIN_EMPTY_KEY (currently unset)");
     const set = await addCredential(w.ctx, { provider: "openrouter", name: "now", env: "SHORE_ADMIN_SET_KEY" });
     expect(set.message).toContain('Added key "now" to openrouter, from env SHORE_ADMIN_SET_KEY · works');
+    expect(await readFile(w.configPath, "utf8")).toContain('[[providers.openrouter.keys]]\nname = "now"\napi_key_env = "SHORE_ADMIN_SET_KEY"\n');
+    expect(await readFile(w.configPath, "utf8")).not.toContain(SECRET);
+    expect(await outcomeOf(stat(join(w.session.config.dirs.data, "provider_secrets.json"))), "Shore keeps no copy of a key it reads from a variable").toThrow();
     const typed = await addCredential(w.ctx, { provider: "openrouter", name: "typed", secret: SECRET, no_check: true });
     expect(typed.message).toContain('Added key "typed" to openrouter, stored on daemon (…WXYZ) · not checked');
   });

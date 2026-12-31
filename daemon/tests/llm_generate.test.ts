@@ -1,7 +1,7 @@
 import { afterAll, afterEach, describe, expect, spyOn, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 
 import { BudgetBlocked, generate, generateWithCredentialFallback, generateViaStream, resolveModelForRequest, runGeneration, withResolvedCredential, type GenerateDeps, type GenerationOptions } from "../src/llm/generate.ts";
 import { defaultAppConfig, newUsageBudget } from "../src/config/app.ts";
@@ -12,9 +12,11 @@ import { Ledger } from "../src/ledger/store.ts";
 import { closeLedgers } from "../src/ledger/record.ts";
 import { openLedger, rowsIn } from "./support/ledger_fixture.ts";
 import type { GenerateResponse, ProviderOptions, SidecarProvider, SidecarRequest } from "../src/llm/types.ts";
-import { budgetStopIn, describeLlmError, type LlmError } from "../src/llm/errors.ts";
+import { budgetStopIn, describeLlmError, toLlmError, type LlmError } from "../src/llm/errors.ts";
 import type { FallbackEvent } from "../src/llm/fallback.ts";
+import { ClaudeAgentProvider } from "../src/llm/providers/claude_agent.ts";
 import { GeminiProvider } from "../src/llm/providers/gemini.ts";
+import { fakeAgent } from "../src/testing/fake_agent_query.ts";
 import type { ToolPhase } from "../src/tools/execute.ts";
 import { testTmp } from "./support/tmp.ts";
 import { outcomeOf, rejectionOf } from "./support/outcome.ts";
@@ -23,7 +25,7 @@ import { until } from "./support/until.ts";
 import { MissingApiKey } from "../src/llm/request.ts";
 import { isAbortError } from "../src/llm/abort.ts";
 import { configureSecretStore, SecretStore, secretStorePath } from "../src/llm/secret_store.ts";
-import { configureClaudePlanLimits, useClaudeAccount } from "../src/ledger/plan_limits.ts";
+import { claudeLogins, configureClaudePlanLimits, useClaudeAccount } from "../src/ledger/plan_limits.ts";
 import { claudeAccountsRoot } from "../src/llm/claude_accounts.ts";
 import { configureCredentialStanding, credentialStanding } from "../src/llm/credential_standing.ts";
 import { countImageBlocks } from "../src/llm/image_support.ts";
@@ -519,6 +521,27 @@ describe("keys that aren't environment variables", () => {
     expect(await rejectionOf(call())).toEqual(unauthorized());
     expect(seen).toEqual([["", "first@example.com"], ["", "second@example.com"], ["", "second@example.com"]]);
   });
+
+  test("a Claude login stays the one in use, and takes the next message too, when Claude turns a reply down for its limit, for a payment or for a sign-in no longer valid, and only the last lists it as signed out, with the command that signs it in again", async () => {
+    const turnedDown = async (apiError: string): Promise<unknown[]> => {
+      const home = signedIn("first", "second");
+      configureClaudePlanLimits({ home, cacheDir: home });
+      const agent = fakeAgent([{ rounds: [{ blocks: [], apiError }] }, { rounds: [{ blocks: [{ kind: "text", text: "Hello again." }] }] }]);
+      const claude = new ClaudeAgentProvider({ runQuery: agent.query, bookPath: () => join(home, "sessions.json") });
+      const call = () => runGeneration(request({ sdk: "claude_agent", provider_key: "claude_agent", model: "claude-opus" }), { providerKey: "claude_agent" }, deps(claude, { providers: { claude_agent: claude } }));
+      const refused = describeLlmError(toLlmError(await rejectionOf(call())));
+      const listed = claudeLogins().map((login) => [login.account.name, login.in_use, login.signed_out, login.login_command]);
+      const next = await call();
+      return [refused, listed, next.result.content, agent.calls.map(({ options }) => basename(options.env?.["CLAUDE_CONFIG_DIR"] ?? ""))];
+    };
+    const second = ["second@example.com", false, false, undefined];
+    const inUse = ["first@example.com", true, false, undefined];
+    expect(await turnedDown("rate_limit")).toEqual(["HTTP 429: usage limit reached", [inUse, second], "Hello again.", ["first", "first"]]);
+    expect(await turnedDown("billing_error")).toEqual(["HTTP 402: payment required", [inUse, second], "Hello again.", ["first", "first"]]);
+    expect(await turnedDown("authentication_failed")).toEqual([
+      "HTTP 401: authentication failed", [["first@example.com", true, true, "shore provider auth login claude_agent first@example.com"], second], "Hello again.", ["first", "first"],
+    ]);
+  });
 });
 
 describe("how each key is standing", () => {
@@ -531,6 +554,26 @@ describe("how each key is standing", () => {
     await runGeneration(request(), { providerKey: "anthropic" }, deps(recordingProvider([], (attempt) => attempt === 0 ? unauthorized() : ok())));
     expect(credentialStanding("anthropic", "primary")?.standing).toBe("invalid");
     expect(credentialStanding("anthropic", "spare")?.standing).toBe("works");
+  });
+
+  test("a key whose quota or credit is used up, or that is over its own rate limit, hands the same call to the next key at once, and only the first two mark it as over quota, also after a restart", async () => {
+    const outcomes: unknown[] = [];
+    for (const [status, body] of [[429, '{"error":{"code":"insufficient_quota"}}'], [402, "payment required"], [429, '{"error":{"type":"account_rate_limit"}}']] as const) {
+      const dir = mkdtempSync(testTmp("shore-gen-standing-"));
+      configureCredentialStanding(dir);
+      const keys: string[] = [];
+      const { result } = await runGeneration(request(), { providerKey: "anthropic" }, deps(recordingProvider(keys, (attempt) => attempt === 0 ? { kind: "http_status", status, body } : ok())));
+      const standings = () => ["primary", "spare"].map((name) => credentialStanding("anthropic", name)?.standing);
+      const before = standings();
+      configureCredentialStanding(dir);
+      outcomes.push([result.content, keys, before, standings()]);
+    }
+    const moved = ["hello", ["primary-secret", "spare-secret"]];
+    expect(outcomes).toEqual([
+      [...moved, ["over_quota", "works"], ["over_quota", "works"]],
+      [...moved, ["over_quota", "works"], ["over_quota", "works"]],
+      [...moved, [undefined, "works"], [undefined, "works"]],
+    ]);
   });
 
   test("a refusal of the request's own key is reported as a fallback from that key, with no key to move to and no warning asked for", async () => {

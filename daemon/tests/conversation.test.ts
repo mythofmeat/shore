@@ -5,6 +5,7 @@ import { join } from "node:path";
 
 import { alt, deleteMessages, edit, get, historyPage, injectSystem, listAlternatives, log } from "../src/commands/conversation.ts";
 import { CommandError } from "../src/commands/errors.ts";
+import { segments } from "../src/commands/segments.ts";
 import { ConversationEngine } from "../src/engine/conversation.ts";
 import { HISTORY_DB_FILE } from "../src/engine/history_store.ts";
 import { withConversation } from "../src/engine/lifecycle.ts";
@@ -343,6 +344,8 @@ describe("reading the history", () => {
     expect(archived.segment?.index).toBe(0);
     expect(ids(log(engine, { segment: null }).messages)).toEqual(["m_u3"]);
     expect(ids(historyPage(engine, { segment: 0, before: 2 }).messages)).toEqual(["m_u1", "m_a1"]);
+    await segments(data, "ada", "main", { action: "exclude", index: 0 });
+    expect(ids(log(engine, { segment: 0 }).messages), "the user can read one kept from the character's search").toEqual(ids(talk()));
     expect(await refused(() => log(engine, { segment: 3 }))).toBe("not_found: segment 3 not found for ada");
     expect(await refused(() => log(engine, { segment: "0" }))).toBe("invalid_request: segment must be a non-negative integer");
     expect(await refused(() => log(engine, { segment: -1 }))).toBe("invalid_request: segment must be a non-negative integer");

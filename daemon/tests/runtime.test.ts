@@ -625,6 +625,27 @@ describe("a runtime's clocks", () => {
       set.mockRestore();
     }
   });
+
+  test("have a newer agy looked for as the daemon starts, and again each day it runs", async () => {
+    const runtime = await start(await install());
+    const agy = agyConnectionModule.sharedAgyConnection();
+    const update = spyOn(agy, "update").mockResolvedValue();
+    const tidy = spyOn(agy, "tidy").mockResolvedValue();
+    const set = spyOn(globalThis, "setInterval");
+    try {
+      const clocks = startRuntimeClocks(runtime);
+      const daily = set.mock.calls.filter(([, ms]) => ms === 24 * 3_600_000).map(([run]) => run as () => void);
+      await until(() => update.mock.calls.length === 1, "the look for a newer agy as the daemon starts", 3_000);
+      await Bun.sleep(0);
+      for (const run of daily) run();
+      await until(() => update.mock.calls.length === 2, "the look for a newer agy a day later", 3_000);
+      await clocks.stop();
+    } finally {
+      set.mockRestore();
+      tidy.mockRestore();
+      update.mockRestore();
+    }
+  });
 });
 
 describe("a runtime's Claude plan", () => {

@@ -375,6 +375,26 @@ test("archiving a side thread labels the segment it makes", async () => {
   });
 });
 
+test("a thread with a model of its own has its segments labelled by that model, whether it is compacted without a handover, archived or the label is asked for later", async () => {
+  await world(async ({ runtime, command, settled, segments, say, of }) => {
+    await runtime.registry.createThread("ada", "side", { chat_model: "chat.pinned" });
+    const asked = () => of("label").map((request) => request.model);
+    await say("which lamp?", "side");
+    await command("compact", { keep_turns: 0, handover: false }, "side");
+    await settled();
+    expect([segments("side"), asked()]).toEqual([[{ idx: 0, label: "Lighting the lamp" }], ["claude-pinned"]]);
+
+    await say("and the door?", "side");
+    await command("archive_thread", { name: "side" });
+    await settled();
+    expect([segments("side").length, asked()]).toEqual([2, ["claude-pinned", "claude-pinned"]]);
+
+    await command("segments", { action: "label", index: 0, value: null }, "side");
+    expect(await command("segments", { action: "label", index: 0, auto: true }, "side")).toMatchObject({ type: "command_output", data: { skipped: false, segment: { index: 0, label: "Lighting the lamp" } } });
+    expect(asked()).toEqual(["claude-pinned", "claude-pinned", "claude-pinned"]);
+  });
+});
+
 test("a conversation compacted by hand is labelled, from only the turns archived", async () => {
   await world(async ({ command, settled, segments, say, of }) => {
     await say("and the door?");
