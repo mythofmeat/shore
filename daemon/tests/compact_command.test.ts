@@ -117,6 +117,7 @@ describe("compacting from a command", () => {
     w.config.app.compaction.keep_recent_turns = 2;
     const ids = (messages: readonly Message[]) => messages.map((message) => message.msg_id);
     for (const [thread, args, archived] of [["normal", {}, 8], ["five", { keep_turns: 5 }, 5], ["none", { keep_turns: 0 }, 10]] as const) {
+      expect(await compact(engine(thread), command(w.config), { ...args, dry_run: true })).not.toHaveProperty("kept_unread");
       expect(await compact(engine(thread), command(w.config), args)).toMatchObject({ compacted_turns: archived, retained_turns: 10 - archived });
       expect(ids(readArchivedSegment(w.data, "ada", thread, 0))).toEqual(ids(turns.slice(0, archived).flat()));
       expect(ids(w.active(thread).split("\n").filter(Boolean).map((line) => JSON.parse(line) as Message))).toEqual(ids(turns.slice(archived).flat()));

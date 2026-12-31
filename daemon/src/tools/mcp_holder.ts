@@ -74,7 +74,6 @@ export class McpHolder implements McpTools {
       if (registry !== undefined && !kept.has(key)) kept.set(key, registry);
     }
     this.#registries = kept;
-    this.#uses = uses;
   }
 
   #servedBy(servers: McpServers): [string, McpRegistry][] {

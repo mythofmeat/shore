@@ -289,12 +289,14 @@ test("a character's Anthropic cache counts as warm after its last read for as lo
     { at: NOON - HOUR, character: "nova", provider: "anthropic", model: "claude-opus-4-6", read: 500, state: "warm" },
     { at: NOON - HOUR + 1000, character: "ada", provider: "anthropic", model: "claude-opus-4-6", read: 500, state: "warm" },
     { at: NOON - HOUR + 1000, character: "bo", provider: "anthropic", model: "claude-opus-4-6", read: 500, state: "warm", ttl: null },
+    { at: NOON - HOUR, character: "eve", provider: "anthropic", model: "claude-opus-4-6", read: 500, state: "warm", ttl: null },
     { at: NOON - 5 * MINUTE, character: "cy", provider: "anthropic", model: "claude-opus-4-6", read: 500, state: "warm", ttl: "5m" },
     { at: NOON - 5 * MINUTE + 1000, character: "dee", provider: "anthropic", model: "claude-opus-4-6", read: 500, state: "warm", ttl: "5m" },
   ]);
   expect((await summaryOf(path)).cache_health).toEqual([
     { character: "dee", state: "warm", streak: 1 },
     { character: "cy", state: "cold", streak: 1 },
+    { character: "eve", state: "cold", streak: 1 },
     { character: "bo", state: "warm", streak: 1 },
     { character: "ada", state: "warm", streak: 1 },
     { character: "nova", state: "cold", streak: 1 },
