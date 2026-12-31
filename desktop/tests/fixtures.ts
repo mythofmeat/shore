@@ -13,7 +13,7 @@ const ELECTRON = process.env["SHORE_DESKTOP_ELECTRON"] ?? "electron";
 const APP = process.env["SHORE_DESKTOP_APP"] ?? DESKTOP;
 
 export interface Daemon { origin: string; port: number }
-export interface LaunchOptions { address?: string }
+export interface LaunchOptions { address?: string; env?: Record<string, string> }
 export interface Launched { app: ElectronApplication; page: Page; settings(): Promise<{ address: string | null; closeToTray: boolean; zoom: number; window: { width: number; height: number; maximized: boolean } }> }
 
 function environment(overrides: Record<string, string> = {}): Record<string, string> {
@@ -24,14 +24,14 @@ export function electronCommand(profile: string, options: LaunchOptions = {}): {
   const address = options.address === undefined ? [] : [`--address=${options.address}`];
   if (process.platform === "darwin") {
     if (process.env["SHORE_DESKTOP_ELECTRON"] === undefined) throw new Error("Point SHORE_DESKTOP_ELECTRON at a built Shore.app/Contents/MacOS/Shore: on macOS the journeys run the app bundle.");
-    return { command: ELECTRON, args: [`--user-data-dir=${join(profile, "shore-desktop")}`, "--use-mock-keychain", ...address], env: environment() };
+    return { command: ELECTRON, args: [`--user-data-dir=${join(profile, "shore-desktop")}`, "--use-mock-keychain", ...address], env: environment(options.env) };
   }
   const nested = process.env["SHORE_DESKTOP_E2E_DISPLAY"];
   if (nested === undefined || process.env["WAYLAND_DISPLAY"] !== nested) throw new Error("Run the desktop journeys with `bun run test:e2e`: it starts the private KWin session they need.");
   return {
     command: ELECTRON,
     args: ["--ozone-platform=wayland", "--disable-gpu", "--host-resolver-rules=MAP shore.test 127.0.0.1", APP, ...address],
-    env: environment({ XDG_CONFIG_HOME: profile, DISPLAY: "" }),
+    env: environment({ XDG_CONFIG_HOME: profile, DISPLAY: "", ...options.env }),
   };
 }
 
@@ -97,4 +97,13 @@ export async function signIn(page: Page): Promise<void> {
   await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await connected(page);
+}
+
+export async function createCharacter(page: Page, name: string): Promise<void> {
+  await page.locator(".sidebar-character").click();
+  await page.getByRole("menuitem", { name: "New character…" }).click();
+  const dialog = page.getByRole("dialog", { name: "New character" });
+  await dialog.getByLabel("Name").fill(name);
+  await dialog.getByRole("button", { name: "Create", exact: true }).click();
+  await expect(dialog).toBeHidden();
 }

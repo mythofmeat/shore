@@ -3,9 +3,9 @@ import { existsSync, readdirSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { atomicWrite } from "../engine/atomic.ts";
-import { isVideoFile } from "../engine/embeds.ts";
 import { fitLongEdge } from "../llm/image_tokens.ts";
 import { shoreLog } from "../log.ts";
+import { mediaKind } from "../util/media_kind.ts";
 import { characterMediaDir } from "./media.ts";
 
 export const DISPLAY_EDGE = 1600;
@@ -14,10 +14,11 @@ const WEBP_ANIMATION_FLAG = 0x02;
 const SHOWN_AS_IS_BYTES = 1024 * 1024;
 const MOVING_SHOWN_AS_IS_BYTES = 8 * 1024 * 1024;
 export const MAX_SENT_VIDEO_BYTES = 25 * 1024 * 1024;
+export const MAX_SENT_AUDIO_BYTES = 64 * 1024 * 1024;
 
-const EXTENSIONS: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp", "video/mp4": "mp4", "video/webm": "webm" };
+const EXTENSIONS: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp", "video/mp4": "mp4", "video/webm": "webm", "audio/mpeg": "mp3", "audio/mp4": "m4a", "audio/wav": "wav", "audio/flac": "flac" };
 
-export const SENT_PICTURE_FILE = /^[0-9a-f]{64}\.(?:png|jpg|gif|webp|mp4|webm)$/;
+export const SENT_PICTURE_FILE = /^[0-9a-f]{64}\.(?:png|jpg|gif|webp|mp4|webm|mp3|m4a|wav|flac)$/;
 
 export const sentPicturesDir = (data: string, character: string): string => join(characterMediaDir(data, character), "sent");
 
@@ -29,8 +30,8 @@ export function isSentPicture(path: string): boolean {
   return SENT_PICTURE_FILE.test(basename(path)) && basename(dirname(path)) === "sent";
 }
 
-export function isSentVideo(path: string): boolean {
-  return isSentPicture(path) && isVideoFile(path);
+export function isSentMedia(path: string): boolean {
+  return isSentPicture(path) && mediaKind(path) !== "picture";
 }
 
 function isAnimatedPng(bytes: Buffer): boolean {
@@ -96,6 +97,11 @@ export async function keepSentVideo(dir: string, bytes: Buffer, mime: string, fi
   return path;
 }
 
+export async function keepSentAudio(dir: string, bytes: Buffer, mime: string): Promise<string> {
+  if (bytes.length > MAX_SENT_AUDIO_BYTES) throw new Error(`it is ${String(bytes.length)} bytes, over the ${String(MAX_SENT_AUDIO_BYTES)}-byte limit for audio`);
+  return await keepFile(dir, bytes, mime);
+}
+
 export function shownPicturePath(path: string): string {
   const copy = displayCopyPath(path);
   return existsSync(copy) ? copy : path;
@@ -110,8 +116,9 @@ export function findSentPicture(data: string, file: string): string | undefined 
     return undefined;
   }
   for (const character of characters.sort()) {
-    const path = join(sentPicturesDir(data, character), file);
-    if (existsSync(path)) return path;
+    const sent = join(sentPicturesDir(data, character), file);
+    const path = [sent, displayCopyPath(sent)].find((each) => basename(each) === file && existsSync(each));
+    if (path !== undefined) return path;
   }
   return undefined;
 }

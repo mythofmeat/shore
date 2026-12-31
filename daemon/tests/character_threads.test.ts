@@ -23,7 +23,7 @@ test("a thread the character starts with only its first message is named by the 
 
 test("writing in a thread a wake kept to itself brings it out of quiet, and the wake's own reply doesn't", async () => {
   await withCharacter(async ({ runtime, data, script, say }) => {
-    const notified = spyOn(NotificationService.prototype, "notify").mockImplementation(() => {});
+    const notified = spyOn(NotificationService.prototype, "notifyUnread").mockImplementation(() => {});
     try {
       script.closing = "";
       writeReminders(data, "ada", { version: 1, next_id: 2, reminders: [{ id: 1, at: new Date(T0 - 60_000).toISOString(), note: "Look at the sky", created_at: new Date(T0 - 3_600_000).toISOString(), created_by: "character" }] });
@@ -52,7 +52,7 @@ test("making a project and cancelling a reminder from a client tells every clien
 
 test("a project's model is used by every thread in it without a model of its own, wakes included, and is named as where the chat model comes from", async () => {
   await withCharacter(async ({ data, script, say, command, runtime }) => {
-    const notified = spyOn(NotificationService.prototype, "notify").mockImplementation(() => {});
+    const notified = spyOn(NotificationService.prototype, "notifyUnread").mockImplementation(() => {});
     try {
       script.closing = "";
       const made = await command("create_project", { name: "Garden", model: "pinned" });

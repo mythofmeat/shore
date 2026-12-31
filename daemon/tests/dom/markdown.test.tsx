@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
-import type { ReactNode } from "react";
+import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import { firstRender, Markdown, markdownBlocks } from "../../src/browser/markdown.tsx";
-import { Pictures } from "../../src/browser/pictures.tsx";
+import { firstRender, Markdown, markdownBlocks, safeHref } from "../../src/browser/markdown.tsx";
+import { Pictures, unplacedPictures } from "../../src/browser/pictures.tsx";
 
 const html = (text: string) => renderToStaticMarkup(<Markdown text={text} />);
 const shown = (blocks: ReactNode[]) => renderToStaticMarkup(<>{blocks}</>);
@@ -123,4 +123,46 @@ test("a finished message's blocks are remembered for the 512 most recently shown
   const kept = firstRender("c 0") === later[0];
   renderToStaticMarkup(<Markdown text="finished" />);
   expect([kept, firstRender("c 2") === later[2], firstRender("c 1") === later[1]]).toEqual([true, true, false]);
+});
+
+test("markdown renders formatting but never raw HTML, unsafe links or remote images", () => {
+  const rendered = renderToStaticMarkup(createElement(Markdown, { text: "*waves* **hi** `code`\n\n- one\n- two\n\n<img src=x onerror=alert(1)>\n\n[ok](https://example.com) [bad](javascript:alert(1)) ![pic](https://example.com/p.png)" }));
+  expect(rendered).toContain("<em>waves</em>");
+  expect(rendered).toContain("<strong>hi</strong>");
+  expect(rendered).toContain("<code>code</code>");
+  expect(rendered).toContain("<li>one</li>");
+  expect(rendered).not.toContain("<img");
+  expect(rendered).toContain("&lt;img src=x onerror=alert(1)&gt;");
+  expect(rendered).toContain('href="https://example.com" target="_blank" rel="noopener noreferrer"');
+  expect(rendered).not.toContain("javascript:");
+  expect(rendered).toContain(">pic</a>");
+  expect(safeHref(" mailto:a@b.c ")).toBe("mailto:a@b.c");
+  expect(safeHref("data:text/html,x")).toBeUndefined();
+  expect(renderToStaticMarkup(createElement(Markdown, { text: "# Title" }))).toContain("<h3>Title</h3>");
+});
+
+test("a sent picture inside a block-level tag shows in place, once, with the text around it formatted and the tag shown as text", () => {
+  const text = "<sendMessage>\nThe *lamp* tonight\n![[lamp.png]]\n</sendMessage>";
+  const images = [{ path: "/data/media/ada/sent/abc.png", embed: "![[lamp.png]]", name: "lamp.png" }];
+  const rendered = renderToStaticMarkup(createElement(Pictures.Provider, { value: { images, open: () => {}, live: false, shown: true } }, createElement(Markdown, { text })));
+  expect(rendered).toContain('src="/api/pictures/abc.png"');
+  expect(rendered).toContain("<em>lamp</em>");
+  expect(rendered).toContain("&lt;sendMessage&gt;");
+  expect(rendered).not.toContain("![[");
+  expect(unplacedPictures(images, [text])).toEqual([]);
+});
+
+test("a sent video has the browser's own player controls and loops inline without sound, which is what lets a phone start it without being asked", () => {
+  const text = "![[clip.mp4]]";
+  const images = [{ path: "/data/media/ada/sent/abc.mp4", embed: "![[clip.mp4]]", name: "clip.mp4", data: "UklGR123" }];
+  const rendered = renderToStaticMarkup(createElement(Pictures.Provider, { value: { images, open: () => {}, live: false, shown: true } }, createElement(Markdown, { text })));
+  const video = /<video[^>]*>/.exec(rendered)?.[0] ?? "";
+  expect(video).toContain('src="/api/pictures/abc.mp4"');
+  expect(video).toContain('poster="data:image/webp;base64,UklGR123"');
+  for (const attribute of ["controls", "autoPlay", "loop", "muted", "playsInline"]) expect(video.toLowerCase()).toContain(attribute.toLowerCase());
+  expect(rendered).not.toContain("<img");
+  expect(rendered, "a button around the player would take the clicks meant for its controls").not.toContain("<button");
+  const hidden = renderToStaticMarkup(createElement(Pictures.Provider, { value: { images, open: () => {}, live: false, shown: false } }, createElement(Markdown, { text })));
+  expect(hidden).not.toContain("<video");
+  expect(hidden).toContain("clip.mp4");
 });

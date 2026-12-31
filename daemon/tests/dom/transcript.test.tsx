@@ -6,6 +6,8 @@ import type { Attachment } from "../../src/browser/request_forms.ts";
 import { HOLD, useApp } from "./app.ts";
 import { daemonRequests, FakeSocket, FakeUpload, HELLO, replace } from "./daemon.ts";
 import { acting, button, click, mount } from "./dom.ts";
+import { iconsIn } from "./icons.tsx";
+import { required } from "../../src/util/required.ts";
 
 const app = useApp();
 const present = (found: Element | null | undefined): boolean => found !== null && found !== undefined;
@@ -13,7 +15,7 @@ const present = (found: Element | null | undefined): boolean => found !== null &
 const settle = async (ms = 5) => { await acting(() => Bun.sleep(ms)); };
 let revision = Date.now();
 const AT = "2026-11-12T10:00:00.000Z";
-const message = (id: string, role: "user" | "assistant" = "assistant", extra: Partial<Message> = {}): Message => ({ msg_id: id, role, content: `said ${id}`, content_blocks: [{ type: "text", text: `said ${id}` }], images: [], timestamp: AT, ...extra });
+const message = (id: string, role: Message["role"] = "assistant", extra: Partial<Message> = {}): Message => ({ msg_id: id, role, content: `said ${id}`, content_blocks: [{ type: "text", text: `said ${id}` }], images: [], timestamp: AT, ...extra });
 const talk = (count: number): Message[] => Array.from({ length: count }, (_, index) => message(`m_${String(index + 1)}`, index % 2 === 0 ? "user" : "assistant"));
 const META = { model: "opus", tokens: { input: 1, output: 2, cache_read: 0, cache_write: 0 }, timing: { total_ms: 10, ttft_ms: 5 } };
 const segment = (index: number, label: string | null = null): SegmentSummary => ({ index, first_message_at: AT, last_message_at: AT, compacted_at: AT, turn_count: 2, excluded: false, label, note: null, memory_before: null, memory_after: null, handover: null });
@@ -119,20 +121,21 @@ test("a message with files stands in the thread while they upload, as it will lo
   const files = ["a.png", "notes\\2.txt", "b.webp"].map((filename) => ({ filename, mime_type: filename === "notes\\2.txt" ? "text/plain" : `image/${filename.slice(2)}`, file: new Blob(["x".repeat(20)]) }));
   const { workspace } = app.state();
   const row = () => view.host.querySelector<HTMLElement>("article.message.user[aria-busy]");
+  const names = () => [...row()?.querySelectorAll(".attached-files > .picture-name:not(.attached-file)") ?? []].map((name) => name.textContent);
   const looks = () => [row()?.querySelector(".responding")?.textContent, [...row()?.querySelectorAll(".images .image-thumb img") ?? []].map((image) => [image.getAttribute("alt"), shownFiles.get(image.getAttribute("src") ?? "") === files.find(({ filename }) => filename === image.getAttribute("alt"))?.file]), [...row()?.querySelectorAll(".attached-files .attached-file") ?? []].map((file) => file.textContent)];
   await acting(() => { sending("s_1", "Look at **this**", files); });
   await settle();
   const rid = app.socket().sent.at(-1)?.["rid"];
   expect([present(view.host.querySelector(".empty")), present(view.host.querySelector(".typing"))], "neither an empty thread nor waiting for a reply").toEqual([false, false]);
   expect([row()?.getAttribute("aria-label"), row()?.getAttribute("data-role"), row()?.querySelector(".message-name")?.textContent, row()?.querySelector(".prose strong")?.textContent, row()?.querySelector<HTMLElement>(".avatar")?.style.width]).toEqual(["You, uploading", "user", "You", "this", "36px"]);
-  expect(looks()).toEqual(["uploading… 0%", [["a.png", true], ["b.webp", true]], ["notes\\2.txt"]]);
+  expect([looks(), names()]).toEqual([["uploading… 0%", [["a.png", true], ["b.webp", true]], ["notes\\2.txt"]], []]);
   await acting(() => { FakeUpload.started[0]?.sent(15); });
   expect(row()?.querySelector(".responding")?.textContent).toBe("uploading… 25%");
 
   await history([message("m_1", "user"), message("m_2")]);
   expect([view.last(), [...view.host.querySelectorAll("article.message")].indexOf(row() as HTMLElement)], "it is the newest, so the reply before it can't be taken again").toEqual([[], 2]);
   await showing("images", "off");
-  expect(looks(), "pictures are hidden as in any message").toEqual(["uploading… 25%", [], ["notes\\2.txt"]]);
+  expect([looks(), names(), await iconsIn(required(row()?.querySelector(".attached-files")))], "pictures are named as in any message").toEqual([["uploading… 25%", [], ["notes\\2.txt"]], ["a.png", "b.webp"], ["image 14", "image 14"]]);
   expect(shownFiles.size, "and let go of").toBe(0);
   await acting(() => { workspace.closeSegment(); });
 
@@ -242,6 +245,19 @@ test("a regenerate waiting to start hides the replies it will replace, and a str
   expect(view.ids()).toEqual(["m_1", "m_2", "m_3"]);
   await frame({ type: "stream_start", rid: "r_regen", regen: true, replaces: ["m_2"] });
   expect(view.ids(), "the stream names what it replaces").toEqual(["m_1", "m_3"]);
+});
+
+test("an instruction after the reply is out of view while the reply is written again, and stands below the new one", async () => {
+  const view = await transcript();
+  const [asked, old, instruction] = [message("m_1", "user"), message("m_2"), message("s_3", "system", { content: "Speak softly." })];
+  const seen = () => [view.ids(), view.host.querySelectorAll(".message.streaming").length, view.host.querySelector(".system-note")?.textContent ?? null];
+  await history([asked, old, instruction]);
+  expect([seen(), view.last()]).toEqual([[["m_1", "m_2"], 0, "Speak softly."], ["m_2"]]);
+  await frame({ type: "stream_start", rid: "r_1", regen: true, replaces: ["m_2", "s_3"] });
+  await frame({ type: "stream_chunk", rid: "r_1", text: "better", content_type: "text" });
+  expect(seen()).toEqual([["m_1"], 1, null]);
+  await history([asked, message("m_4", "assistant", { content_blocks: [{ type: "text", text: "better" }] }), instruction]);
+  expect([seen(), view.last()], "saved, before its stream ends").toEqual([[["m_1", "m_4"], 0, "Speak softly."], ["m_4"]]);
 });
 
 test("a reply saved while its stream still runs is shown once, as the stream", async () => {
@@ -854,7 +870,7 @@ test("a reply on its way shows the pictures sent for it, by caption or file name
   await frame({ type: "send_image", rid: "r_2", path: "/shots/elsewhere.png", data: PNG });
   expect(thumbs()).toEqual(["Open cat.png", "Open a dog"]);
   await showing("images", "off");
-  expect(thumbs()).toBeNull();
+  expect([thumbs(), [...view.host.querySelectorAll(".message.streaming .attached-files .picture-name")].map((name) => name.textContent)]).toEqual([null, ["cat.png", "a dog"]]);
 });
 
 test("a reply on its way carries its character's avatar at the size for the screen, says it is responding and then finishing, and says when only its latest part is shown", async () => {

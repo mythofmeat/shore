@@ -682,20 +682,34 @@ export function parseDayWindow(raw: string): { startMinute: number; endMinute: n
   return start === end ? undefined : { startMinute: start, endMinute: end };
 }
 
-export type NotificationVia = "off" | "notify_send" | "ntfy" | "command";
+export type NotificationVia = "off" | "notify_send" | "command";
 
-const NOTIFICATION_VIAS: readonly NotificationVia[] = ["off", "notify_send", "ntfy", "command"];
+const NOTIFICATION_VIAS: readonly NotificationVia[] = ["off", "notify_send", "command"];
 
-export const NOTIFICATION_EVENTS = ["autonomous_message", "cache_warning", "error", "message_complete", "usage_warning"] as const;
+const RETIRED_NOTIFICATION_VIAS: readonly string[] = ["ntfy"];
 
-const RETIRED_NOTIFICATION_EVENTS: readonly string[] = ["compaction_complete"];
+const readCurrentVia = readEnum(NOTIFICATION_VIAS);
+
+const readNotificationVia: Reader<NotificationVia> = typed(
+  (v) => (RETIRED_NOTIFICATION_VIAS.includes(v as string) ? { ok: "off" } : readCurrentVia(v)),
+  { kind: "enum", variants: NOTIFICATION_VIAS, retiredVariants: RETIRED_NOTIFICATION_VIAS },
+);
+
+export const NOTIFICATION_EVENTS = ["autonomous_message", "error", "message_complete", "usage_warning"] as const;
+
+const RETIRED_NOTIFICATION_EVENTS: readonly string[] = ["cache_warning", "compaction_complete"];
 
 export type NotificationEvent = (typeof NOTIFICATION_EVENTS)[number];
+
+const readNotificationEvent = readEnum(NOTIFICATION_EVENTS);
 
 const readNotificationEvents: Reader<NotificationEvent[]> = typed(
   (v) => {
     if (!Array.isArray(v)) return { err: invalidType(v, typeWords({ kind: "list", item: { kind: "enum", variants: NOTIFICATION_EVENTS } })) };
-    if (v.some((event) => ![...NOTIFICATION_EVENTS, ...RETIRED_NOTIFICATION_EVENTS].includes(event as string))) return { err: "notifications.events contains an unknown event" };
+    for (const event of v.filter((each) => !RETIRED_NOTIFICATION_EVENTS.includes(each as string))) {
+      const read = readNotificationEvent(event);
+      if ("err" in read) return read;
+    }
     return { ok: NOTIFICATION_EVENTS.filter((event) => v.includes(event)) };
   },
   { kind: "list", item: { kind: "enum", variants: NOTIFICATION_EVENTS, retiredVariants: RETIRED_NOTIFICATION_EVENTS } },
@@ -704,19 +718,12 @@ const readNotificationEvents: Reader<NotificationEvent[]> = typed(
 export interface NotificationsConfig {
   via: NotificationVia;
   events: NotificationEvent[];
-  min_generation_duration: ConfigDuration;
-  url: string;
-  topic: string;
-  token_env?: string;
   command: string[];
 }
 
 export const defaultNotificationsConfig = (): NotificationsConfig => ({
   via: "off",
   events: ["autonomous_message", "message_complete"],
-  min_generation_duration: ConfigDuration.fromSecs(0),
-  url: "https://ntfy.sh",
-  topic: "",
   command: [],
 });
 
@@ -724,15 +731,11 @@ const NOTIFICATIONS: StructSpec<NotificationsConfig> = {
   name: "NotificationsConfig",
   make: defaultNotificationsConfig,
   fields: {
-    via: readEnum(NOTIFICATION_VIAS),
+    via: readNotificationVia,
     events: readNotificationEvents,
-    min_generation_duration: readDuration,
-    url: readString,
-    topic: readString,
-    token_env: optional(readString),
     command: readStringSeq,
   },
-  retired: ["push_topic", "push_every"],
+  retired: ["push_topic", "push_every", "url", "topic", "token_env", "min_generation_duration"],
 };
 
 export type UsageBudgetPeriod = "hour" | "day" | "week" | "month";
@@ -937,18 +940,25 @@ export function mcpBearerToken(
   return typeof token === "string" && token !== "" ? token : undefined;
 }
 
-export const SHORE_PROMPT_PARTS = ["overview", "project"] as const;
+export const THREAD_PROMPT_PARTS = ["current_thread", "pinned_threads", "recent_threads", "project_list", "reminders"] as const;
+
+export type ThreadPromptPart = (typeof THREAD_PROMPT_PARTS)[number];
+
+export const SHORE_PROMPT_PARTS = [...THREAD_PROMPT_PARTS, "project", "shell", "text_before_tools"] as const;
 
 export type ShorePromptPart = (typeof SHORE_PROMPT_PARTS)[number];
 
-const OLD_PROMPT_PARTS: Readonly<Record<string, ShorePromptPart>> = { thread: "overview", thread_pins: "project" };
+const OVERVIEW_PARTS: readonly ShorePromptPart[] = [...THREAD_PROMPT_PARTS, "shell", "text_before_tools"];
 
-const readShorePart: Reader<ShorePromptPart> = typed(
+const OLD_PROMPT_PARTS: Readonly<Record<string, readonly ShorePromptPart[]>> = { overview: OVERVIEW_PARTS, thread: OVERVIEW_PARTS, thread_pins: ["project"] };
+
+const readShorePart: Reader<readonly ShorePromptPart[]> = typed(
   (v) => {
-    const part = typeof v === "string" ? OLD_PROMPT_PARTS[v] ?? v : v;
-    if (typeof part !== "string") return { err: invalidType(v, typeWords({ kind: "enum", variants: SHORE_PROMPT_PARTS })) };
-    if (!(SHORE_PROMPT_PARTS as readonly string[]).includes(part)) return { err: `unknown variant \`${part}\`, expected ${expectedList(SHORE_PROMPT_PARTS)}` };
-    return { ok: part as ShorePromptPart };
+    if (typeof v !== "string") return { err: invalidType(v, typeWords({ kind: "enum", variants: SHORE_PROMPT_PARTS })) };
+    const old = OLD_PROMPT_PARTS[v];
+    if (old !== undefined) return { ok: old };
+    if (!(SHORE_PROMPT_PARTS as readonly string[]).includes(v)) return { err: `unknown variant \`${v}\`, expected ${expectedList(SHORE_PROMPT_PARTS)}` };
+    return { ok: [v as ShorePromptPart] };
   },
   { kind: "enum", variants: SHORE_PROMPT_PARTS, retiredVariants: Object.keys(OLD_PROMPT_PARTS) },
 );
@@ -956,7 +966,7 @@ const readShorePart: Reader<ShorePromptPart> = typed(
 interface PromptPartFields {
   file: string | undefined;
   workspace: string | undefined;
-  shore: ShorePromptPart | undefined;
+  shore: readonly ShorePromptPart[] | undefined;
   model: string | undefined;
 }
 
@@ -1002,17 +1012,27 @@ const PROMPT_PART: StructSpec<PromptPartFields> = {
   },
 };
 
-const readPromptPart: Reader<PromptPart> = typed(
+const readPromptPart: Reader<PromptPart[]> = typed(
   (v) => {
     const parsed = readStruct(PROMPT_PART, v);
     if ("err" in parsed) return parsed;
     const { file, workspace, shore, model } = parsed.ok;
     const given = [file, workspace, shore].filter((value) => value !== undefined).length;
     if (given !== 1) return { err: "a prompt part takes exactly one of `file`, `workspace` or `shore`" };
-    const part: PromptPart = file !== undefined ? { file } : workspace !== undefined ? { workspace } : { shore: required(shore) };
-    return { ok: model === undefined ? part : { ...part, model } };
+    const parts: PromptPart[] = file !== undefined ? [{ file }] : workspace !== undefined ? [{ workspace }] : required(shore).map((name) => ({ shore: name }));
+    return { ok: model === undefined ? parts : parts.map((part) => ({ ...part, model })) };
   },
   { kind: "table", table: () => shapeOf(PROMPT_PART) },
+);
+
+const readPromptParts = readSeq(readPromptPart);
+
+const readPrompt: Reader<PromptPart[]> = typed(
+  (v) => {
+    const parsed = readPromptParts(v);
+    return "err" in parsed ? parsed : { ok: parsed.ok.flat() };
+  },
+  typeOf(readPromptParts),
 );
 
 export function promptWorkspacePath(raw: string): string | undefined {
@@ -1082,7 +1102,7 @@ const APP: StructSpec<AppConfig> = {
   fields: {
     daemon: struct(DAEMON),
     chat: struct(CHAT),
-    prompt: readSeq(readPromptPart),
+    prompt: readPrompt,
     texts: struct(TEXTS),
     images: struct(IMAGES),
     wakes: struct(WAKES),

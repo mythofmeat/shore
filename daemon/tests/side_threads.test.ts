@@ -207,7 +207,7 @@ describe("coming back to a thread", () => {
       message("a1", "done", "2026-10-11T09:01:00Z"),
       message("u2", "back", "2026-11-01T09:00:00Z", { last_elsewhere: { thread: "main", at: "2026-11-01T07:00:00Z" } }),
     ];
-    const prompt = assemblePrompt({ texts: new Texts(), has_bash: true,
+    const prompt = assemblePrompt({ texts: new Texts(),
       character_name: "frank",
       display_name: "sam",
       sections: [],
@@ -377,7 +377,7 @@ describe("coming back after a compaction that kept nothing", () => {
 
 describe("a history trimmed to fit", () => {
   test("measures the first message kept from the one dropped just before it, and says the time even when that was minutes earlier", () => {
-    const keptAfter = (dropped: Message) => assemblePrompt({ texts: new Texts(), has_bash: true,
+    const keptAfter = (dropped: Message) => assemblePrompt({ texts: new Texts(),
       character_name: "frank",
       display_name: "sam",
       sections: [],
@@ -394,7 +394,7 @@ describe("a history trimmed to fit", () => {
   });
 
   test("with nothing dropped, measures the first message from the newest archived one", () => {
-    const prompt = assemblePrompt({ texts: new Texts(), has_bash: true,
+    const prompt = assemblePrompt({ texts: new Texts(),
       character_name: "frank",
       display_name: "sam",
       sections: [],

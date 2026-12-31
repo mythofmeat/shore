@@ -20,8 +20,18 @@ function conversationOf(req: SidecarRequest): string | undefined {
   return [sessionKey(context.character, context.ledger ?? "", context.thread ?? MAIN_THREAD), req.model].join(SESSION_KEY_SEPARATOR);
 }
 
-function droppingInvalid<P extends MessageCreateParams>(params: P): P {
-  return { ...params, thinking: { ...(params.thinking ?? { type: "adaptive" }), block_binding: DROP_INVALID } };
+function droppingInvalid<P extends MessageCreateParams>(req: SidecarRequest, params: P): [params: P, betas: readonly string[]] {
+  const thinking = params.thinking ?? { type: "adaptive" };
+  if (thinking.type === "adaptive" || thinking.type === "enabled") return [{ ...params, thinking: { ...thinking, block_binding: DROP_INVALID } }, [BINDING_BETA]];
+  let dropped = 0;
+  const messages = params.messages.map((message) => {
+    if (typeof message.content === "string") return message;
+    const content = message.content.filter((block) => block.type !== "thinking" && block.type !== "redacted_thinking");
+    dropped += message.content.length - content.length;
+    return { ...message, content };
+  }).filter((message) => message.content.length > 0);
+  recordExtraThinkingDrops(req, dropped);
+  return [{ ...params, messages }, []];
 }
 
 export async function withValidThinking<P extends MessageCreateParams, T>(
@@ -39,7 +49,7 @@ export async function withValidThinking<P extends MessageCreateParams, T>(
       shoreLog.warn(`shore: the conversation before some earlier thinking changed, so ${req.model} no longer accepts that thinking; sending again without it: ${error.message}`);
     }
   }
-  return await send(droppingInvalid(params), [BINDING_BETA]);
+  return await send(...droppingInvalid(req, params));
 }
 
 export function refusedThinking(message: Message): number {

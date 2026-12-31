@@ -223,7 +223,7 @@ test("the new thread page offers the character's default model and its effort, n
   await type(view.box(), FIRST);
   await click(view.send());
   await until(() => asked(since, "switch_thread").length === 1, "the new thread opening");
-  expect([asked(since, "create_thread"), asked(since, "thread_effort")]).toEqual([[{ name: ID, auto_label: true, model: "anthropic:haiku" }], [{ name: ID, effort: "medium" }]]);
+  expect([asked(since, "create_thread"), asked(since, "thread_effort")]).toEqual([[{ name: ID, auto_label: true, model: "anthropic:haiku", include_hidden: true }], [{ name: ID, effort: "medium" }]]);
   expect(newThreadChoices.of("ada")).toEqual({});
   await view.unmount();
 });
@@ -351,6 +351,17 @@ test("a new thread in a project shows the project in its trail and on its projec
   await click(unknown.host.querySelector(".topbar-crumb"));
   expect(parseRoute(location.hash)).toEqual({ view: "project", id: "ghost" });
   await unknown.unmount();
+
+  const filed = await page("garden", { projects: [{ ...GARDEN, folder: "outside" }] });
+  const crumbs = () => [...filed.host.querySelectorAll<HTMLElement>(".topbar-path .topbar-crumb")];
+  expect([filed.host.querySelector(".topbar-title")?.textContent, crumbs().map((each) => each.textContent)]).toEqual(["ada/outside/Garden/New thread", ["outside", "Garden"]]);
+  await click(crumbs()[0]);
+  expect(parseRoute(location.hash)).toEqual({ view: "projects", folder: "outside" });
+  await filed.unmount();
+
+  const kept = await page("garden", { projects: [{ ...GARDEN, folder: "outside", archived: "2026-11-02T00:00:00Z" }] });
+  expect(kept.host.querySelector(".topbar-path")?.textContent, "an archived project is in no folder on the Projects page").toBe("ada/Garden");
+  await kept.unmount();
 });
 
 test("the new thread page's project button lists the live projects by name, marks the one chosen, and takes what was typed along to another or out of them all, in place of the page it was on", async () => {
@@ -405,6 +416,11 @@ test("choosing a project keeps what was already half written there, under what i
   await none.save({ text: "", images: [picture("only.png")] });
   await chooseProject("ada", undefined, "garden");
   expect((await held())[1], "a picture alone is brought too").toEqual(["Brought along\n\nAlready there", ["only.png", "new.png", "old.png"]]);
+  const dozen = (kind: string) => Array.from({ length: 12 }, (_, index) => `${kind}${String(index)}.png`);
+  await garden.save({ text: "", images: dozen("there").map(picture) });
+  await none.save({ text: "", images: dozen("brought").map(picture) });
+  await chooseProject("ada", undefined, "garden");
+  expect((await garden.load()).images.map(({ filename }) => filename), "more pictures than one message can have are all kept").toEqual([...dozen("brought"), ...dozen("there")]);
   await garden.save({ text: "", images: [] });
 });
 

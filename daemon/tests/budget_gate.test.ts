@@ -292,7 +292,7 @@ async function chatTurn(
       onUserMessage: noop,
       notifyLastRequest: noop,
     },
-    notifier: { notifyMessageComplete: noop } as unknown as GenerationDeps["notifier"],
+    notifier: { notifyUnread: noop } as unknown as GenerationDeps["notifier"],
     diagnostics: {
       api_calls: { push: noop },
       tool_calls: { push: noop },

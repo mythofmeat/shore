@@ -1,5 +1,7 @@
 import { readFileSync } from "node:fs";
+import { basename } from "node:path";
 import { required } from "../util/required.ts";
+import { threadPath } from "../util/thread_address.ts";
 import type { WebConfig } from "../config/app.ts";
 import type { CharacterAvatar } from "../protocol/types.ts";
 import type { WebDevice, WebDeviceList, WebHello, WebProblem, WebSessionInfo, WebTransfer } from "../protocol/web.ts";
@@ -28,6 +30,7 @@ import { pictureDigest } from "../engine/linked_pictures.ts";
 import { ArchiveTransfers, ArchiveTransferError, type ArchiveTransferLimits } from "./archives.ts";
 import { WebRecovery, type WebRecoveryOptions } from "./recovery.ts";
 import { onPurge } from "../commands/purge_listeners.ts";
+import type { Browsers } from "../notifications.ts";
 import { RequestHistory, RequestHistoryError } from "./requests.ts";
 import { PreferenceError, PreferenceStore, PREFERENCE_LIMITS } from "./preferences.ts";
 
@@ -52,7 +55,7 @@ export interface RunningWebServer {
   readonly origin: string;
   readonly address: string;
   readonly port: number;
-  readonly pushes: WebPusher | undefined;
+  readonly browsers: Browsers;
   activate(): void;
   stop(): Promise<void>;
 }
@@ -223,7 +226,7 @@ export function startWebServer(options: WebServerOptions): RunningWebServer {
     }
     return undefined;
   };
-  const push = async (path: string, request: Request, owner: string): Promise<Response> => {
+  const push = async (path: string, request: Request, owner: string, page: string): Promise<Response> => {
     if (pushes === undefined) return problem(503, "unavailable", "This daemon can’t send pushes");
     if (path === "/api/push/key") {
       try { return Response.json({ public_key: await pushes.publicKey() }, { headers: securityHeaders() }); } catch {
@@ -236,7 +239,7 @@ export function startWebServer(options: WebServerOptions): RunningWebServer {
     }
     if (path === "/api/push/subscribe") {
       if (!validWebPushTarget(body) || !usablePushTarget(body)) return problem(400, "invalid_request", "Give the subscription the browser’s push service made");
-      pushes.remember(owner, body);
+      pushes.remember({ ...body, owner, origin: page });
     } else if (path === "/api/push/unsubscribe") {
       if (!validWebPushEndpoint(body)) return problem(400, "invalid_request", "Give the subscription’s endpoint");
       pushes.forget(body.endpoint, owner);
@@ -366,7 +369,7 @@ export function startWebServer(options: WebServerOptions): RunningWebServer {
           return error instanceof PreferenceError ? problem(400, "invalid_request", error.message) : problem(503, "unavailable", "The daemon couldn’t save these settings");
         }
       }
-      if (url.pathname.startsWith("/api/push/") && request.method === "POST") return await push(url.pathname, request, session.id);
+      if (url.pathname.startsWith("/api/push/") && request.method === "POST") return await push(url.pathname, request, session.id, page.origin);
       if (url.pathname === "/api/logout" && request.method === "POST") {
         sessions.revoke(session);
         const headers = securityHeaders();
@@ -425,7 +428,15 @@ export function startWebServer(options: WebServerOptions): RunningWebServer {
     origin,
     address: server.url.origin,
     port: server.port ?? binding.port,
-    pushes,
+    browsers: {
+      inFront: async (place) => await peers.inFront(place),
+      show: async ({ title, body, about, unread, picture }) => {
+        const path = about === undefined ? "/workspace" : threadPath(about.character, about.thread);
+        const shown = { title, body, path, tag: unread === true ? path : title };
+        peers.notify({ ...shown, ...(picture === undefined ? {} : { picture: `/api/pictures/${basename(picture)}` }) });
+        await pushes?.push(shown);
+      },
+    },
     activate() { if (stopping === undefined) active = true; },
     stop() {
       if (stopping !== undefined) return stopping;

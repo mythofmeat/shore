@@ -46,6 +46,7 @@ export const CreateThreadArgs = Type.Object({
   auto_label: Type.Optional(Nullable(Type.Boolean())),
   project: Type.Optional(Nullable(Type.String())),
   model: Type.Optional(Nullable(Type.String())),
+  include_hidden: Type.Optional(Nullable(Type.Boolean())),
 }, { additionalProperties: false });
 export type CreateThreadArgs = Static<typeof CreateThreadArgs>;
 
@@ -157,6 +158,7 @@ export type ThreadProjectArgs = Static<typeof ThreadProjectArgs>;
 export const ThreadModelArgs = Type.Object({
   name: Type.String(),
   model: Type.Optional(Nullable(Type.String())),
+  include_hidden: Type.Optional(Nullable(Type.Boolean())),
   effort: Type.Optional(Nullable(Type.String())),
 }, { additionalProperties: false });
 export type ThreadModelArgs = Static<typeof ThreadModelArgs>;
@@ -224,7 +226,6 @@ export const ThreadUnread = Type.Object({
   thread: Type.String(),
   unread: U64(),
   last_active: Omittable(Type.String()),
-  reply: Omittable(Type.String()),
 });
 export type ThreadUnread = Static<typeof ThreadUnread>;
 

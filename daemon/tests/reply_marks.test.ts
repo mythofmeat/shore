@@ -142,7 +142,7 @@ async function world(rounds: Round[], options: { tools?: string[]; history?: Mes
       ensureState: () => false, needsActivityBackfill: () => false, backfillActivity: () => {}, onUserMessage: () => {},
       notifyLastRequest: (_character, request) => { kept = structuredClone(request); },
     },
-    notifier: { notifyMessageComplete: () => {} } as unknown as GenerationDeps["notifier"],
+    notifier: { notifyUnread: () => {} } as unknown as GenerationDeps["notifier"],
     diagnostics: { key_fallbacks: { push: () => {} } },
     emitEvent: () => {},
     mcpRegistry: { toolDefsFiltered: () => [], call: async () => undefined },
@@ -150,7 +150,6 @@ async function world(rounds: Round[], options: { tools?: string[]; history?: Mes
     newlyCrossedPlanLimitWarnings: async () => [],
     now: () => NOW,
     newMessageId: () => `m_${crypto.randomUUID()}`,
-    monotonicMs: () => 0,
     sleep: async () => {},
   };
   const turn = async (text: string, regen: RegenChoice | undefined): Promise<void> => {
@@ -222,6 +221,7 @@ describe("regenerating", () => {
     expect(note).toContain("Attempt 1 (shown to Sam):");
     expect(note).toContain("Sam disliked this attempt: too long; too formal");
     expect(note).not.toContain("another take");
+    expect(note).toContain("Reply as if it were your first attempt, without referencing this note or earlier attempts.");
     expect(at.sent[1]?.messages.at(-1)?.role).toBe("system");
 
     expect(attemptsOf(at).map((attempt) => [attempt.position, attempt.shown, attempt.asked, attempt.marks.map((m) => [m.kind, m.phrase, m.reason, m.tags])])).toEqual([
@@ -235,6 +235,18 @@ describe("regenerating", () => {
     expect(next).not.toContain("First try about tides.");
     expect(next).not.toContain("too formal");
     expect(notes(at.sent[2])).toEqual([]);
+  });
+
+  test("a regenerate with a tag and no reason dislikes the earlier attempt with that tag, and says the tag alone", async () => {
+    const at = await world(["First try about tides.", "Second try about waves."]);
+    await at.say("Tell me about the sea.");
+    await at.regen({ kind: "with_reason", tags: ["too long"] });
+    const [note] = notes(at.sent[1]);
+    expect(note).toMatch(/^Sam's feedback on the previous attempt: too long$/m);
+    expect(note).toMatch(/^Sam disliked this attempt: too long$/m);
+    expect(note).toContain("> First try about tides.");
+    expect(note).toContain("Reply as if it were your first attempt, without referencing this note or earlier attempts.");
+    expect(attemptsOf(at)[0]?.marks.map((m) => [m.kind, m.phrase, m.reason, m.tags])).toEqual([["dislike", null, null, ["too long"]]]);
   });
 
   test("another take shows every earlier attempt with its marks and asks for something different, without disliking anything", async () => {

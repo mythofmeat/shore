@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 
 import { CommandError } from "../src/commands/errors.ts";
 import {
-  favoriteModel, listModels, modelInfo, modelSettings, qualifiedModelName, setModelSetting, switchModel, effortFits, effortValue, type ModelsContext,
+  favoriteModel, listModels, modelInfo, modelSettings, chosenModelName, setModelSetting, switchModel, effortFits, effortValue, type ModelsContext,
 } from "../src/commands/models.ts";
 import { loadConfig } from "../src/config/loader.ts";
 import { addFavorite, characterPreferencesPath, emptyPreferences, globalPreferencesPath, loadPreferences, saveGlobalPreferences } from "../src/config/preferences.ts";
@@ -214,11 +214,24 @@ describe("inspecting a model", () => {
     expect(modelInfo(ctx, {})).toMatchObject({ qualified_name: "anthropic:claude-x", effective_sampler: { max_tool_rounds: 3 }, scopes: { max_tool_rounds: "global_model" } });
     expect(modelInfo(ctx, { name: "claude-y" })).toMatchObject({ qualified_name: "anthropic:claude-y", effective_sampler: { max_tool_rounds: null } });
   });
+
+  test("names the variable that its provider's first key is read from, whether or not the model has a table, and none where no variable is read", async () => {
+    const ctx = await world({ providers: [
+      "[providers.anthropic]", 'api_key_env = "MINE"', "[providers.xai]", "[providers.local]", 'sdk = "openai"', "no_auth = true",
+      "[providers.openrouter]", '[[providers.openrouter.keys]]', 'name = "kept"', '[[providers.openrouter.keys]]', 'name = "read"', 'api_key_env = "READ"',
+      "[providers.claude_agent]", "[providers.deepseek]", "enabled = false", '[chat."xai:own"]', '[chat."anthropic:own"]',
+    ] });
+    const variable = (name: string) => modelInfo(ctx, { name }).api_key_env;
+    expect(["anthropic:own", "anthropic:x", "xai:own", "xai:x", "local:x", "openrouter:x", "claude_agent:x"].map(variable)).toEqual(["MINE", "MINE", "XAI_API_KEY", "XAI_API_KEY", null, null, null]);
+  });
 });
 
 describe("naming a model", () => {
-  test("a model is qualified as the catalog knows it, hidden or not", async () => {
-    expect(qualifiedModelName(await world(), "claude-z")).toBe("anthropic:claude-z");
+  test("a model is qualified as the catalog knows it, a hidden one only when hidden ones are asked for, and no name or a blank one is none", async () => {
+    const ctx = await world();
+    expect([chosenModelName(ctx, { model: " claude-x " }), chosenModelName(ctx, { model: "claude-z", include_hidden: true })]).toEqual(["anthropic:claude-x", "anthropic:claude-z"]);
+    expect([{ model: "claude-z" }, { model: "claude-z", include_hidden: null }].map((args) => refusal(() => chosenModelName(ctx, args)).code)).toEqual(["not_found", "not_found"]);
+    expect([{}, { model: null }, { model: "  " }].map((args) => chosenModelName(ctx, args))).toEqual([undefined, undefined, undefined]);
   });
 });
 

@@ -94,7 +94,7 @@ test("choosing a character or thread shows the chat, closes the phone drawer, an
   const { navigate } = await import("../../src/browser/app/route.ts");
   app.restores.push(() => { navigate({ view: "chat" }); });
   const asked = (since: number) => app.sent(since).filter((request) => String(request["name"]).startsWith("switch_")).map((request) => [request["name"], request["args"]]);
-  const { threadPath } = await import("../../src/browser/app/thread_url.ts");
+  const { threadPath } = await import("../../src/util/thread_address.ts");
   const closed: string[] = [];
   for (const mobile of [false, true]) {
     const view = await sideBar({}, mobile, () => closed.push(mobile ? "phone" : "desk"));

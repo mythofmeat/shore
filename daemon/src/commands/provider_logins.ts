@@ -16,9 +16,9 @@ import {
   type ClaudeLoginReport,
 } from "../ledger/plan_limits.ts";
 import { toRfc3339 } from "../ledger/zoned.ts";
-import { claudeLoginCommand, DEFAULT_CLAUDE_ACCOUNT } from "../llm/claude_accounts.ts";
-import type { SignedIn } from "../llm/claude_sign_in.ts";
-import { beginSignIn, cancelSignIn, pendingSignIn, readPastedCode, takeSignIn } from "../llm/sign_in.ts";
+import { claudeLoginCommand, CREDENTIALS, DEFAULT_CLAUDE_ACCOUNT, isDirectory, renewClaudeSignIn } from "../llm/claude_accounts.ts";
+import type { SignedIn, SignInFlow } from "../llm/claude_sign_in.ts";
+import { beginSignIn, cancelSignIn, otherAccountText, pendingSignIn, readPastedCode, sameName, takeSignIn } from "../llm/sign_in.ts";
 import type { CredentialStanding } from "../protocol/operations.ts";
 import type { OperationInput, OperationResult } from "../operations/types.ts";
 import { commitConfigEdits, type ConfigContext } from "./config.ts";
@@ -41,10 +41,14 @@ export interface LoginChange {
   message: string;
 }
 
-type SignInDetail =
-  | { kind: "add"; folder: string; staging: string; named: boolean; replaces: string | undefined }
-  | { kind: "restore"; folder: string; staging: string; name: string }
-  | { kind: "again"; name: string };
+interface StagedSignIn {
+  kind: "again" | "add" | "add_named";
+  folder: string;
+  staging: string;
+  replacesOwn: boolean;
+}
+
+type SignInDetail = StagedSignIn | { kind: "own"; name: string };
 
 const STAGING = ".signing-in";
 const REMOVED = ".removed";
@@ -141,7 +145,7 @@ export function removeLogin(ctx: LoginContext, target: LoginTarget, credential: 
   cancelSignIn(provider, name);
   const now = clock(ctx);
   const aside = join(claudeLoginsRoot(), REMOVED, `${folder}-${new Date(now).toISOString().replace(/[:.]/g, "-")}`);
-  const moved = login.account.missing !== true && existsSync(configDir);
+  const moved = isDirectory(configDir);
   if (moved) {
     mkdirSync(dirname(aside), { recursive: true, mode: 0o700 });
     renameSync(configDir, aside);
@@ -153,12 +157,11 @@ export function removeLogin(ctx: LoginContext, target: LoginTarget, credential: 
     if (moved) renameSync(aside, configDir);
     throw e;
   }
-  if (moved) rmSync(join(aside, ".credentials.json"), { force: true });
+  if (moved) rmSync(join(aside, CREDENTIALS), { force: true });
   const next = claudeAccountRemoved(name, now);
-  const own = claudeLogins(now).find((other) => other.account.configDir === undefined);
-  const after = own === undefined
-    ? next === undefined || !login.in_use ? "" : `; active login switched to "${next}"`
-    : `; no managed logins remain in ${claudeLoginsRoot()}, falling back to the daemon's default Claude login`;
+  const isLast = claudeLogins(now).every((other) => other.account.configDir === undefined);
+  const switched = next === undefined || !login.in_use ? "" : `; active login switched to "${next}"`;
+  const after = isLast ? `; no managed logins remain in ${claudeLoginsRoot()}, falling back to the daemon's default Claude login` : switched;
   const kept = moved ? `, remaining files archived to ${aside}` : "";
   return { file: target.file, message: `Removed ${provider} login "${name}" (credentials deleted${kept})${after}` };
 }
@@ -202,13 +205,13 @@ function stagingFor(folder: string): string {
 }
 
 function dropStaging(detail: SignInDetail): void {
-  if (detail.kind !== "again") rmSync(detail.staging, { recursive: true, force: true });
+  if (detail.kind !== "own") rmSync(detail.staging, { recursive: true, force: true });
 }
 
-async function stagedFlow(folder: string, detail: (staging: string) => SignInDetail) {
-  const staging = stagingFor(folder);
+async function stagedFlow(signIn: Omit<StagedSignIn, "staging">): Promise<{ flow: SignInFlow; detail: SignInDetail }> {
+  const staging = stagingFor(signIn.folder);
   try {
-    return { flow: await startClaudeLoginFlow(staging), detail: detail(staging) };
+    return { flow: await startClaudeLoginFlow(staging), detail: { ...signIn, staging } };
   } catch (e) {
     rmSync(staging, { recursive: true, force: true });
     throw e;
@@ -224,25 +227,27 @@ export async function startLoginSignIn(ctx: LoginContext, target: LoginTarget, a
   const now = clock(ctx);
   const logins = claudeLogins(now);
   const requested = args.credential?.trim() ?? "";
+  const replacesOwn = logins.some((login) => login.account.configDir === undefined && !login.signed_out);
   let credential: string;
-  let start: () => Promise<{ flow: Awaited<ReturnType<typeof startClaudeLoginFlow>>; detail: SignInDetail }>;
+  let whose: string | null = null;
+  let start: () => ReturnType<typeof stagedFlow>;
   if (args.add === true) {
     if (requested !== "" && pendingSignIn(provider, requested) === undefined) {
       requireNewName(logins, requested, target);
       if (existsSync(join(claudeLoginsRoot(), requested))) throw invalidRequest(`Directory ${join(claudeLoginsRoot(), requested)} already exists; choose another login name`);
     }
     credential = requested === "" ? nextFolder(logins, provider) : requested;
-    const replaces = logins.find((login) => login.account.configDir === undefined && !login.signed_out)?.account.name;
-    start = () => stagedFlow(credential, (staging) => ({ kind: "add", folder: credential, staging, named: requested !== "", replaces }));
+    start = () => stagedFlow({ kind: requested === "" ? "add" : "add_named", folder: credential, replacesOwn });
   } else {
     if (requested === "") throw invalidRequest(`Specify a login name to sign in, or add a new one with \`shore provider auth add ${provider}\``);
     const login = findLogin(logins, requested);
     if (login === undefined) throw notFound(`${provider} has no login named ${JSON.stringify(requested)}; add it with \`shore provider auth add ${provider} ${requested}\``);
     credential = login.account.name;
-    const { folder, configDir } = login.account;
-    start = login.account.missing === true && folder !== undefined
-      ? () => stagedFlow(folder, (staging) => ({ kind: "restore", folder, staging, name: credential }))
-      : async () => ({ flow: await startClaudeLoginFlow(configDir), detail: { kind: "again", name: credential } });
+    const { folder } = login.account;
+    if (folder !== undefined) whose = login.email;
+    start = folder === undefined
+      ? async () => ({ flow: await startClaudeLoginFlow(undefined), detail: { kind: "own", name: credential } })
+      : () => stagedFlow({ kind: "again", folder, replacesOwn });
   }
   const { pending } = await beginSignIn(provider, credential, start, dropStaging, now).catch((e: unknown) => {
     throw startFailure(e);
@@ -252,13 +257,38 @@ export async function startLoginSignIn(ctx: LoginContext, target: LoginTarget, a
     credential,
     url: pending.flow.url,
     expires_at: toRfc3339(pending.expiresAt),
-    message: `Open this URL, sign in to the Claude account for "${credential}", and paste the authorization code`,
+    message: `Open this URL, sign in to ${whose ?? `the Claude account for "${credential}"`}, and paste the authorization code`,
   };
 }
 
 function describeSignedIn(name: string, signedIn: SignedIn): string {
   const who = [signedIn.email === name ? undefined : signedIn.email, signedIn.plan].filter((part) => part !== undefined).join(", ");
   return `Signed in "${name}"${who === "" ? "" : ` (${who})`}`;
+}
+
+function loginIn(folder: string, now: number): ClaudeLoginReport | undefined {
+  return claudeLogins(now).find((login) => login.account.folder === folder);
+}
+
+function refuseTwin(email: string, now: number): void {
+  const twin = claudeLogins(now).find((login) => login.account.configDir !== undefined && sameName(email, login.email));
+  if (twin !== undefined) throw invalidRequest(`Account ${email} is already configured as "${twin.account.name}"; no login added. Sign in with a different Claude account (use a private browser window if auto-signed in).`);
+}
+
+function refuseOther(email: string, login: ClaudeLoginReport | undefined): void {
+  if (login === undefined || login.email === null || sameName(email, login.email)) return;
+  throw invalidRequest(otherAccountText(email, { name: login.account.name, email: login.email }, "Claude"));
+}
+
+function keepSignIn({ kind, folder, staging }: StagedSignIn, email: string | undefined, now: number): void {
+  if (email !== undefined) {
+    if (kind === "again") refuseOther(email, loginIn(folder, now));
+    else refuseTwin(email, now);
+  }
+  const final = join(claudeLoginsRoot(), folder);
+  if (kind === "again" && isDirectory(final)) renewClaudeSignIn(staging, final);
+  else if (existsSync(final)) throw invalidRequest(`Directory ${final} was created concurrently; no login added. Choose another name.`);
+  else renameSync(staging, final);
 }
 
 export async function finishLoginSignIn(ctx: LoginContext, target: LoginTarget, args: OperationInput<"finish_sign_in">): Promise<LoginChange> {
@@ -281,37 +311,24 @@ export async function finishLoginSignIn(ctx: LoginContext, target: LoginTarget, 
   const detail = taken.detail;
   const notes: string[] = [];
   let name: string;
-  if (detail.kind === "again") {
+  if (detail.kind === "own") {
     name = detail.name;
   } else {
-    const final = join(claudeLoginsRoot(), detail.folder);
-    if (detail.kind === "add" && signedIn.email !== undefined) {
-      const twin = claudeLogins(now).find((login) => login.email?.toLowerCase() === signedIn.email?.toLowerCase() && login.account.configDir !== undefined);
-      if (twin !== undefined) {
-        taken.cleanup();
-        throw invalidRequest(`Account ${signedIn.email} is already configured as "${twin.account.name}"; no login added. Sign in with a different Claude account (use a private browser window if auto-signed in).`);
-      }
-    }
-    if (existsSync(final)) {
+    try {
+      keepSignIn(detail, signedIn.email, now);
+    } finally {
       taken.cleanup();
-      throw invalidRequest(`Directory ${final} was created concurrently; no login added. Choose another name.`);
     }
-    renameSync(detail.staging, final);
-    if (detail.kind === "restore") {
-      name = detail.name;
-    } else {
-      name = detail.named ? detail.folder : signedIn.email ?? detail.folder;
-      if (detail.named) {
-        const fields: [string, string][] = [["name", toml(detail.folder)]];
-        try {
-          commit(ctx, target, (before) => appendTomlArrayTable(before, keysPath(provider), fields, providerPath(provider)), `naming login ${detail.folder}`);
-        } catch (e) {
-          name = signedIn.email ?? detail.folder;
-          notes.push(`using email as name because saving the custom name failed: ${e instanceof Error ? e.message : String(e)}`);
-        }
+    if (detail.kind === "add_named") {
+      const fields: [string, string][] = [["name", toml(detail.folder)]];
+      try {
+        commit(ctx, target, (before) => appendTomlArrayTable(before, keysPath(provider), fields, providerPath(provider)), `naming login ${detail.folder}`);
+      } catch (e) {
+        notes.push(`using email as name because saving the custom name failed: ${e instanceof Error ? e.message : String(e)}`);
       }
-      if (detail.replaces !== undefined) notes.push(`${provider} now uses managed logins in ${claudeLoginsRoot()} instead of the daemon's default login`);
     }
+    if (detail.replacesOwn) notes.push(`${provider} now uses managed logins in ${claudeLoginsRoot()} instead of the daemon's default login`);
+    name = loginIn(detail.folder, now)?.account.name ?? signedIn.email ?? detail.folder;
   }
   await refreshClaudeAccount(name, now);
   const used = claudeLogins(now).find((login) => login.in_use);

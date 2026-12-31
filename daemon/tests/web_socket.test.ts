@@ -301,6 +301,68 @@ test("a socket takes its listener off its sign-in when it closes, and one whose 
   expect([left.closes, kept.closes, listening()]).toEqual([["1000 Connection closed"], ["4001 Sign in again"], before]);
 });
 
+function checks(browser: Browser): number[] {
+  return browser.offered.map((text) => JSON.parse(text) as { type: string; id: number }).filter(({ type }) => type === "attention_check").map(({ id }) => id);
+}
+
+const answer = (id: number, looking: boolean) => ({ type: "attention", id, looking });
+const GARDEN = { character: "ada", thread: "garden" };
+
+async function settled(work: Promise<boolean>): Promise<boolean | "waiting"> {
+  let result: boolean | "waiting" = "waiting";
+  void work.then((value) => { result = value; });
+  for (let turn = 0; turn < 10; turn += 1) await Promise.resolve();
+  return result;
+}
+
+test("every connected page is asked whether it has the thread in front, and one yes is enough", async () => {
+  const f = fixture();
+  const auth = required(f.sessions.create());
+  expect(await f.peers.inFront(GARDEN), "no page is open").toBe(false);
+  const first = await f.attached(f.open(auth));
+  const second = await f.attached(f.open(auth));
+  const silent = await f.attached(f.open(auth));
+  const stranger = await f.attached();
+  const greeting = f.open(auth);
+  const looked = f.peers.inFront(GARDEN);
+  expect([first, second, silent, stranger, greeting].map(checks)).toEqual([[1], [1], [1], [1], []]);
+  expect(JSON.parse(first.offered.at(-1) ?? "")).toEqual({ type: "attention_check", id: 1, ...GARDEN });
+  f.say(first, answer(1, false));
+  f.say(second, answer(1, false));
+  expect(await settled(looked), "a no isn't the answer of all").toBe("waiting");
+  f.say(stranger, answer(1, true));
+  expect(await looked, "another sign-in's page counts as well").toBe(true);
+  f.say(silent, answer(1, false));
+  expect([first, second, silent, stranger].flatMap((browser) => browser.closes), "a late or unasked answer changes nothing").toEqual([]);
+});
+
+test("a thread isn't in front when every page says no, has gone, or has said nothing for two seconds", async () => {
+  const f = fixture();
+  const auth = required(f.sessions.create());
+  const first = await f.attached(f.open(auth));
+  const second = await f.attached(f.open(auth));
+  jest.useFakeTimers();
+  const no = f.peers.inFront(GARDEN);
+  for (const browser of [first, first, second]) {
+    expect(await settled(no)).toBe("waiting");
+    f.say(browser, answer(1, false));
+  }
+  expect([await settled(no), jest.getTimerCount()]).toEqual([false, 0]);
+
+  const silent = f.peers.inFront(GARDEN);
+  f.say(first, answer(2, false));
+  jest.advanceTimersByTime(1_999);
+  expect(await settled(silent)).toBe("waiting");
+  jest.advanceTimersByTime(1);
+  expect(await settled(silent)).toBe(false);
+
+  const gone = f.peers.inFront(GARDEN);
+  f.close(first);
+  expect(await settled(gone)).toBe("waiting");
+  f.close(second);
+  expect([await settled(gone), jest.getTimerCount()]).toEqual([false, 0]);
+});
+
 test("a request refused once its socket has closed sends nothing to the closed socket", async () => {
   const f = fixture();
   const browser = await f.attached();
@@ -393,4 +455,15 @@ test("a browser gets links instead of avatars and pictures, and only messages bi
   await browser.until(() => browser.of("command_output").length === 2);
   expect(browser.of("command_output").map((output) => (output.data as { messages: unknown[] }).messages)).toEqual([[{ ...message(""), content_blocks: [linked] }], [{ ...message(""), content_blocks: [linked] }]]);
   expect(browser.offered.slice(-2).map((text) => [Buffer.byteLength(text), browser.compressed.includes(text)])).toEqual([[1023, false], [1024, true]]);
+});
+
+test("a notification is given to every connected page, whoever is signed in there, and to none that is still connecting", async () => {
+  const f = fixture();
+  const pages = [await f.attached(), await f.attached()];
+  const connecting = f.open();
+  const notification = { title: "Garden · ada", body: "The beans are up", path: "/workspace/ada/garden", tag: "/workspace/ada/garden" };
+  f.peers.notify(notification);
+  expect([...pages, connecting].map((browser) => browser.offered.map((text) => JSON.parse(text) as { type: string }).filter(({ type }) => type === "notification"))).toEqual([
+    [{ type: "notification", ...notification }], [{ type: "notification", ...notification }], [],
+  ]);
 });

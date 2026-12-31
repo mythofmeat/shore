@@ -1,4 +1,4 @@
-import { missingKeyText } from "./errors.ts";
+import { missingKeyText, noEnabledKeys } from "./errors.ts";
 
 import {
   defaultApiKeyEnv,
@@ -8,13 +8,15 @@ import {
   keyCandidatesFor,
 } from "./credentials";
 import type { ProviderEntry } from "./credentials";
-import type {
-  GeminiThinkingMode,
-  ProviderOptions,
-  Sdk,
-  SidecarRequest,
-  ThinkingReplay,
-  WireMessage,
+import {
+  REASONING_OFF,
+  type GeminiThinkingMode,
+  type ProviderOptions,
+  type Sdk,
+  type SidecarRequest,
+  type ThinkingOff,
+  type ThinkingReplay,
+  type WireMessage,
 } from "./types";
 import type { ContentBlock } from "../engine/types";
 import { zaiBaseUrl, ZAI_API_PROVIDER, ZAI_SUB_PROVIDER } from "./providers/zai_config";
@@ -40,6 +42,7 @@ export interface ResolvedModel {
   top_p?: number;
   reasoning_effort?: string;
   reasoning_budget_tokens?: number;
+  thinking_off?: ThinkingOff;
   cache_ttl?: string;
   cache_keepalive?: string;
   cache_keepalive_pings?: number;
@@ -97,14 +100,14 @@ export function defaultBaseUrl(providerKey: string): string | undefined {
   }
 }
 
-export function providerOptionsFor(model: ResolvedModel): ProviderOptions | undefined {
-  const disabled = model.reasoning_effort === "off";
+export function withoutThinking({ thinking_off }: Pick<ResolvedModel, "thinking_off">): ProviderOptions {
+  return { thinking_enabled: false, ...(thinking_off === undefined ? {} : { thinking_off }) };
+}
 
+export function providerOptionsFor(model: ResolvedModel): ProviderOptions | undefined {
   const options: ProviderOptions = {
-    ...(!disabled && model.reasoning_effort !== undefined
-      ? { reasoning_effort: model.reasoning_effort }
-      : {}),
-    ...(disabled ? { thinking_enabled: false } : {}),
+    ...(model.reasoning_effort !== undefined ? { reasoning_effort: model.reasoning_effort } : {}),
+    ...(model.reasoning_effort === REASONING_OFF ? withoutThinking(model) : {}),
     ...(model.reasoning_budget_tokens !== undefined ? { reasoning_budget_tokens: model.reasoning_budget_tokens } : {}),
     ...(model.cache_ttl !== undefined ? { cache_ttl: model.cache_ttl } : {}),
     ...(model.openrouter_routing !== undefined && model.openrouter_routing !== null
@@ -222,7 +225,7 @@ export function buildRequestWithProviderKeys(
   const candidates = keyCandidatesFor(model.sdk, model.provider_key, entry, model.api_key_env);
 
   if (candidates.length === 0) {
-    throw new MissingApiKey(`provider '${model.provider_key}' has no enabled keys`);
+    throw new MissingApiKey(noEnabledKeys(model.provider_key));
   }
 
   let lastEnv = "";

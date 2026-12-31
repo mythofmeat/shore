@@ -20,12 +20,14 @@ import {
 } from "./message_store.ts";
 import {
   ThreadError,
+  archivedContext,
   assertThreadId,
   isArchivedProject,
   moveArchivedAside,
   readThreadsIndex,
   threadRecord,
   writeThreadsIndex,
+  type ArchivedContext,
   type ThreadRecord,
   type ThreadsIndex,
 } from "./threads.ts";
@@ -169,9 +171,9 @@ async function forkThreadLocked(
     throw new ForkBusy(character, source, "a compaction is mid-flight in this character");
   }
 
-  const live = options.source ?? (await loadForkSource(data, character, source));
-  const copied = selectForkContext(live.messages(), turns);
-  const whole = tailTurnStart(live.messages(), turns) === 0;
+  const { messages, segment } = await contextOf(data, character, sourceRecord, options.source);
+  const copied = selectForkContext(messages, turns);
+  const whole = tailTurnStart(messages, turns) === 0;
 
   const marker: ForkMarker = {
     version: 1,
@@ -192,7 +194,7 @@ async function forkThreadLocked(
 
   const historyStore = HistoryStore.open(dbPath);
   try {
-    const handover = whole ? priorContextIn(historyStore, archiveKey(character, source)).handover : undefined;
+    const handover = whole ? priorContextIn(historyStore, archiveKey(character, source), segment).handover : undefined;
     historyStore.recordThreadFork(character, { ...forkRecordOf(marker), ...(handover === undefined ? {} : { handover }) });
   } finally {
     historyStore.close();
@@ -230,17 +232,14 @@ function forkRecordOf(marker: ForkMarker): ThreadForkRecord {
   };
 }
 
-async function loadForkSource(
-  data: string,
-  character: string,
-  thread: string,
-): Promise<ForkSource> {
-  const store = await MessageStore.load(
-    conversationOf(data, character, thread),
-  );
-  return {
-    messages: () => store.messages(),
-  };
+async function contextOf(data: string, character: string, { id, archived }: ThreadRecord, live: ForkSource | undefined): Promise<Readonly<ArchivedContext>> {
+  if (archived === undefined) return { messages: [...(live ?? await MessageStore.load(conversationOf(data, character, id))).messages()] };
+  const history = HistoryStore.open(join(data, HISTORY_DB_FILE));
+  try {
+    return archivedContext(history, archiveKey(character, id));
+  } finally {
+    history.close();
+  }
 }
 
 export async function recoverForks(data: string, character: string): Promise<string[]> {

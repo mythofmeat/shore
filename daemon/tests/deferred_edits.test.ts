@@ -5,7 +5,6 @@ import { join } from "node:path";
 import { threadDirIn } from "../src/config/dirs.ts";
 import {
   applyDeferredEdits,
-  changedPromptFiles,
   ensureActivePromptSnapshot,
   forkPromptState,
   loadActivePromptFile,
@@ -39,23 +38,6 @@ describe("the edits waiting for a prompt reload", () => {
     await queueDeferredEdit(dir, "notes/MAP.md", "story");
     expect(await pendingDeferredEditPaths(dir, "story")).toEqual(["SOUL.md", "notes/MAP.md"]);
     expect(await pendingDeferredEditPaths(dir)).toEqual([]);
-  });
-});
-
-describe("the prompt files that changed since the snapshot", () => {
-  test("are none before a conversation has a snapshot, and then the listed files that differ from it, under any name", async () => {
-    const { dir, workspace } = await character();
-    const listed = new CharacterWorkspace(workspace, undefined, ["SOUL.md", "notes/MAP.md"]);
-    await writeFile(join(workspace, "SOUL.md"), "Ada.");
-    await writeFile(join(workspace, "notes", "MAP.md"), "- places");
-    await writeFile(join(workspace, "notes", "other.md"), "not listed");
-    expect(await changedPromptFiles(dir, listed)).toEqual([]);
-
-    await ensureActivePromptSnapshot(dir, listed);
-    expect(await changedPromptFiles(dir, listed)).toEqual([]);
-    await writeFile(join(workspace, "notes", "MAP.md"), "- more places");
-    await writeFile(join(workspace, "notes", "other.md"), "changed, but not listed");
-    expect(await changedPromptFiles(dir, listed)).toEqual(["notes/MAP.md"]);
   });
 });
 

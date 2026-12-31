@@ -1,4 +1,4 @@
-import { afterAll, expect, jest, spyOn, test } from "bun:test";
+import { afterAll, expect, jest, setSystemTime, spyOn, test } from "bun:test";
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
@@ -10,6 +10,7 @@ import { configureClaudePlanLimits } from "../src/ledger/plan_limits.ts";
 import { isSubscriptionCall, setNanoGptSubscription } from "../src/ledger/store.ts";
 import { recordContextSize } from "../src/llm/context_sizes.ts";
 import { CACHE_VERSION, cachePath, readCacheSync, writeCache } from "../src/llm/discovery.ts";
+import { recordImageRejection } from "../src/llm/image_support.ts";
 import { AgyConnection } from "../src/llm/providers/agy_connection.ts";
 import type { ClaudeAgentModelQuery } from "../src/llm/providers/claude_agent_models.ts";
 import { shoreLog } from "../src/log.ts";
@@ -109,6 +110,32 @@ test("the models found on their own are fetched again only for enabled providers
     .toEqual([["fresh-a", "fresh-b"], ["fresh-a", "fresh-b"], ["kept"], ["untouched"], ["untouched"]]);
 });
 
+test("a list is fetched again at the first hourly look that finds it a day old, and a provider that can't be reached is tried once a day", async () => {
+  const w = await world([
+    "[providers.on]", 'base_url = "https://on.example/v1"', `api_key_env = "${KEY_ENV}"`, "discover = true",
+    "[providers.down]", 'base_url = "https://down.example/v1"', `api_key_env = "${KEY_ENV}"`, "discover = true",
+  ], (url) => (url.host === "down.example" ? new Response("unavailable", { status: 503 }) : roster(url)));
+  const start = Date.parse("2026-11-12T10:00:00Z");
+  const tried = new Map<string, number>();
+  const asked: [number, string[]][] = [];
+  try {
+    for (let hour = 0; hour <= 50; hour += 1) {
+      const look = start + hour * 3_600_000;
+      setSystemTime(look);
+      w.asked.length = 0;
+      const fetchImpl = (async (...request: Parameters<typeof fetch>) => {
+        setSystemTime(look + 5000);
+        return await w.fetchImpl(...request);
+      }) as typeof fetch;
+      await refreshPass({ config: () => w.config, fetchImpl }, tried);
+      if (w.asked.length > 0) asked.push([hour, w.asked.toSorted()]);
+    }
+  } finally {
+    setSystemTime();
+  }
+  expect(asked).toEqual([[0, ["down.example", "on.example"]], [24, ["down.example"]], [25, ["on.example"]], [48, ["down.example"]], [50, ["on.example"]]]);
+});
+
 test("a provider's model list sets apart the ones its ignore_models hides, and a provider known only from a written model has none hidden", async () => {
   const w = await world(PROVIDERS);
   await remembered(w.config, "on", ["open-a", "tucked-away"], "2026-11-12T10:00:00Z");
@@ -142,6 +169,33 @@ test("a provider's model list gives a model the context size it was found with, 
     said.mockRestore();
   }
   expect(sizes()).toEqual([["open-a", 1_048_576], ["open-b", 32_000], ["tucked-away", 1_048_576]]);
+});
+
+test("a provider's model list says that a model takes no pictures once it has refused one, whatever it was found with", async () => {
+  const w = await world(PROVIDERS);
+  const found: Record<string, boolean | undefined> = { sees: true, blind: false, unsaid: undefined, "sees-too": true };
+  await writeCache(cachePath(w.config.dirs.cache, "on"), {
+    version: CACHE_VERSION, provider_key: "on", fetched_at: "2026-11-12T10:00:00Z",
+    models: Object.entries(found).map(([id, takes]) => ({ provider_key: "on", model_id: id, sdk: "openai", discovered_at: "2026-11-12T10:00:00Z", ...(takes === undefined ? {} : { supports_images: takes }) })),
+  });
+  const takes = (): unknown[] => listProviderModels({ config: w.config }, { provider: "on" }).discovered.map((model) => [model.model_id, model.supports_images]);
+  expect(takes()).toEqual([["sees", true], ["blind", false], ["unsaid", null], ["sees-too", true]]);
+  const said = spyOn(shoreLog, "warn").mockImplementation(() => {});
+  try {
+    for (const id of ["sees", "unsaid"]) recordImageRejection(w.config.dirs.cache, "on", id);
+  } finally {
+    said.mockRestore();
+  }
+  expect(takes()).toEqual([["sees", false], ["blind", false], ["unsaid", false], ["sees-too", true]]);
+});
+
+test("a provider's model list gives a model with a table of its own the output limit it was found with where the table sets none", async () => {
+  const w = await world([...PROVIDERS, '[chat."on:open-a"]', "max_tool_rounds = 3", '[chat."on:open-b"]', "max_output_tokens = 200"]);
+  await writeCache(cachePath(w.config.dirs.cache, "on"), {
+    version: CACHE_VERSION, provider_key: "on", fetched_at: "2026-11-12T10:00:00Z",
+    models: ["open-a", "open-b"].map((id) => ({ provider_key: "on", model_id: id, sdk: "openai", discovered_at: "2026-11-12T10:00:00Z", max_output_tokens: 64_000 })),
+  });
+  expect(listProviderModels({ config: w.config }, { provider: "on" }).static.map((model) => [model.model_id, model.max_output_tokens])).toEqual([["open-a", 64_000], ["open-b", 200]]);
 });
 
 test("refreshing one provider says how many models it found and where it keeps them, and needs a provider that is configured", async () => {
@@ -307,19 +361,21 @@ test("a provider on agy is read through agy whatever it is called, at start-up t
   expect(w.requests).toEqual([]);
 });
 
-test("auto-discovery looks at once and then every interval, never runs two passes at once, and stops looking once stopped", async () => {
+test("auto-discovery looks at once and then every interval, never runs two passes at once, asks a provider that failed only once, and stops looking once stopped", async () => {
   const gate = Promise.withResolvers<void>();
-  const w = await world(PROVIDERS, async () => {
+  const unavailable: Answer = async () => {
     await gate.promise;
     return new Response("unavailable", { status: 503 });
-  });
+  };
+  const w = await world(PROVIDERS, unavailable);
+  const later = await world([...PROVIDERS, "[providers.new]", 'base_url = "https://new.example/v1"', `api_key_env = "${KEY_ENV}"`, "discover = true"], unavailable);
   const finished = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
   let failures = 0;
   let passes = 0;
   jest.useFakeTimers();
   try {
     const discovery = startAutoDiscovery({
-      config: () => { passes += 1; return w.config; },
+      config: () => { passes += 1; return passes === 1 ? w.config : later.config; },
       fetchImpl: w.fetchImpl,
       intervalMs: 1000,
       log: { warn: () => { finished[failures++]?.resolve(); } },
@@ -336,13 +392,13 @@ test("auto-discovery looks at once and then every interval, never runs two passe
     for (let i = 0; i < 10; i += 1) await Promise.resolve();
     discovery.stop();
     jest.advanceTimersByTime(5000);
-    expect(passes).toBe(2);
+    expect([passes, w.asked]).toEqual([2, ["on.example", "new.example"]]);
   } finally {
     jest.useRealTimers();
   }
 });
 
-test("auto-discovery takes no pass while Shore is stopped, and takes one again once it is resumed", async () => {
+test("auto-discovery takes no pass while Shore is paused, and takes one again once it is resumed", async () => {
   const w = await world(PROVIDERS);
   const finished = Promise.withResolvers<void>();
   let passes = 0;
@@ -369,12 +425,12 @@ test("auto-discovery takes no pass while Shore is stopped, and takes one again o
   expect(w.requests).toEqual(["https://on.example/v1/models authorization: Bearer fixture-key"]);
 });
 
-test("auto-discovery's timer doesn't keep the daemon alive", async () => {
+test("auto-discovery looks every hour, and its timer doesn't keep the daemon alive", async () => {
   const w = await world(PROVIDERS);
   const set = spyOn(globalThis, "setInterval");
   try {
-    const discovery = startAutoDiscovery({ config: () => w.config, fetchImpl: w.fetchImpl, intervalMs: 3_600_001 });
-    const timers = set.mock.results.filter((_, at) => set.mock.calls[at]?.[1] === 3_600_001).map((result) => (result.value as ReturnType<typeof setInterval>).hasRef());
+    const discovery = startAutoDiscovery({ config: () => w.config, fetchImpl: w.fetchImpl });
+    const timers = set.mock.results.filter((_, at) => set.mock.calls[at]?.[1] === 3_600_000).map((result) => (result.value as ReturnType<typeof setInterval>).hasRef());
     discovery.stop();
     expect(timers).toEqual([false]);
   } finally {

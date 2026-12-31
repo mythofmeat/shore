@@ -16,7 +16,7 @@ import {
   placeContinuationBreakpoints,
 } from "../src/llm/providers/anthropic.ts";
 import { assistantTurnStart, messageBreakpoints, type PlacementTurn } from "../src/llm/cache_placement.ts";
-import type { SidecarRequest } from "../src/llm/types.ts";
+import type { ProviderOptions, SidecarRequest } from "../src/llm/types.ts";
 import { resolvedModelFromParts } from "../src/config/models.ts";
 import { settingSchema } from "../src/llm/settings.ts";
 import { collect, tickingClock, timedChunks } from "./support/stream.ts";
@@ -225,6 +225,13 @@ describe("thinking params per model", () => {
     );
     expect(r.thinking).toEqual({ type: "enabled", budget_tokens: 4096 });
   });
+  test("thinking that isn't wanted is turned off where the model is known to allow it, and isn't mentioned where that isn't known, so that the call can't fail for it", () => {
+    const params = (options: ProviderOptions): unknown => buildThinkingParams({ thinking_enabled: false, ...options }, "claude-x", 32000);
+    expect([params({ thinking_off: "disabled" }), params({ thinking_off: "between_tools" }), params({}), params({ reasoning_effort: "off" }), params({ reasoning_effort: "off", reasoning_budget_tokens: 4096 })]).toEqual([
+      { thinking: { type: "disabled" } }, { thinking: { type: "between_tools" } }, {}, { thinking: { type: "disabled" } }, { thinking: { type: "disabled" } },
+    ]);
+  });
+
   test("no thinking opts → nothing", () => {
     expect(buildThinkingParams({}, "anthropic/claude-opus-4.8", 8192)).toEqual({});
   });
@@ -508,6 +515,7 @@ describe("timing a streamed reply", () => {
       [140, { type: "content_block_delta", index: 1, delta: { type: "text_delta", text: "hi" } }],
       [150, { type: "content_block_delta", index: 1, delta: { type: "text_delta", text: " there" } }],
       [160, { type: "content_block_stop", index: 1 }],
+      [170, { type: "message_delta", delta: { stop_reason: "end_turn" }, usage: {} }],
     ], 200);
     const out = await collect(anthropicStreamEvents("m", chunks, clock));
     expect(out.map((event) => event.type)).toEqual(["start", "thinking_signature", "text", "text", "done"]);
@@ -516,15 +524,14 @@ describe("timing a streamed reply", () => {
 
   test("a reply that says nothing counts its whole time to the first token, and usage it never reported is zero", async () => {
     const zero = { input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_creation_tokens: 0 };
-    const silent = timedChunks<RawMessageStreamEvent>(100, [[110, { type: "message_start", message: { usage: {} } }]], 160);
+    const silent = timedChunks<RawMessageStreamEvent>(100, [
+      [110, { type: "message_start", message: { usage: {} } }],
+      [120, { type: "message_delta", delta: { stop_reason: "end_turn" }, usage: {} }],
+    ], 160);
     expect(await collect(anthropicStreamEvents("m", silent.chunks, silent.clock))).toStrictEqual([
       { type: "start", model: "m" },
       { type: "done", content: "", finish_reason: "end_turn", usage: zero, timing: { total_ms: 60, time_to_first_token_ms: 60 } },
     ]);
-    const empty = timedChunks<RawMessageStreamEvent>(100, [], 130);
-    expect((await collect(anthropicStreamEvents("m", empty.chunks, empty.clock))).at(-1)).toStrictEqual(
-      { type: "done", content: "", finish_reason: "end_turn", usage: zero, timing: { total_ms: 30, time_to_first_token_ms: 30 } },
-    );
   });
 
   test("a stream that breaks ends with an error carrying what was used and when, and nothing after it", async () => {

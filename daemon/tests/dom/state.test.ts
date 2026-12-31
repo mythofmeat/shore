@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
-import { connect, forgetKeptSettings, keptSettings, replace, type Answer } from "./daemon.ts";
+import { catalogue, connect, forgetKeptSettings, keptSettings, replace, type Answer } from "./daemon.ts";
 import { acting, blockStorage, renderHook, useDom } from "./dom.ts";
 
 useDom("http://shore.test:7340/workspace/ada/story");
@@ -40,6 +40,35 @@ async function connected(state: State, answer?: Answer) {
   return await connect(state.workspace.connection, restores, answer);
 }
 
+interface Shown { title: string; closed: boolean; onclick: (() => void) | null }
+
+function shownNotifications(): Shown[] {
+  const shown: Shown[] = [];
+  class ShownNotification implements Shown {
+    static permission = "granted";
+    static requestPermission = () => Promise.resolve("granted");
+    onclick: (() => void) | null = null;
+    closed = false;
+    constructor(readonly title: string) { shown.push(this); }
+    close(): void { this.closed = true; }
+  }
+  swap(globalThis, "isSecureContext", true);
+  swap(globalThis, "Notification", ShownNotification);
+  return shown;
+}
+
+async function notifying(state: State): Promise<void> {
+  const { NOTIFY_KEY } = await import("../../src/browser/notifications.ts");
+  localStorage.setItem(NOTIFY_KEY, "true");
+  dispatchEvent(new Event("storage"));
+  expect(state.notifier.getSnapshot().enabled).toBe(true);
+}
+
+function notificationOf(character: string, thread: string) {
+  const path = `/workspace/${character}/${thread}`;
+  return { type: "notification", title: `${thread} · ${character}`, body: "hello", path, tag: path };
+}
+
 describe("the app's state", () => {
   test("asks for the conversation the address names", async () => {
     const cases: [string, string | null, string | null][] = [
@@ -72,72 +101,150 @@ describe("the app's state", () => {
 
   });
 
-  test("notifies about replies while connected, and closes the notifications when the page gets focus", async () => {
-    const shown: { body: string; closed: number }[] = [];
-    class Shown {
-      static permission = "granted";
-      static requestPermission = () => Promise.resolve("granted");
-      onclick: (() => void) | null = null;
-      closed = 0;
-      body: string;
-      constructor(_title: string, options: { body: string }) { this.body = options.body; shown.push(this); }
-      close(): void { this.closed += 1; }
-    }
-    swap(globalThis, "isSecureContext", true);
-    swap(globalThis, "Notification", Shown);
+  test("shows what the daemon notifies of, unless its thread is in front, and takes it away once the thread is read on any device", async () => {
+    const shown = shownNotifications();
     const state = await load();
-    const { NOTIFY_KEY } = await import("../../src/browser/notifications.ts");
-    swap(document, "hasFocus", () => false);
-    localStorage.setItem(NOTIFY_KEY, "true");
-    dispatchEvent(new Event("storage"));
+    await notifying(state);
+    let focused = true;
+    swap(document, "hasFocus", () => focused);
     const socket = await connected(state);
-    expect(state.notifier.getSnapshot().enabled).toBe(true);
-    socket.receive({ type: "new_message", revision: 2, character: "ada", thread: "story", msg_id: "m_1", role: "assistant", content: "hello", images: [], content_blocks: [], timestamp: "2026-11-10T00:00:00Z" });
-    expect(shown.map((item) => [item.body, item.closed])).toEqual([["hello", 0]]);
+    const left = () => shown.filter((item) => !item.closed).map((item) => item.title);
+
+    socket.receive(notificationOf("ada", "story"));
+    expect(left(), "the user has it in front").toEqual([]);
+    focused = false;
+    for (const thread of ["story", "garden", "roof"]) socket.receive(notificationOf("ada", thread));
+    socket.receive({ type: "notification", title: "Shore usage warning", body: "90% used", path: "/workspace", tag: "Shore usage warning" });
+    const all = ["story · ada", "garden · ada", "roof · ada", "Shore usage warning"];
+    expect(left()).toEqual(all);
+
+    socket.receive({ type: "thread_unread", character: "ada", thread: "garden", unread: 1 });
+    expect(left(), "nothing was read").toEqual(all);
+    socket.receive({ type: "thread_unread", character: "ada", thread: "garden", unread: 0 });
+    expect(left()).toEqual(["story · ada", "roof · ada", "Shore usage warning"]);
+    socket.receive({ type: "command_output", rid: "r_all", name: "all_threads", data: { characters: [{ character: "ada", threads: [{ id: "story", created_at: "2026-11-01T00:00:00Z", current: true }, { id: "roof", created_at: "2026-11-01T00:00:00Z", current: false, unread: 2 }] }] } });
+    expect(left()).toEqual(["roof · ada", "Shore usage warning"]);
+  });
+
+  test("a permission changed in the browser's settings counts from when the page has the focus again", async () => {
+    shownNotifications();
+    const state = await load();
+    await notifying(state);
+    const permission = () => state.notifier.getSnapshot().permission;
+    swap(Notification, "permission", "denied");
+    expect(permission()).toBe("granted");
     dispatchEvent(new Event("focus"));
-    expect(shown.map((item) => item.closed)).toEqual([1]);
+    expect(permission()).toBe("denied");
   });
 
   test("clicking a notification from another thread shows the chat and opens that thread, and one from another character opens it there", async () => {
-    const opened: unknown[] = [];
-    class Shown {
-      static permission = "granted";
-      static requestPermission = () => Promise.resolve("granted");
-      onclick: (() => void) | null = null;
-      constructor() { opened.push(this); }
-      close(): void {}
-    }
-    swap(globalThis, "isSecureContext", true);
-    swap(globalThis, "Notification", Shown);
+    const shown = shownNotifications();
     const state = await load();
-    const { NOTIFY_KEY } = await import("../../src/browser/notifications.ts");
+    await notifying(state);
     const { navigate } = await import("../../src/browser/app/route.ts");
-    swap(document, "hasFocus", () => false);
-    localStorage.setItem(NOTIFY_KEY, "true");
-    dispatchEvent(new Event("storage"));
     const socket = await connected(state);
     navigate({ view: "settings", page: "usage" });
     const asked = () => socket.sent.filter((request) => String(request["name"]).startsWith("switch_")).map((request) => [request["name"], request["args"]]);
-    socket.receive({ type: "thread_unread", character: "ada", thread: "garden", unread: 1, reply: "the beans are up" });
-    (opened.at(-1) as Shown | undefined)?.onclick?.();
+    socket.receive(notificationOf("ada", "garden"));
+    swap(document, "hasFocus", () => true);
+    expect(state.presence.here()).toBe(false);
+    shown.at(-1)?.onclick?.();
     await acting(() => Bun.sleep(5));
     expect([asked(), location.hash]).toEqual([[["switch_thread", { name: "garden", resync: true }]], ""]);
-    socket.receive({ type: "thread_unread", character: "bo", thread: "notes", unread: 1, reply: "hello from bo" });
-    (opened.at(-1) as Shown | undefined)?.onclick?.();
+    expect(state.presence.here(), "a click is a sign of somebody there, so the thread is marked read").toBe(true);
+    socket.receive(notificationOf("bo", "notes"));
+    shown.at(-1)?.onclick?.();
     await acting(() => Bun.sleep(5));
     expect(asked().slice(1)).toEqual([["switch_character", { name: "bo", thread: "notes" }]]);
   });
 
-  test("a message that was not saved comes back with a notice naming its character and any pictures left out", async () => {
+  test("a browser that can take pushes shows none of its own and takes away those whose thread was read, also while Shore was closed there, and the desktop app shows its own", async () => {
+    const shown = shownNotifications();
+    const pushed = ["/workspace/ada/attic", "/workspace/ada/garden", "/workspace/ada/roof"].map((tag) => ({ tag, closed: false, close() { this.closed = true; } }));
+    swap(globalThis, "PushManager", class {});
+    swap(navigator, "serviceWorker", { getRegistration: async () => await Promise.resolve({ getNotifications: async () => await Promise.resolve(pushed) }), addEventListener: () => {} });
+    const browser = await load();
+    await notifying(browser);
+    expect([browser.browserPush.getSnapshot().status, browser.notifier.getSnapshot().permission]).toEqual(["off", "unavailable"]);
+    const listed = (id: string, unread: number) => ({ id, created_at: "2026-11-01T00:00:00Z", current: id === "story", unread });
+    const socket = await connected(browser, (request) => request["name"] === "all_threads" ? { characters: [{ character: "ada", threads: [listed("story", 0), listed("attic", 0), listed("garden", 1), listed("roof", 1)] }] } : catalogue(request));
+    expect(pushed.map(({ closed }) => closed), "the attic was read elsewhere").toEqual([true, false, false]);
+    socket.receive(notificationOf("ada", "garden"));
+    expect(shown).toEqual([]);
+    socket.receive({ type: "thread_unread", character: "ada", thread: "garden", unread: 0 });
+    await Bun.sleep(1);
+    expect(pushed.map(({ closed }) => closed)).toEqual([true, true, false]);
+
+    swap(globalThis, "__shoreDesktop", true);
+    const app = await load();
+    expect([app.browserPush.getSnapshot().status, app.notifier.getSnapshot().permission]).toEqual(["unavailable", "granted"]);
+  });
+
+  test("a click on a push shows the chat and opens its thread, one about no thread changes nothing, and a page that isn't connected loads the push's address", async () => {
+    const listeners: ((event: { data: { open: string } }) => void)[] = [];
+    swap(globalThis, "isSecureContext", true);
+    swap(globalThis, "PushManager", class {});
+    swap(globalThis, "Notification", { permission: "granted" });
+    swap(navigator, "serviceWorker", { getRegistration: async () => await Promise.resolve(undefined), addEventListener: (_type: string, listener: (event: { data: { open: string } }) => void) => { listeners.push(listener); } });
+    const visited: string[] = [];
+    swap(location, "assign", (url: string) => { visited.push(url); });
+    const state = await load();
+    const { navigate } = await import("../../src/browser/app/route.ts");
+    const click = async (open: string) => {
+      for (const listener of listeners) listener({ data: { open } });
+      await acting(() => Bun.sleep(5));
+    };
+    await click("http://shore.test:7340/workspace/ada/garden");
+    expect(visited).toEqual(["http://shore.test:7340/workspace/ada/garden"]);
+
+    const socket = await connected(state);
+    const asked = () => socket.sent.filter((request) => String(request["name"]).startsWith("switch_")).map((request) => [request["name"], request["args"]]);
+    navigate({ view: "settings", page: "usage" });
+    await click("http://shore.test:7340/workspace");
+    expect([asked(), location.hash]).toEqual([[], "#settings/usage"]);
+    await click("http://shore.test:7340/workspace/ada/garden");
+    expect([asked(), location.hash]).toEqual([[["switch_thread", { name: "garden", resync: true }]], ""]);
+    await click("/workspace/bo/a%20note");
+    expect(asked().slice(1), "an address without its host is one of Shore's").toEqual([["switch_character", { name: "bo", thread: "a note" }]]);
+    expect(visited).toHaveLength(1);
+  });
+
+  test("a thread is in front while it is the one shown, on a page that is visible and has the focus, or that is only visible on a touch screen", async () => {
+    const state = await load();
+    const { navigate } = await import("../../src/browser/app/route.ts");
+    const socket = await connected(state);
+    let id = 0;
+    const looking = (thread = "story", character = "ada") => {
+      id += 1;
+      socket.receive({ type: "attention_check", id, character, thread });
+      const answer = socket.sent.at(-1);
+      expect([answer?.["type"], answer?.["id"]]).toEqual(["attention", id]);
+      return answer?.["looking"];
+    };
+    for (const [visibility, focus, touch, expected] of [["visible", true, false, true], ["visible", false, false, false], ["visible", false, true, true], ["hidden", true, true, false]] as const) {
+      swap(document, "visibilityState", visibility);
+      swap(document, "hasFocus", () => focus);
+      swap(globalThis, "matchMedia", (query: string) => ({ matches: touch && query === "(hover: none)" }));
+      expect(looking(), `${visibility}, focus ${String(focus)}, touch ${String(touch)}`).toBe(expected);
+    }
+    swap(document, "visibilityState", "visible");
+    expect([looking(), looking("garden"), looking("story", "bo")], "only the thread that is shown").toEqual([true, false, false]);
+    navigate({ view: "settings", page: "usage" });
+    expect(looking(), "not from another page").toBe(false);
+    navigate({ view: "chat" });
+    expect(looking()).toBe(true);
+  });
+
+  test("a message that was not saved comes back with a notice naming its character", async () => {
     const state = await load();
     const { toasts } = await import("../../src/browser/ui/toast.tsx");
     const shown = spyOn(toasts, "show");
     restores.push(() => { shown.mockRestore(); });
-    state.unsent.restored({ rid: "r_1", conversation: JSON.stringify(["ada", "story"]), tab: null, text: "hi", sent: 0 }, 0);
-    state.unsent.restored({ rid: "r_2", conversation: "not json", tab: null, text: "hi", sent: 0 }, 2);
+    state.unsent.restored({ rid: "r_1", conversation: JSON.stringify(["ada", "story"]), tab: null, text: "hi", sent: 0 });
+    state.unsent.restored({ rid: "r_2", conversation: "not json", tab: null, text: "hi", sent: 0 });
     expect(shown.mock.calls).toEqual([
       ["Your previous message to ada was not saved and has been restored to the draft.", "error"],
-      ["Your previous message was not saved and has been restored to the draft. 2 attachments added while sending exceeded the limit and were removed.", "error"],
+      ["Your previous message was not saved and has been restored to the draft.", "error"],
     ]);
   });
 
@@ -188,7 +295,7 @@ describe("the app's state", () => {
 
 const EVERYWHERE = {
   "shore.theme": "fog", "shore.font-size": "large", "shore.stream": "false", "shore.enter-sends": "false", "shore.vim-mode": "true",
-  "shore.characters.pinned": JSON.stringify(["bo"]), "shore.projects.pinned": JSON.stringify({ ada: ["rp"] }), "shore.projects.collapsed": JSON.stringify({ ada: ["stories"] }), "shore.sidebar.by-project": "true", "shore.sidebar.recent-collapsed": "true",
+  "shore.characters.pinned": JSON.stringify(["bo"]), "shore.projects.pinned": JSON.stringify({ ada: ["rp"] }), "shore.folders.pinned": JSON.stringify({ ada: ["making"] }), "shore.projects.sort": "name ascending", "shore.projects.collapsed": JSON.stringify({ ada: ["stories"] }), "shore.sidebar.by-project": "true", "shore.sidebar.recent-collapsed": "true",
   "shore.view.v1.timestamps": "off", "shore.view.v1.thinking": "off", "shore.view.v1.tools": "off",
   "shore.view.v1.images": "off", "shore.view.v1.metadata": "on", "shore.view.v1.usage": "always", "shore.view.v1.budget": "pace", "shore.view.v1.notes": "off",
 };
@@ -209,6 +316,19 @@ describe("the projects marked for each character", () => {
     projects.set("ada", "sailing", true);
     projects.set("bo", "baking", false);
     expect(values.get(KEY)).toBe(JSON.stringify({ ada: ["rowing", "sailing"] }));
+  });
+
+  test("keep their place when renamed, once if the new name is there already, and only under that character", async () => {
+    const { values, projects } = await marked(JSON.stringify({ ada: ["rowing", "sailing", "knots"], bo: ["rowing"] }));
+    let told = 0;
+    projects.subscribe(() => { told += 1; });
+    projects.rename("ada", "rowing", "oars");
+    expect([projects.of("ada"), projects.of("bo"), told]).toEqual([["oars", "sailing", "knots"], ["rowing"], 1]);
+    projects.rename("ada", "knots", "oars");
+    expect(values.get(KEY)).toBe(JSON.stringify({ bo: ["rowing"], ada: ["oars", "sailing"] }));
+    projects.rename("ada", "nothing", "else");
+    projects.rename("ada", "oars", "oars");
+    expect([projects.of("ada"), told], "nothing to rename").toEqual([["oars", "sailing"], 2]);
   });
 
   test("are read again only when storage changed, telling each listener until it stops listening", async () => {
@@ -266,7 +386,7 @@ describe("settings the daemon keeps", () => {
     expect(Object.fromEntries(Object.keys({ ...EVERYWHERE, ...PER_BROWSER }).map((key) => [key, localStorage.getItem(key)]))).toEqual({ ...EVERYWHERE, ...PER_BROWSER });
     expect([state.themes.getSnapshot(), document.documentElement.dataset["theme"], state.fontSizes.getSnapshot(), vim.current()[0]]).toEqual(["fog", "fog", "large", true]);
     expect(state.display.getSnapshot().values).toEqual({ timestamps: "off", thinking: "off", tools: "off", images: "off", metadata: "on", usage: "always", budget: "pace", notes: "off" });
-    expect([state.streamReplies(), state.enterSends(), state.notifier.getSnapshot().enabled, state.pinnedCharacters.names(), state.pinnedProjects.of("ada"), state.collapsedProjects.of("ada"), state.groupsByProject()]).toEqual([false, false, true, ["bo"], ["rp"], ["stories"], true]);
+    expect([state.streamReplies(), state.enterSends(), state.notifier.getSnapshot().enabled, state.pinnedCharacters.names(), state.pinnedProjects.of("ada"), state.pinnedFolders.of("ada"), state.collapsedProjects.of("ada"), state.groupsByProject()]).toEqual([false, false, true, ["bo"], ["rp"], ["making"], ["stories"], true]);
     expect(keptSettings.saves).toEqual([]);
     await vim.unmount();
   });

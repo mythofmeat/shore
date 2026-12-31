@@ -195,7 +195,7 @@ export class AgyProvider implements SidecarProvider {
       const stop = new AbortController();
       const mailbox = new Mailbox();
       const stall = new AgyStallWatch(this.#stallMs, () => false, stop, () => {
-        this.#connection.halt(client);
+        this.#connection.stalled();
       });
       const unwatch = this.#watch(mailbox, stall);
       turn.sent = true;
@@ -413,7 +413,7 @@ export class AgyProvider implements SidecarProvider {
         };
         ending.addEventListener("abort", giveUp);
         const stall = new AgyStallWatch(this.#stallMs, () => [...calls.values()].some((call) => !call.over), leg, () => {
-          this.#connection.halt(client);
+          this.#connection.stalled();
         });
         const unwatch = this.#watch(mailbox, stall);
         const unhook = this.#connection.hooks.open(sessionId, async (event) => {

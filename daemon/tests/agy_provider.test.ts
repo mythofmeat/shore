@@ -158,7 +158,7 @@ test("an agy that stops answering while the model is chosen fails the turn as un
   const provider = new AgyProvider({ connection: new AgyConnection({ agy: agyOnPath, run: noAgyRuns, serve: noAgyServe, start: fake.start, root: () => root, env: () => ({}), answerWithinMs: 50 }) });
   const error = await rejectionOf(events(provider.stream(request({ model: "gemini-5-helium" }))));
   expect(error).toBeInstanceOf(AgyUnavailable);
-  expect((error as Error).message).toBe(`agy did not answer Shore's session/set_config_option request, so Shore stopped it and will start it again when it is next needed. agy's log is at ${agyPaths(root).log}`);
+  expect((error as Error).message).toBe(`agy did not answer Shore's session/set_config_option request, so Shore starts it afresh. agy's log is at ${agyPaths(root).log}`);
   expect(fake.kills).toBe(1);
   expect(fake.received.map((message) => message.method)).toEqual(["initialize", "session/new", "session/set_config_option"]);
 });
@@ -407,6 +407,31 @@ test("a turn agy goes silent on is cancelled and agy is stopped once the stall l
   expect(readFileSync(paths.stalledLog, "utf8")).toContain("fake agy started");
   expect((await events(provider.stream(request()))).at(-1)).toMatchObject({ type: "done", content: "ok" });
   expect(fake.started).toHaveLength(2);
+});
+
+test("a turn agy goes silent on ends alone: a reply in another thread is finished on the same agy, which is stopped after it", async () => {
+  const more = Promise.withResolvers<void>();
+  const { fake, provider } = open({
+    turns: [{ steps: [{ hold: true }] }, { steps: [{ text: "Still " }, { pause: more.promise }, { text: "here." }] }],
+  }, undefined, { stallMs: 1000 });
+  const prompted = (count: number) => (): boolean => fake.received.filter((message) => message.method === "session/prompt").length === count;
+  jest.useFakeTimers();
+  const silent = rejectionOf(events(provider.stream(request())));
+  await settle(prompted(1));
+  jest.advanceTimersByTime(500);
+  const seen: StreamEvent[] = [];
+  const other = (async () => {
+    for await (const event of provider.stream(request({ messages: [{ role: "user", content: [{ type: "text", text: "and you?" }] }] }))) seen.push(event);
+  })();
+  await settle(() => seen.some((event) => event.type === "text"));
+  jest.advanceTimersByTime(500);
+  expect(await silent).toBeInstanceOf(AgyStalled);
+  expect(fake.kills).toBe(0);
+  more.resolve();
+  await other;
+  expect(seen.at(-1)).toMatchObject({ type: "done", content: "Still here." });
+  expect(fake.kills).toBe(1);
+  expect(fake.started).toHaveLength(1);
 });
 
 test("a silent turn agy does not stop when asked is ended by stopping agy once the grace is over, and still fails as stalled", async () => {

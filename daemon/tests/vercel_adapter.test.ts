@@ -370,6 +370,7 @@ describe("a call through the ai SDK, with the provider stood in for at the fetch
     };
     expect(await finishing("length")).toBe("max_tokens");
     expect(await finishing("content_filter")).toBe("content-filter");
+    expect(await finishing("bored")).toBe("other");
   });
 
   test("a whole reply gives its thought, text and calls in order, timed by the call", async () => {

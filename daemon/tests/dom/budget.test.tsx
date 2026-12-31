@@ -109,13 +109,15 @@ test("with Claude plan limits the chip shows each window, the account's name, in
     return seen;
   };
   const FIVE = limit("five_hour");
-  const WEEK = limit("seven_day", { percent_used: 1.25, over_limit: true });
+  const WEEK = limit("seven_day", { percent_used: 1.25, over_limit: true, status: "over_limit" });
   expect(await looks(plans([FIVE, WEEK], { account: "work" }))).toEqual([
     "work: Claude 5-hour limit: 42% used · Claude weekly limit: 125% used", ["budget-chip-window ", "5h 42%", "42%"], ["budget-chip-window warning", "7d 125%", "100%"],
   ]);
   expect((await looks(plans([FIVE])))?.[0]).toBe("Claude 5-hour limit: 42% used");
   expect(await looks(plans([FIVE, WEEK]), "warn")).toEqual(["Claude weekly limit: 125% used", ["budget-chip-window warning", "7d 125%", "100%"]]);
   expect(await looks(plans([FIVE]), "warn")).toBeNull();
+  const HALF = limit("seven_day", { percent_used: 0.55, limit_at: 0.5, over_limit: true, status: "over_limit", action: "pause_wakes" });
+  expect([await looks(plans([HALF])), await looks(plans([HALF]), "warn")], "half a week left, though wakes are paused").toEqual([["Claude weekly limit: 55% used", ["budget-chip-window ", "7d 55%", "55%"]], null]);
   await shown("always");
   const view = await chip(await chrome());
   await shown("off");
@@ -123,7 +125,7 @@ test("with Claude plan limits the chip shows each window, the account's name, in
 });
 
 test("with agy's limits for the chat model the chip shows each of their windows, named by the models they cover", async () => {
-  app.answer((request) => request["name"] === "usage" ? report([budget("Daily")], undefined, { updated_at: DAY, groups: [{ name: "Gemini Models", windows: [limit("five_hour"), limit("seven_day", { percent_used: 0.9, crossed_warn_at: [0.8] })] }] }) : undefined);
+  app.answer((request) => request["name"] === "usage" ? report([budget("Daily")], undefined, { updated_at: DAY, groups: [{ name: "Gemini Models", windows: [limit("five_hour"), limit("seven_day", { percent_used: 0.9, crossed_warn_at: [0.8], status: "warning" })] }] }) : undefined);
   await shown("always");
   const view = await chip(await chrome());
   expect(view.plan()).toEqual([

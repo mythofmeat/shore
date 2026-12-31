@@ -9,7 +9,7 @@ import { count, empty, Meter, money, note, Rows, section, Table, type RowExtra }
 
 const DOT = " · ";
 const SPEND_COUNTS = ["call_count", "total_input", "total_output", "total_cache_read", "total_cache_write"] as const;
-const DIMENSIONS: readonly UsageDimension[] = ["model", "provider", "call_type", "kind", "api_key", "cost_source"];
+const DIMENSIONS: readonly UsageDimension[] = ["model", "provider", "call_type", "kind", "api_key", "cost_source", "reminder"];
 
 const BUDGET_ACTIONS: ReadonlyMap<string, string> = new Map([
   ["block", "blocks"],
@@ -173,7 +173,7 @@ export function summaryView(screen: Screen, data: unknown): string {
 
 export function breakdownView(screen: Screen, data: unknown): string {
   const dimension = spaced(text(data, "dimension"));
-  return section(screen, `usage by ${dimension}`, periodOf(data)) + spendTable(screen, data, dimension, (row) => text(row, "group"));
+  return section(screen, `usage by ${dimension}`, periodOf(data)) + spendTable(screen, data, dimension, (row) => `${text(row, "group")} ${text(row, "note")}`.trimEnd());
 }
 
 export function budgetsView(screen: Screen, data: unknown): string {
@@ -276,13 +276,14 @@ function showUsage(view: UsageView, choose: (invocation: Invocation) => { readon
   };
 }
 
-const FILTERS: readonly OptionSpec[] = [
-  { long: "last", value: "PERIOD", suggests: ["today", "week", "month", "all"], help: "Time window: today, week, month, all, or a duration like 4h, 7d, 2w, 1M (default: budget window if set, otherwise today)" },
+const lastOption = (unasked: string): OptionSpec => ({ long: "last", value: "PERIOD", suggests: ["today", "week", "month", "all"], help: `Time window: today, week, month, all, or a duration like 4h, 7d, 2w, 1M (default: ${unasked})` });
+const SCOPES: readonly OptionSpec[] = [
   { long: "provider", value: "PROVIDER", completes: "usage-providers", help: "Filter by provider" },
   { long: "api-key", value: "NAME", completes: "usage-api-keys", help: "Filter by API key name ('unknown' matches calls recorded before key tracking)" },
   { long: "model", value: "MODEL", completes: "usage-models", help: "Filter by model" },
   { long: "call-type", value: "CALL_TYPE", completes: "call-types", help: "Filter by call type, e.g. message, wake, or compaction" },
 ];
+const FILTERS: readonly OptionSpec[] = [lastOption("budget window if set, otherwise today"), ...SCOPES];
 const JSON_OPTION: OptionSpec = { long: "json", help: "Output raw JSON" };
 const FILTERED: readonly OptionSpec[] = [...FILTERS, JSON_OPTION];
 
@@ -295,14 +296,14 @@ export const USAGE: CommandSpec = {
   commands: [
     {
       name: "by",
-      about: "Group usage by model, provider, key, or call type",
+      about: "Group usage by model, provider, key, call type, or reminder",
       args: [{ name: "DIMENSION", help: "Grouping dimension", choices: DIMENSIONS.map(kebab) }],
       options: FILTERED,
       run: showUsage("by", (invocation) => optional("groupBy", DIMENSIONS.find((dimension) => kebab(dimension) === given(invocation, "dimension")))),
     },
     { name: "budgets", about: "Show configured budgets, current spend, and reset times", options: [JSON_OPTION], run: showUsage("budgets") },
     { name: "cache", about: "Show prompt cache hit rates and keepalive status", options: FILTERED, run: showUsage("cache") },
-    { name: "anomalies", about: "List unexpected prompt cache misses", options: FILTERED, run: showUsage("anomalies") },
+    { name: "anomalies", about: "List unexpected prompt cache misses", options: [lastOption("7d"), ...SCOPES, JSON_OPTION], run: showUsage("anomalies") },
     { name: "limits", about: "Show provider rate limits from recent responses", options: [JSON_OPTION], run: showUsage("limits") },
     {
       name: "export",

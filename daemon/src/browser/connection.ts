@@ -1,7 +1,7 @@
 import type { ClientMessage } from "../protocol/client.ts";
 import type { RequestFinished, ServerMessage } from "../protocol/server.ts";
-import type { WebDeviceList, WebLogin, WebLoginCode, WebNewDevice, WebPushTarget, WebSessionInfo, WebSignInState } from "../protocol/web.ts";
-import { validClientMessage, validWebDeviceList, validWebLoginCode, validWebNewDevice, validWebProblem, validWebPushKey, validWebSessionInfo, validWebSignInState } from "./validators.generated.js";
+import type { WebAttention, WebDeviceList, WebLogin, WebLoginCode, WebNewDevice, WebNotification, WebPushTarget, WebSessionInfo, WebSignInState } from "../protocol/web.ts";
+import { validClientMessage, validWebAttentionCheck, validWebDeviceList, validWebLoginCode, validWebNewDevice, validWebNotification, validWebProblem, validWebPushKey, validWebSessionInfo, validWebSignInState } from "./validators.generated.js";
 import { SyncState, type SyncSnapshot } from "./sync.ts";
 import { parseServerFrame } from "./wire.ts";
 import { randomUUID } from "./platform.ts";
@@ -38,6 +38,8 @@ export interface BrowserConnectionOptions {
   thread?: string | null;
   fetch?: (url: string, options: RequestInit) => Promise<Response>;
   socket?: (url: string, subprotocol: string) => WebSocket;
+  inFront?: (character: string, thread: string) => boolean;
+  notified?: (notification: WebNotification) => void;
   retryDelayMs?: number;
   handshakeTimeoutMs?: number;
 }
@@ -64,6 +66,7 @@ export class BrowserConnection {
   #generation = 0;
   #retries = 0;
   #wanted = false;
+  #leaving = false;
   #hello!: boolean;
   #session: WebSessionInfo | undefined;
 
@@ -179,12 +182,11 @@ export class BrowserConnection {
   }
 
   async signOut(): Promise<void> {
-    this.stop();
-    const generation = this.#generation;
-    const response = await this.#post("/api/logout", undefined, AbortSignal.timeout(this.#options.handshakeTimeoutMs ?? 10_000));
-    if (generation !== this.#generation) return;
-    if (!response.ok) throw new Error("Could not end server session. Try signing out again.");
-    this.#setStatus("signed_out");
+    this.#leaving = true;
+    const ended = await this.#post("/api/logout", undefined, AbortSignal.timeout(this.#options.handshakeTimeoutMs ?? 10_000)).then(({ ok, status }) => ok || status === 401, () => false);
+    this.#leaving = false;
+    if (!ended) throw new Error("Could not end server session. Try signing out again.");
+    if (this.#status !== "stopped") this.#lost("signed_out", "");
   }
 
   connect(): void {
@@ -266,7 +268,8 @@ export class BrowserConnection {
       });
       socket.addEventListener("close", (event) => {
         if (generation !== this.#generation) return;
-        this.#lost(event.code === 4001 ? "signed_out" : event.code === 1008 || event.code === 1009 ? "error" : "reconnecting", event.reason || "Connection interrupted; refreshing state");
+        if (event.code === 4001 && this.#leaving) this.#lost("signed_out", "");
+        else this.#lost(event.code === 4001 ? "signed_out" : event.code === 1008 || event.code === 1009 ? "error" : "reconnecting", event.reason || "Connection interrupted; refreshing state");
       });
       socket.addEventListener("error", () => {
         if (generation === this.#generation) this.#lost("reconnecting", "Could not connect to the daemon");
@@ -296,7 +299,13 @@ export class BrowserConnection {
     this.#ran = Date.now();
     const parsed = parseServerFrame(text);
     if (parsed.kind === "invalid") { this.#lost("error", parsed.reason); return; }
-    if (parsed.kind === "future") { this.#emit(parsed); return; }
+    if (parsed.kind === "future") {
+      const sent: unknown = parsed.message;
+      if (validWebAttentionCheck(sent)) this.#socket?.send(JSON.stringify({ type: "attention", id: sent.id, looking: this.#options.inFront?.(sent.character, sent.thread) ?? false } satisfies WebAttention));
+      else if (validWebNotification(sent)) this.#options.notified?.(sent);
+      else this.#emit(parsed);
+      return;
+    }
     const message = parsed.message;
     if (message.type === "shutdown") { this.#emit({ kind: "frame", message }); this.#lost("reconnecting", "Daemon is restarting"); return; }
     if (message.type === "hello") {

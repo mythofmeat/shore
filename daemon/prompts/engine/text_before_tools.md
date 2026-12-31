@@ -1,1 +1,1 @@
-Text written before a tool call may be summarized or hidden from {{user}}. Only text written after your final tool call is guaranteed to reach {{user}} verbatim, so put anything meant for {{user}} in your final message.
+{{user}} may not see what you write before a tool call. Put anything meant for {{user}} after your last one.

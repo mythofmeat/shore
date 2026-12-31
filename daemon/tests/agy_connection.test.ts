@@ -69,7 +69,7 @@ async function turnOfTheLoop(): Promise<void> {
 }
 
 function unanswered(method: string, root: string): string {
-  return `agy did not answer Shore's ${method} request, so Shore stopped it and will start it again when it is next needed. agy's log is at ${agyPaths(root).log}`;
+  return `agy did not answer Shore's ${method} request, so Shore starts it afresh. agy's log is at ${agyPaths(root).log}`;
 }
 
 test("the first session starts agy once in its own folder with the environment given, says hello as a client that reads no files and runs no terminals, and later sessions reuse the process", async () => {
@@ -418,8 +418,8 @@ test("an agy that has not answered its first request after thirty seconds is sto
     jest.advanceTimersByTime(29_999);
     expect(fake.kills).toBe(0);
     jest.advanceTimersByTime(1);
-    expect(fake.kills).toBe(1);
     const error = await refused;
+    expect(fake.kills).toBe(1);
     expect(error).toBeInstanceOf(AgyUnavailable);
     expect((error as Error).message).toBe(unanswered("initialize", root));
   } finally {
@@ -1178,25 +1178,111 @@ test("left to itself, a connection that runs the agy on the daemon's PATH looks 
   }
 });
 
-test("halting agy after a stall keeps its log under its own name and stops it, and with no log to keep it says so and stops it all the same", async () => {
-  const { fake, connection, root } = open();
-  const client = await connection.client();
+test("an agy that stalled keeps a copy of its log and is stopped at once when nothing runs on it, and with no log to keep it says so and is stopped all the same", async () => {
+  const { connection, fake, root } = open();
+  const { finished } = await connection.client();
   const paths = agyPaths(root);
-  connection.halt(client);
-  await client.finished;
-  expect(existsSync(paths.log)).toBe(false);
+  connection.stalled();
+  await finished;
   expect(readFileSync(paths.stalledLog, "utf8")).toContain("fake agy started");
   expect(fake.kills).toBe(1);
   const warned = spyOn(shoreLog, "warn").mockImplementation(() => {});
   try {
     const quiet = open({ noLog: true });
     const again = await quiet.connection.client();
-    quiet.connection.halt(again);
+    quiet.connection.stalled();
     await again.finished;
     expect(quiet.fake.kills).toBe(1);
     expect(warned.mock.calls).toHaveLength(1);
     expect(String(warned.mock.calls[0]?.[0])).toStartWith(`agy: could not keep agy's log as ${agyPaths(quiet.root).stalledLog} before stopping it: `);
   } finally {
     warned.mockRestore();
+  }
+});
+
+test("an agy that has said nothing at all since a request it leaves unanswered is stopped at once, whatever runs on it, and the next session starts it again", async () => {
+  const script: FakeAcpScript = {};
+  const { connection, fake, root } = open(script, 20);
+  connection.begin();
+  const { client } = await connection.session({ systemPrompt: "x" });
+  script.silent = ["session/new"];
+  connection.begin();
+  expect(await rejectionOf(connection.session({ systemPrompt: "x" }))).toMatchObject({ message: unanswered("session/new", root) });
+  script.silent = [];
+  expect((await connection.session({ systemPrompt: "x" })).client).not.toBe(client);
+  expect([fake.kills, fake.started.length]).toEqual([1, 2]);
+  connection.over();
+  connection.over();
+  await turnOfTheLoop();
+  expect(fake.kills).toBe(1);
+});
+
+test("another request that an agy being stopped left unanswered doesn't stop the agy started after it", async () => {
+  const script: FakeAcpScript = {};
+  const fake = fakeAcp(script);
+  const root = fresh();
+  const [ends, stopped]: [(() => void)[], number[]] = [[], []];
+  const connection = new AgyConnection({
+    agy: agyOnPath, run: noAgyRuns, serve: noAgyServe, root: () => root, env: () => ({}),
+    start: (command) => {
+      const wire = fake.start(command);
+      const nth = ends.push(() => {
+        wire.kill();
+      });
+      return { ...wire, kill: () => { stopped.push(nth); } };
+    },
+  });
+  const { client } = await connection.session({ systemPrompt: "x" });
+  script.silent = ["session/set_config_option"];
+  const ask = (): Promise<unknown> => rejectionOf(connection.request(client, "session/set_config_option", {}));
+  jest.useFakeTimers();
+  try {
+    const first = ask();
+    jest.advanceTimersByTime(10_000);
+    const second = ask();
+    jest.advanceTimersByTime(20_000);
+    expect(await first).toBeInstanceOf(AgyUnavailable);
+    const next = connection.session({ systemPrompt: "x" });
+    jest.advanceTimersByTime(10_000);
+    expect(await second).toBeInstanceOf(AgyUnavailable);
+    required(ends[0])();
+    expect((await next).client).not.toBe(client);
+    await turnOfTheLoop();
+    expect(new Set(stopped)).toEqual(new Set([1]));
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test("an agy that stalled, or left a request unanswered but answered others, goes on until the last reply on it is over, and the one started after it isn't stopped", async () => {
+  const script: FakeAcpScript = { silent: ["session/close"] };
+  const { connection, fake } = open(script, 20);
+  const faults: (() => Promise<unknown>)[] = [
+    () => Promise.resolve(connection.stalled()),
+    async () => {
+      connection.unload((await connection.session({ systemPrompt: "x" })).session.sessionId);
+      await connection.session({ systemPrompt: "x" });
+      await Bun.sleep(40);
+    },
+  ];
+  for (const [at, fault] of faults.entries()) {
+    connection.begin();
+    connection.begin();
+    const { client } = await connection.session({ systemPrompt: "x" });
+    await fault();
+    connection.over();
+    connection.begin();
+    expect((await connection.session({ systemPrompt: "x" })).client).toBe(client);
+    connection.over();
+    await turnOfTheLoop();
+    expect(fake.kills).toBe(at);
+    connection.over();
+    await client.finished;
+    expect(fake.kills).toBe(at + 1);
+    connection.begin();
+    await connection.session({ systemPrompt: "x" });
+    connection.over();
+    await turnOfTheLoop();
+    expect([fake.kills, fake.started.length]).toEqual([at + 1, at + 2]);
   }
 });

@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 
 import { Texts } from "../src/texts/texts.ts";
 import { locateWorkspaceFiles } from "../src/tools/read.ts";
-import { embeddedPicture, linkedFile, namedFile, PICTURES_AND_VIDEOS, workspaceNames } from "../src/tools/workspace_names.ts";
+import { embeddedPicture, linkedFile, namedFile, SENT_FILES, workspaceNames } from "../src/tools/workspace_names.ts";
 import { outcomeOf } from "./support/outcome.ts";
 import { transparentPng } from "./support/test_images.ts";
 import { testTmp } from "./support/tmp.ts";
@@ -55,7 +55,7 @@ test("a picture link to something that isn't one says what it is, and offers the
   expect(await outcomeOf(embeddedPicture(texts, names, "harbor.md", 5))).toThrow(/^harbor.md is not a picture; did you mean !\[\[harbor.png\]\]\?$/);
   expect(await outcomeOf(embeddedPicture(texts, names, "boats/", 5))).toThrow(/^boats\/ is a folder, not a picture; did you mean !\[\[boats.png\]\]\?$/);
   expect(await outcomeOf(embeddedPicture(texts, names, "pair.md", 5))).toThrow(/^pair.md is not a picture$/);
-  expect(await outcomeOf(embeddedPicture(texts, names, "boats/log.md", 5, PICTURES_AND_VIDEOS))).toThrow(/^boats\/log.md is not a picture or video$/);
+  expect(await outcomeOf(embeddedPicture(texts, names, "boats/log.md", 5, SENT_FILES))).toThrow(/^boats\/log.md is not a picture, video, or audio file$/);
 });
 
 test("a link that names no file is left alone in a picture, and refused as a file to read", async () => {

@@ -163,7 +163,10 @@ describe("calls still in flight", () => {
     ["character", { character: "aria" }, {}, { character: "kai" }],
     ["provider", { provider: "anthropic" }, {}, { provider: "openai" }],
     ["api key", { api_key: "default" }, {}, { key: "spare" }],
-    ["model", { model: "claude-opus-4-6" }, {}, { model: "claude-haiku-4-5" }],
+    ["model", { model: "claude-opus-4-6" }, { provider: "openrouter" }, { model: "claude-haiku-4-5" }],
+    ["model of one provider", { model: "anthropic:claude-opus-4-6" }, {}, { model: "claude-haiku-4-5" }],
+    ["model of a provider that isn't the only one to have it", { model: "anthropic:claude-opus-4-6" }, {}, { provider: "openrouter" }],
+    ["model with a colon in its name", { model: "qwen:70b" }, { model: "qwen:70b" }, { provider: "qwen", model: "8b" }],
     ["call type", { call_type: "message" }, {}, { type: "wake" }],
     ["usage kind", { usage_kinds: ["keepalive"] }, { type: "keepalive" }, {}],
   ])("a budget filtered by %s counts only the calls in flight it names", (_name, filter, matching, other) => {

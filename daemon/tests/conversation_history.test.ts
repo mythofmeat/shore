@@ -106,6 +106,26 @@ describe("updates sent as a conversation grows", () => {
     const answered = await reopened([said("u1", "user", "hello"), said("a1", "assistant", "hi")]);
     expect(await answered.engine.replaceAfterLastUserTurn([said("b2", "assistant", "better")])).toBe(1);
     expect(deltas(answered.histories)).toEqual([[["b2"], { base_revision: 0, after: "u1" }]]);
+
+    const instructed = await reopened([said("u1", "user", "hello"), said("a1", "assistant", "hi"), said("s1", "system", "Speak softly.")]);
+    expect(await instructed.engine.replaceAfterLastUserTurn([said("b3", "assistant", "better")])).toBe(1);
+    expect(deltas(instructed.histories)).toEqual([[["b3", "s1"], { base_revision: 0, after: "u1" }]]);
+    await instructed.engine.appendMessage(said("u2", "user", "again"));
+    expect(deltas(instructed.histories).at(-1)).toEqual([["s1", "u2"], { base_revision: 1, after: "b3" }]);
+  });
+
+  test("a reply that goes on from an earlier part is sent from its own first message, after that part", async () => {
+    const { engine, histories } = await reopened([said("u1", "user", "hello"), said("a1", "assistant", [use("t1")]), said("r1", "user", [result("t1")]), said("n1", "system", "cut off"), said("a2", "assistant", [use("t2")]), said("r2", "user", [result("t2")])]);
+    const kept = engine.messages().slice(4);
+    await engine.replaceFrom("a2", [...kept, said("a3", "assistant", "done")]);
+    expect(ids(engine.messages())).toEqual(["u1", "a1", "r1", "n1", "a2", "r2", "a3"]);
+    expect(deltas(histories)).toEqual([[["a3"], { base_revision: 0, after: "n1" }]]);
+    expect(histories[0]?.messages[0]?.content_blocks).toEqual([use("t2"), result("t2"), text("done")]);
+    expect(engine.currentRevision()).toBe(1);
+
+    const told = await reopened([said("u1", "user", "hello"), said("a1", "assistant", "hi"), said("s1", "system", "Speak softly.")]);
+    await told.engine.replaceFrom("a1", [said("b1", "assistant", "hi there"), said("s2", "system", "Speak softly.")]);
+    expect(deltas(told.histories)).toEqual([[["b1", "s2"], { base_revision: 0, after: "u1" }]]);
   });
 });
 

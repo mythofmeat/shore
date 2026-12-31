@@ -418,8 +418,8 @@
 }
 
 .shell[data-layout="mobile"] .toasts {
-  right: 50%;
+  right: var(--gutter);
   bottom: 88px;
+  left: var(--gutter);
   align-items: center;
-  transform: translateX(50%);
 }

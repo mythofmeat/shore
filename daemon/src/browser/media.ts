@@ -1,6 +1,6 @@
 import type { SendImage } from "../protocol/server.ts";
 import type { ContentBlock, Message } from "../protocol/types.ts";
-import { isVideoFile } from "../engine/embeds.ts";
+import { mediaKind } from "../util/media_kind.ts";
 import type { LiveTurn } from "./workspace.ts";
 import { replySaved } from "./chat/transcript.ts";
 import { MAX_LIVE_MEDIA_CHARS, recentItems } from "./live_limits.ts";
@@ -84,7 +84,7 @@ export function conversationImages(messages: readonly Message[], streams: readon
   const inline = (blocks: readonly ContentBlock[], prefix: string) => blockImages(blocks, prefix).filter((image) => !named.has(pictureKey(image) ?? ""));
   return [
     ...messages.flatMap((message) => [
-      ...message.images.flatMap((image, index) => image.path === "" || image.file === true ? [] : [{ id: `message:${message.msg_id}:image:${String(index)}`, caption: image.caption ?? image.name ?? (image.path.split(/[\\/]/).at(-1) || "Attached image"), data: image.data, url: image.url, mime: undefined, ...(typeof image.embed === "string" ? { full: pictureUrl(image.path), ...(isVideoFile(image.path) ? { video: true } : {}) } : {}) }]),
+      ...message.images.flatMap((image, index) => image.path === "" || image.file === true || mediaKind(image.path) === "audio" ? [] : [{ id: `message:${message.msg_id}:image:${String(index)}`, caption: image.caption ?? image.name ?? (image.path.split(/[\\/]/).at(-1) || "Attached image"), data: image.data, url: image.url, mime: undefined, ...(typeof image.embed === "string" ? { full: pictureUrl(image.path), ...(mediaKind(image.path) === "video" ? { video: true } : {}) } : {}) }]),
       ...inline(message.content_blocks, `message:${message.msg_id}:block`),
     ]),
     ...streams.filter((stream) => !replySaved(stream, messages)).flatMap((stream) => inline(stream.blocks, `stream:${stream.key}`)),

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, ipcMain, Menu, nativeImage, session, shell, Tray, type IpcMainEvent, type IpcMainInvokeEvent, type NativeImage } from "electron";
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, session, shell, Tray, type IpcMainEvent, type IpcMainInvokeEvent, type NativeImage } from "electron";
 import { execFile } from "node:child_process";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -6,6 +6,7 @@ import { externalUrl, needsSecureOverride, parseAddress, sameOrigin } from "./ad
 import { describeHttpFailure, describeLoadFailure, retryDelay, type Failure } from "./failure.ts";
 import { applicationMenuTemplate, contextMenuTemplate, trayMenuTemplate, type MenuActions } from "./menus.ts";
 import { dockBadge, notificationArgs, OSASCRIPT } from "./notify.ts";
+import { chooseApp, launch, read } from "./open_with.ts";
 import { readSettings, writeSettings, ZOOM_LIMIT, type Settings } from "./settings.ts";
 import { textFile, type TextFile } from "./text_file.ts";
 import { unreadCount } from "./title.ts";
@@ -22,9 +23,22 @@ const ADDRESS_FLAG = "--address=";
 const PERMISSIONS = new Set(["notifications", "clipboard-sanitized-write", "fullscreen"]);
 const ERR_ABORTED = -3;
 
-async function openTextEditor(path: string): Promise<string> {
-  if (!MAC) return await shell.openPath(path);
-  return await new Promise((resolve) => { execFile("/usr/bin/open", ["-t", path], (error) => { resolve(error?.message ?? ""); }); });
+async function openInChosenApp(path: string, window: BrowserWindow): Promise<boolean> {
+  if (MAC) {
+    const { filePaths: [chosen] } = await dialog.showOpenDialog(window, { defaultPath: "/Applications", properties: ["openFile"], filters: [{ name: "Applications", extensions: ["app"] }] });
+    if (chosen === undefined) return false;
+    await read("/usr/bin/open", ["-a", chosen, path]);
+    return true;
+  }
+  const choice = await chooseApp(path, process.env["XDG_CURRENT_DESKTOP"] ?? "", read);
+  if (choice === null) return false;
+  if (choice === undefined) {
+    const failure = await shell.openPath(path);
+    if (failure !== "") throw new Error(failure);
+  } else {
+    await launch(choice, path);
+  }
+  return true;
 }
 
 function trayImage(unread: boolean): NativeImage {
@@ -295,14 +309,19 @@ class Desktop {
   }
 
   async #editText(event: IpcMainInvokeEvent, id: unknown, text: unknown): Promise<string | null> {
-    if (!this.#onDaemon(event.senderFrame?.url ?? "") || typeof id !== "string" || typeof text !== "string") return "Text can only be edited from Shore.";
+    const window = this.#window;
+    if (window === null || !this.#onDaemon(event.senderFrame?.url ?? "") || typeof id !== "string" || typeof text !== "string") return "Text can only be edited from Shore.";
     const file = textFile(text, (edited) => {
       const contents = this.#window?.webContents;
       if (contents !== undefined && this.#onDaemon(contents.getURL())) contents.send("page:text-edited", id, edited);
     });
     this.#textFiles.add(file);
-    const failure = await openTextEditor(file.path);
-    if (failure === "") return null;
+    let failure: string | null = null;
+    try {
+      if (await openInChosenApp(file.path, window)) return null;
+    } catch (error) {
+      failure = error instanceof Error ? error.message : String(error);
+    }
     this.#textFiles.delete(file);
     file.close();
     return failure;

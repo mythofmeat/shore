@@ -883,6 +883,36 @@ describe("the providers page", () => {
     await view.unmount();
   });
 
+  test("the card of a provider on Claude Code or agy shows whose bash it uses and changes it there, each its own", async () => {
+    providers = [claude([login("work")], { shore_bash: false, discovery_enabled: true }), provider("agy", { sdk: "agy", no_auth: true, shore_bash: true }), provider("plain", { no_auth: true })];
+    const toasts = await toastSpy();
+    serve({ update_provider: () => HOLD });
+    const view = await page();
+    const since = app.socket().sent.length;
+    const bash = (name: string) => {
+      const found = card(view.host, name).querySelector<HTMLButtonElement>("[role=switch]");
+      return found === null ? null : [found.getAttribute("aria-label"), found.getAttribute("aria-checked"), found.disabled];
+    };
+    expect(["claude_agent", "agy", "plain"].map(bash)).toEqual([["Use Shore's bash", "false", false], ["Use Shore's bash", "true", false], null]);
+    expect(facts(card(view.host, "claude_agent")).at(-1)).toEqual(["Use Shore's bash", ""]);
+    for (const [name, on] of [["claude_agent", true], ["agy", false]] as const) {
+      await click(button(card(view.host, name), "Use Shore's bash"));
+      expect(bash(name)).toEqual(["Use Shore's bash", String(!on), true]);
+      expect(footer(card(view.host, name))).not.toContain("Fetching…");
+      providers = providers.map((item) => (item as { name: string }).name === name ? { ...item as object, shore_bash: on } : item);
+      await release("update_provider", changed({ provider: name }, `${name} saved`));
+      expect(bash(name)).toEqual(["Use Shore's bash", String(on), false]);
+    }
+    expect(named(since, "update_provider")).toEqual([{ provider: "claude_agent", shore_bash: true }, { provider: "agy", shore_bash: false }]);
+    expect(toasts()).toEqual([["claude_agent saved", "info"], ["agy saved", "info"]]);
+    await click(button(card(view.host, "agy"), "Use Shore's bash"));
+    await refuse("update_provider", "config.toml is read-only");
+    expect([bash("agy"), toasts().at(-1)]).toEqual([["Use Shore's bash", "false", false], ["config.toml is read-only", "error"]]);
+    await choose(card(view.host, "agy"), "agy", "Settings…");
+    expect(form(view.host).map(([label]) => label)).not.toContain("Use Shore's bash");
+    await view.unmount();
+  });
+
   test("signing in a login opens Claude's page in a new tab, takes the code back, can start over after a failure, and lets go of a sign-in that is cancelled", async () => {
     providers = [claude([login("work")])];
     const toasts = await toastSpy();

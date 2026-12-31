@@ -242,7 +242,7 @@ function shownPictures(message: Message, texts: Texts): Shown[] {
 function indexed(message: Message, texts: Texts): { text: string; pictures: Shown[] } {
   const shown = shownPictures(message, texts);
   const text = pictureText(deriveContentFromBlocks(message.content_blocks, false), message.images,
-    ({ name, video, sent }) => texts.render(sent ? "embed_sent" : "embed_not_sent", { name, video: video ? "yes" : undefined }) ?? "");
+    ({ name, kind, sent }) => texts.render(sent ? "embed_sent" : "embed_not_sent", { name, video: kind === "video" ? "yes" : undefined, audio: kind === "audio" ? "yes" : undefined }) ?? "");
   return {
     text: [...shown.map((picture) => picture.label), ...(text === "" ? [] : [text])].join("\n"),
     pictures: shown,

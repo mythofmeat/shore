@@ -11,6 +11,7 @@ import type {
 } from "openai/resources/chat/completions";
 
 import type { ContentBlock } from "../../engine/types.ts";
+import type { LlmError } from "../errors.ts";
 import { REASONING_OFF } from "../types.ts";
 import { effectiveCacheTtl } from "../cache_capability.ts";
 import {
@@ -118,6 +119,7 @@ export async function* openAIStreamEvents(
   let textAccum = "";
   let finishReason: string | undefined;
   let usage: Usage = emptyUsage();
+  let reported = false;
 
   for await (const chunk of chunks) {
     const choice = chunk.choices[0];
@@ -159,8 +161,12 @@ export async function* openAIStreamEvents(
 
       if (choice.finish_reason) finishReason = choice.finish_reason;
     }
-    if (chunk.usage) usage = extractUsage(chunk.usage);
+    if (chunk.usage) {
+      reported = true;
+      usage = extractUsage(chunk.usage);
+    }
   }
+  if (finishReason === undefined && !reported) throw { kind: "incomplete_stream" } satisfies LlmError;
 
   for (const tc of [...toolCalls.entries()].sort((a, b) => a[0] - b[0])) {
     yield {

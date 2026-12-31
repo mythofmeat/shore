@@ -126,7 +126,7 @@ test("settings go on the wire under their own keys, a keepalive as text, and uns
   });
 });
 
-test("temperature and top_p go to every sdk but anthropic, unless the model lists the parameters it takes and leaves them out, and agy takes neither", () => {
+test("temperature and top_p go to every sdk but anthropic, unless the model lists the parameters it takes and leaves them out, and claude_agent and agy take neither", () => {
   expect([
     settingApplicability("anthropic", "temperature"),
     settingApplicability("openai", "temperature"),
@@ -137,7 +137,8 @@ test("temperature and top_p go to every sdk but anthropic, unless the model list
     settingApplicability("agy", "temperature"),
     settingApplicability("agy", "top_p", { supported_parameters: ["top_p"] }),
     settingApplicability("claude_agent", "temperature"),
-  ]).toEqual(["ignored", "ignored", "honored"]);
+    settingApplicability("claude_agent", "top_p", { supported_parameters: ["top_p"] }),
+  ]).toEqual(["ignored", "ignored", "ignored", "ignored"]);
 });
 
 test("a reasoning budget goes only to anthropic, gemini and moonshot, and not to a model that says it can't think on a budget", () => {
@@ -156,6 +157,15 @@ test("a cache TTL is honored by anthropic, claude_agent and NanoGPT's Claude mod
   expect([
     ttl("anthropic"), ttl("claude_agent"), ttl("nanogpt", "anthropic/claude-sonnet-4.5"), ttl("nanogpt", "openai/gpt-5"), ttl("nanogpt"), ttl("openai"),
   ]).toEqual(["honored", "honored", "honored", "ignored", "honored", "ignored"]);
+});
+
+test("OpenRouter's routing preferences are honored for every model there, its Claude models that go over Anthropic's sdk among them, and ignored everywhere else", () => {
+  const routing = (sdk: Sdk, modelId?: string): string => settingApplicability(sdk, "openrouter_routing", undefined, modelId);
+
+  expect([
+    routing("openrouter"), routing("openrouter", "acme/large"), routing("anthropic", "anthropic/claude-x"),
+    routing("anthropic", "claude-x"), routing("anthropic"), routing("nanogpt", "anthropic/claude-x"), routing("openai"),
+  ]).toEqual(["honored", "honored", "honored", "ignored", "ignored", "ignored", "ignored"]);
 });
 
 test("a reasoning effort is refused only for a model with no effort levels and no adaptive thinking on an sdk that can't turn reasoning off", () => {
@@ -192,6 +202,20 @@ test("a model that advertises its efforts or its adaptive thinking is offered ju
     offered("anthropic", { effort: { supported: false, levels: ["low"] }, thinking: { adaptive: true } }),
     offered("anthropic", { thinking: { adaptive: false } }),
   ]).toEqual([["low high off", false], ["adaptive off", false], ["off", true]]);
+});
+
+test("off is offered to a model that can think unless its list says that it can't stop, and then it is refused", () => {
+  const levels = { effort: { supported: true, levels: ["low"] } };
+  const off = (thinking: DiscoveredModelSupport["thinking"]) => validateSetting("anthropic", "reasoning_effort", "off", { ...levels, ...(thinking === undefined ? {} : { thinking }) }) === undefined;
+  expect([
+    off(undefined), off({ adaptive: true }), off({ adaptive: true, disabled: true, between_tools: false }), off({ adaptive: true, disabled: false, between_tools: true }),
+    off({ adaptive: false, enabled: false, disabled: false, between_tools: false }),
+    off({ adaptive: true, disabled: false, between_tools: false }), off({ enabled: true, disabled: false }),
+  ]).toEqual([true, true, true, true, true, false, false]);
+  expect([
+    settingApplicability("anthropic", "reasoning_effort", { effort: { supported: false, levels: [] }, thinking: { enabled: true, disabled: true } }),
+    settingApplicability("anthropic", "reasoning_effort", { effort: { supported: false, levels: [] }, thinking: { enabled: true, disabled: false } }),
+  ]).toEqual(["honored", "rejected"]);
 });
 
 test("a setting is checked against its model: unknown keys and cleared values pass, ones the model can't take are named, and bad values say why", () => {

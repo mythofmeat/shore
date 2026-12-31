@@ -160,6 +160,7 @@ export interface ProviderEntry extends ProviderRegistryEntry {
   enabled: boolean;
   subscription: boolean;
   noAuth: boolean;
+  shoreBash: boolean;
   pin?: string;
   sdk?: Sdk;
   baseUrl?: string;
@@ -184,6 +185,7 @@ function defaultProviderEntry(name?: string): ProviderEntry {
     enabled: true,
     subscription: name !== undefined && DEFAULT_SUBSCRIPTION_SET.has(name),
     noAuth: false,
+    shoreBash: false,
     keys: [],
     discover: false,
     ignoreModels: [],
@@ -356,6 +358,7 @@ const ENTRY_KEYS = [
   "enabled",
   "subscription",
   "no_auth",
+  "shore_bash",
   "pin",
   "sdk",
   "base_url",
@@ -388,9 +391,11 @@ function readEntry(value: unknown, name?: string): ReadResult<ProviderEntry> {
     if (typeof value[field] !== "boolean") return wrong(field, value[field], "boolean");
     out[field] = value[field];
   }
-  if (value["no_auth"] !== undefined) {
-    if (typeof value["no_auth"] !== "boolean") return wrong("no_auth", value["no_auth"], "boolean");
-    out.noAuth = value["no_auth"];
+  for (const [field, key] of [["noAuth", "no_auth"], ["shoreBash", "shore_bash"]] as const) {
+    const raw = value[key];
+    if (raw === undefined) continue;
+    if (typeof raw !== "boolean") return wrong(key, raw, "boolean");
+    out[field] = raw;
   }
   if (value["pin"] !== undefined) {
     if (typeof value["pin"] !== "string") return wrong("pin", value["pin"], "string");

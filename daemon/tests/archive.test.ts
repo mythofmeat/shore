@@ -1,17 +1,19 @@
 import { readFile } from "./support/stored_files.ts";
 import { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
-import { describe, expect, setSystemTime, test } from "bun:test";
+import { describe, expect, setSystemTime, spyOn, test } from "bun:test";
+import * as fsPromises from "node:fs/promises";
 import { access, lstat, mkdir, mkdtemp, readdir, readlink, rename, rm, stat, utimes, writeFile, symlink } from "node:fs/promises";
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { create, entries as readTar, extract, Header } from "tar";
 
 import { deleteCharacter, exportBackup, exportCharacter, importArchive, importCharacter, type ArchiveContext } from "../src/commands/archive.ts";
 import { ArchiveSpool } from "../src/commands/archive_spool.ts";
 import { CommandError } from "../src/commands/errors.ts";
 import { characterCacheDir, type ShoreDirs } from "../src/config/dirs.ts";
+import { DEFAULT_CONFIG_TOML } from "../src/config/loader.ts";
 import { HistoryStore } from "../src/engine/history_store.ts";
 import type { Message } from "../src/engine/types.ts";
 import { Ledger } from "../src/ledger/store.ts";
@@ -25,6 +27,8 @@ import { outcomeOf } from "./support/outcome.ts";
 import { StandInWorkspace } from "./support/stand_in_workspace.ts";
 import { writeConversation } from "../src/storage/conversations.ts";
 import { asConversation } from "./support/storage.ts";
+import { DEVICES_FILE } from "../src/web/devices.ts";
+import { PASSWORD_FILE } from "../src/web/password.ts";
 
 describe("character archives", () => {
   test("browser archive snapshots and extraction remain inside the owned transfer directory", async () => {
@@ -246,6 +250,65 @@ describe("character archives", () => {
     restored.close();
   });
 
+  test("an import that breaks off while any of its folders is copied, as on a full disk, leaves nothing behind, so the next one goes through", async () => {
+    const source = await root("cut-short-source");
+    await seedCharacter(source, "ada", "main");
+    const output = join(source.runtime, "ada.shore.tar");
+    await exportCharacter(context(source, new Set(["ada"])), { character: "ada", output });
+    const copy = fsPromises.cp;
+    for (const folder of ["config", "workspace", "data", "media"]) {
+      const target = await root(`cut-short-${folder}`);
+      const copying = spyOn(fsPromises, "cp").mockImplementation(async (from, to, options) => {
+        await copy(from, to, options);
+        if (basename(String(from)) === folder) throw new Error("ENOSPC: no space left on device");
+      });
+      try {
+        expect(await outcomeOf(importCharacter(context(target, new Set()), { archive: output })), folder).toThrow("ENOSPC");
+      } finally {
+        copying.mockRestore();
+      }
+      const places = [join(target.config, "characters", "ada"), join(target.workspace as string, "ada"), join(target.data, "ada"), join(target.data, "media", "ada")];
+      expect(places.filter((path) => existsSync(path)), folder).toEqual([]);
+      await importCharacter(context(target, new Set()), { archive: output });
+      expect(await readFile(join(target.workspace as string, "ada", "SOUL.md"), "utf8"), folder).toBe("You are ada.\n");
+    }
+  });
+
+  test("a restore that breaks off in the middle of a file leaves no half of it, and one that is tried again brings it back", async () => {
+    const target = await root("half-file");
+    const bytes = await legacyBackup(target, [], { "config/notes.txt": "all of the notes\n" });
+    const receiving = spooling(target, new Set(), "desktop");
+    for (const written of ["all of", undefined]) {
+      const copying = spyOn(fsPromises, "cp").mockImplementation(async (_from, to) => {
+        if (written !== undefined) await writeFile(String(to), written);
+        throw new Error("ENOSPC: no space left on device");
+      });
+      try {
+        expect(await outcomeOf(importArchive(receiving, { transfer: await uploaded(receiving, bytes) }))).toThrow("ENOSPC");
+      } finally {
+        copying.mockRestore();
+      }
+      expect(await readdir(target.config)).toEqual([]);
+    }
+    expect((await importArchive(receiving, { transfer: await uploaded(receiving, bytes) })).restored).toEqual(["config/notes.txt"]);
+    expect(await readFile(join(target.config, "notes.txt"), "utf8")).toBe("all of the notes\n");
+  });
+
+  test("a backup's config takes the place of the one a new installation starts with, but not of one that was changed", async () => {
+    const own = "[wakes]\nenabled = true\n";
+    const restoring = async (there: string, backedUp: string) => {
+      const target = await root("starter-config");
+      await writeFile(join(target.config, "config.toml"), there);
+      const receiving = spooling(target, new Set(), "desktop");
+      const { restored, kept } = await importArchive(receiving, { transfer: await uploaded(receiving, await legacyBackup(target, [], { "config/config.toml": backedUp, "config/conf.d/config.toml": backedUp })) });
+      return [restored, kept, await readFile(join(target.config, "config.toml"), "utf8"), (await readdir(target.config)).toSorted()];
+    };
+    const there = ["conf.d", "config.toml"];
+    expect(await restoring(DEFAULT_CONFIG_TOML, own)).toEqual([["config/conf.d/config.toml", "config/config.toml"], [], own, there]);
+    expect(await restoring(`${DEFAULT_CONFIG_TOML}\n`, own)).toEqual([["config/conf.d/config.toml"], ["config/config.toml"], `${DEFAULT_CONFIG_TOML}\n`, there]);
+    expect(await restoring(DEFAULT_CONFIG_TOML, DEFAULT_CONFIG_TOML)).toEqual([["config/conf.d/config.toml"], ["config/config.toml"], DEFAULT_CONFIG_TOML, there]);
+  });
+
   test("a download spooled for one device is that device's alone, goes once, and lands through another's upload", async () => {
     const source = await root("spooled-source"); await seedCharacter(source, "ada", "spooled history");
     const sending = spooling(source, new Set(["ada"]), "laptop");
@@ -293,6 +356,46 @@ describe("character archives", () => {
     const history = HistoryStore.open(join(target.data, "shore.db"));
     try { expect(history.readSegment("ada", 0)[0]?.content).toBe("ada history"); expect(history.readSegment("bea", 0)[0]?.content).toBe("bea already here"); }
     finally { history.close(); }
+  });
+
+  test("a backup leaves out the config's .env unless asked, says so also when it holds the only keys, and never has the command line's sign-in", async () => {
+    const source = await root("env-source"); await seedCharacter(source, "ada", "ada history");
+    await writeFile(join(source.config, "notes.txt"), "kept\n");
+    await writeFile(join(source.config, ".env"), "OPENAI_API_KEY=sk-envvalue1234\n", { mode: 0o600 });
+    await writeFile(join(source.config, "sign-ins.toml"), "\"http://localhost:8080\" = \"signintoken1234\"\n", { mode: 0o600 });
+    const sending = spooling(source, new Set(["ada"]), "laptop");
+    const plain = await exportBackup(sending);
+    const plainTar = await tarEntries(await download(sending, plain.transfer));
+    expect([...plainTar.values()].filter((bytes) => /sk-envvalue1234|signintoken1234/.test(bytes.toString()))).toEqual([]);
+    expect([plainTar.has("config/notes.txt"), plain.secrets_left_out]).toEqual([true, true]);
+
+    const withKeys = await exportBackup(sending, { include_secrets: true });
+    const target = await root("env-included");
+    const receiving = spooling(target, new Set(), "desktop");
+    const taken = Object.fromEntries(await tarEntries(await download(sending, withKeys.transfer)));
+    expect(Object.keys(taken).filter((path) => path.startsWith("config/")).sort()).toEqual(["config/.env", "config/characters/ada/config.toml", "config/notes.txt"]);
+    const older = await packed(source, { ...taken, "config/sign-ins.toml": "\"http://localhost:8080\" = \"signintoken1234\"\n" });
+    const imported = await importArchive(receiving, { transfer: await uploaded(receiving, await readFile(older)) });
+    expect([withKeys.secrets_left_out, imported.secrets_left_out]).toEqual([undefined, undefined]);
+    expect(await readFile(join(target.config, ".env"), "utf8")).toBe("OPENAI_API_KEY=sk-envvalue1234\n");
+    expect(existsSync(join(target.config, "sign-ins.toml"))).toBe(false);
+  });
+
+  test("a backup's password and signed-in devices aren't brought back, whether or not there are some here already", async () => {
+    const source = await root("access-source"); await seedCharacter(source, "ada", "ada history");
+    const signIns = [PASSWORD_FILE, DEVICES_FILE];
+    for (const name of signIns) await writeFile(join(source.data, name), `${name} of the backup`);
+    const sending = spooling(source, new Set(["ada"]), "laptop");
+    const bytes = await download(sending, (await exportBackup(sending, { include_secrets: true })).transfer);
+    const restoredOnto = async (target: ShoreDirs): Promise<(string | undefined)[]> => {
+      const receiving = spooling(target, new Set(), "desktop");
+      expect(await importArchive(receiving, { transfer: await uploaded(receiving, bytes) })).toEqual({ characters: ["ada"], skipped: [], restored: [], kept: [] });
+      return await Promise.all(signIns.map(async (name) => existsSync(join(target.data, name)) ? await readFile(join(target.data, name), "utf8") : undefined));
+    };
+    const used = await root("access-used");
+    for (const name of signIns) await writeFile(join(used.data, name), `${name} of this Shore`);
+    expect(await restoredOnto(used)).toEqual(["password of this Shore", "devices.json of this Shore"]);
+    expect(await restoredOnto(await root("access-fresh"))).toEqual([undefined, undefined]);
   });
 
   test("a backup leaves stored provider keys out unless asked, and importing it says so", async () => {
@@ -547,7 +650,7 @@ function context(
   };
 }
 
-async function packed(dirs: ShoreDirs, files: Record<string, string>): Promise<string> {
+async function packed(dirs: ShoreDirs, files: Record<string, string | Buffer>): Promise<string> {
   const stage = await mkdtemp(join(dirs.runtime, "stage-"));
   for (const [path, text] of Object.entries(files)) {
     await mkdir(dirname(join(stage, path)), { recursive: true });
@@ -958,6 +1061,77 @@ describe("a character whose tools run as its own user", () => {
     expect(failing.workspaceOf("ada").calls).toEqual(["entries", "clear"]);
   });
 
+  test("with its workspace in its config folder, importing asks for that folder first, and then takes a character that has nothing else", async () => {
+    const source = await root("inside-source");
+    await seedCharacter(source, "ada", "x");
+    const output = join(source.runtime, "ada.tar");
+    await exportCharacter(context(source, new Set(["ada"])), { character: "ada", output });
+    const inside = async (name: string, isolated = true) => {
+      const { workspace: _workspace, ...dirs } = await root(name);
+      const folder = join(dirs.config, "characters", "ada");
+      const workspace = new StandInWorkspace(join(folder, "workspace"), dirs.runtime);
+      const released: string[] = [];
+      const ctx = (characters: string[], refresh?: () => void): ArchiveContext => ({
+        ...context(dirs, new Set(characters), refresh),
+        releaseCharacter: async (character) => { released.push(character); },
+        ...(isolated ? { workspace: () => workspace } : {}),
+      });
+      return { dirs, folder, workspace, released, ctx, made: async () => { await mkdir(workspace.dir, { recursive: true }); } };
+    };
+
+    const ada = await inside("inside");
+    expect(await outcomeOf(importCharacter(ada.ctx([]), { archive: output }))).toThrow(`${ada.workspace.dir} does not exist, and ada's tools run as stand-in: create that directory owned by that user and retry the import`);
+    expect(existsSync(ada.folder)).toBe(false);
+    await ada.made();
+    await importCharacter(ada.ctx(["ada"]), { archive: output });
+    expect([(await readdir(ada.folder)).toSorted(), await readFile(join(ada.workspace.dir, "SOUL.md"), "utf8"), ada.released]).toEqual([["config.toml", "workspace"], "You are ada.\n", ["ada"]]);
+    expect(await outcomeOf(importCharacter(ada.ctx(["ada"]), { archive: output }))).toThrow("Refusing to overwrite existing character 'ada'");
+
+    const failing = await inside("inside-failing");
+    await failing.made();
+    expect(await outcomeOf(importCharacter(failing.ctx(["ada"], () => { throw new Error("refresh failed"); }), { archive: output }))).toThrow("refresh failed");
+    expect([await readdir(failing.folder), await readdir(failing.workspace.dir), existsSync(join(failing.dirs.data, "ada"))]).toEqual([["workspace"], [], false]);
+
+    const used = await inside("inside-used");
+    await used.made();
+    await writeFile(join(used.workspace.dir, "notes.md"), "mine");
+    const pictured = await inside("inside-pictured");
+    await pictured.made();
+    await writeFile(join(pictured.folder, "avatar.png"), "mine");
+    const daemons = await inside("inside-daemons", false);
+    await daemons.made();
+    const held = async (folder: string): Promise<string[]> => (await readdir(folder, { recursive: true })).toSorted();
+    for (const each of [used, pictured, daemons]) {
+      const before = await held(each.folder);
+      expect(await outcomeOf(importCharacter(each.ctx(["ada"]), { archive: output }))).toThrow("Refusing to overwrite existing character 'ada'");
+      expect([await held(each.folder), each.released]).toEqual([before, []]);
+    }
+
+    const elsewhere = await root("inside-elsewhere");
+    await seedCharacter(elsewhere, "ada", "x");
+    await mkdir(join(elsewhere.config, "characters", "ada", "workspace"));
+    await writeFile(join(elsewhere.config, "characters", "ada", "workspace", "old.md"), "from before");
+    const twice = join(elsewhere.runtime, "ada.tar");
+    await exportCharacter(context(elsewhere, new Set(["ada"])), { character: "ada", output: twice });
+    const clashing = await inside("inside-clashing");
+    await clashing.made();
+    expect(await outcomeOf(importCharacter(clashing.ctx(["ada"]), { archive: twice }))).toThrow("Refusing to overwrite existing character 'ada'");
+    expect(await readdir(clashing.folder, { recursive: true }), "its config folder has one of that name too").toEqual(["workspace"]);
+
+    const backup = async (each: Awaited<ReturnType<typeof inside>>, archive?: Buffer) => {
+      const receiving = { ...each.ctx(["ada"]), spool: new ArchiveSpool(join(each.dirs.cache, "archive-transfers")), owner: "desktop" };
+      const { characters, skipped } = await importArchive(receiving, { transfer: await uploaded(receiving, await legacyBackup(each.dirs, ["ada"], { "characters/ada.shore.tar": archive ?? Buffer.from(await Bun.file(output).bytes()) })) });
+      return [characters, skipped];
+    };
+    const damaged = await inside("inside-damaged");
+    await damaged.made();
+    expect(await outcomeOf(backup(damaged, Buffer.from("not an archive")))).toThrow("TAR");
+    const ready = await inside("inside-ready");
+    await ready.made();
+    expect(await backup(ready)).toEqual([["ada"], []]);
+    for (const each of [used, pictured, daemons]) expect(await backup(each)).toEqual([[], ["ada"]]);
+  });
+
   test("one with no workspace exports through its user and imports without a folder made for it first, but not over one already holding something", async () => {
     const source = await isolatedRoot("isolated-light-source");
     await mkdir(join(source.dirs.config, "characters", "ada"), { recursive: true });
@@ -1259,6 +1433,13 @@ describe("older backups", () => {
     const receiving = spooling(dirs, new Set(), "desktop");
     const bytes = await legacyBackup(dirs, ["ada"], { "characters/ada.shore.tar": await exportOf("legacy-both-source", "ada"), "characters/ada.shore.tar.gz": "not gzip at all" });
     expect((await importArchive(receiving, { transfer: await uploaded(receiving, bytes) })).characters).toEqual(["ada"]);
+  });
+
+  test("one holding the command line's sign-in doesn't bring it back", async () => {
+    const dirs = await root("legacy-sign-in");
+    const receiving = spooling(dirs, new Set(), "desktop");
+    const bytes = await legacyBackup(dirs, ["ada"], { "characters/ada.shore.tar": await exportOf("legacy-sign-in-ada", "ada"), "config/sign-ins.toml": "", "config/notes.txt": "kept" });
+    expect((await importArchive(receiving, { transfer: await uploaded(receiving, bytes) })).restored).toEqual(["config/notes.txt"]);
   });
 
   test("restoring several characters fills folders already there, makes the empty ones it holds, and stages one character at a time", async () => {

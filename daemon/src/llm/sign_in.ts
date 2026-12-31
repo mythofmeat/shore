@@ -92,6 +92,15 @@ export function closeSignIns(): void {
   }
 }
 
+export function sameName(one: string | undefined, other: string | null | undefined): boolean {
+  return one !== undefined && one.toLowerCase() === other?.toLowerCase();
+}
+
+export function otherAccountText(signedInTo: string, login: { name: string; email: string }, company: string): string {
+  const wanted = login.name === login.email ? `not ${login.email}` : `but "${login.name}" is ${login.email}`;
+  return `Signed in to ${signedInTo}, ${wanted}; no changes made. Choose ${login.email} on ${company}'s page, or add ${signedInTo} as another login`;
+}
+
 export interface PastedCode {
   code: string;
   state: string;

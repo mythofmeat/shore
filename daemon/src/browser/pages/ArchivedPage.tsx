@@ -26,13 +26,12 @@ export function ArchivedPage({ frame }: { frame: Frame }) {
   const threads = archivedAlone(state.threads, state.projects);
   const shown = query.trim() === "" ? threads : matching(every, state.projects, query);
   const projects = state.projects.filter((project) => project.archived !== undefined).sort((a, b) => (b.archived ?? "").localeCompare(a.archived ?? ""));
-  const character = state.character ?? "The character";
   const projectName = (id: string | undefined) => state.projects.find((project) => project.id === id)?.name;
   const within = (project: ProjectView) => { const { heard } = threadsInProject(state.threads, project); return heard.length === 0 ? "" : counted(heard.length, "thread"); };
   const day = (at: string | undefined) => at === undefined ? "" : shortDay(at, now);
   const said = (...parts: (string | undefined)[]) => parts.filter((part) => part !== undefined && part !== "").join(" · ");
   return <Page frame={frame} label="Archived" crumbs={[{ label: "Archived" }]}>
-    <PageTitle icon="archive" title="Archived">Archived threads are out of the sidebar and excluded from {character}’s context overview, but remain searchable in chat history.{projects.length === 0 ? "" : " A project’s threads are archived with it, and come back with it."}</PageTitle>
+    <PageTitle icon="archive" title="Archived">Archived threads are out of the sidebar, but remain searchable in chat history.{projects.length === 0 ? "" : " A project’s threads are archived with it, and come back with it."}</PageTitle>
     {projects.length === 0 ? null : <Section title="Projects" count={String(projects.length)}>
       <ul className="pg-card pg-rows" aria-label="Archived projects">{projects.map((project) => <li key={project.id} className="pg-row">
         <Icon name="folder" size={16} /><button type="button" data-row className="pg-row-name link-button" onClick={() => navigate({ view: "project", id: project.id })}>{project.name}</button>

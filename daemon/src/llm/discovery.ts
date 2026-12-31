@@ -28,10 +28,15 @@ export interface DiscoveredModelSupport {
     supported: boolean;
     levels: readonly string[];
   };
-  thinking?: {
-    adaptive?: boolean;
-    enabled?: boolean;
-  };
+  thinking?: ThinkingTypes;
+}
+
+const THINKING_TYPES = ["adaptive", "enabled", "disabled", "between_tools"] as const;
+type ThinkingTypes = Partial<Record<(typeof THINKING_TYPES)[number], boolean>>;
+
+function thinkingTypes(supported: (type: string) => unknown): ThinkingTypes | undefined {
+  const known = THINKING_TYPES.map((type) => [type, supported(type)] as const).filter(([, value]) => typeof value === "boolean");
+  return known.length === 0 ? undefined : Object.fromEntries(known) as ThinkingTypes;
 }
 
 export interface DiscoveredModel {
@@ -197,18 +202,7 @@ function asSupport(value: unknown): DiscoveredModelSupport | undefined {
       effort = { supported: block.supported, levels };
     }
   }
-  let thinking: DiscoveredModelSupport["thinking"];
-  if (typeof v.thinking === "object" && v.thinking !== null && !Array.isArray(v.thinking)) {
-    const block = v.thinking as Record<string, unknown>;
-    const adaptive = typeof block.adaptive === "boolean" ? block.adaptive : undefined;
-    const enabled = typeof block.enabled === "boolean" ? block.enabled : undefined;
-    if (adaptive !== undefined || enabled !== undefined) {
-      thinking = {
-        ...(adaptive === undefined ? {} : { adaptive }),
-        ...(enabled === undefined ? {} : { enabled }),
-      };
-    }
-  }
+  const thinking = thinkingTypes((type) => (v.thinking as Record<string, unknown> | null | undefined)?.[type]);
   if (supportedParameters === undefined && effort === undefined && thinking === undefined) {
     return undefined;
   }
@@ -700,14 +694,7 @@ function thinkingType(r: Record<string, unknown>, name: string): boolean | undef
 function normalizeDiscoveredSupport(r: Record<string, unknown>): DiscoveredModelSupport | undefined {
   const supportedParameters = stringListPreservingEmpty(r.supported_parameters);
   const effort = effortSupport(r);
-  const adaptive = thinkingType(r, "adaptive");
-  const enabled = thinkingType(r, "enabled");
-  const thinking = adaptive === undefined && enabled === undefined
-    ? undefined
-    : {
-        ...(adaptive === undefined ? {} : { adaptive }),
-        ...(enabled === undefined ? {} : { enabled }),
-      };
+  const thinking = thinkingTypes((type) => thinkingType(r, type));
   if (supportedParameters === undefined && effort === undefined && thinking === undefined) {
     return undefined;
   }

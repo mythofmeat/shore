@@ -132,7 +132,7 @@ test("the Claude login in use and each login's plan limits are remembered in fol
 
   const inUse = claudeAccountInUsePath(cache);
   const limits = claudePlanLimitsPath(cache, other);
-  expect((await readFile(inUse, "utf8")).trim()).toBe(other);
+  expect(await readFile(inUse, "utf8")).toBe(`${other}\narst\n`);
   expect(readClaudePlanLimits(limits)).toMatchObject(poll);
   expectOnlyTheDaemonCanOpen(cache, inUse);
   expectOnlyTheDaemonCanOpen(cache, limits);

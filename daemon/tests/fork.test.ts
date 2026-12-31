@@ -10,7 +10,7 @@ import { FORK_MARKER_FILE, forkThread, recoverForks } from "../src/engine/fork.t
 import { HISTORY_DB_FILE, HistoryStore } from "../src/engine/history_store.ts";
 import { MessageStore } from "../src/engine/message_store.ts";
 import { NO_PRIOR_CONTEXT } from "../src/engine/segments.ts";
-import { createThread, ensureThreads, readThreadsIndex, writeThreadsIndex } from "../src/engine/threads.ts";
+import { archiveThread, createThread, ensureThreads, readThreadsIndex, writeThreadsIndex } from "../src/engine/threads.ts";
 import type { Message } from "../src/engine/types.ts";
 import { priorContext } from "../src/memory/compaction/archive.ts";
 import { loadActivePromptFile } from "../src/memory/deferred_edits.ts";
@@ -176,6 +176,30 @@ describe("forking a thread", () => {
     }
   });
 
+  test("a fork of an archived thread has the turns it was archived with and opens as it did, however it was archived, and leaves it archived", async () => {
+    for (const withProject of [false, true]) {
+      const root = await character({ main: ["hello"], side: ["q1", "a1", "q2", "a2"], bare: [] });
+      const said = async (thread: string) => (await MessageStore.load(conversationOf(root, "ada", thread))).messages().map((each) => each.content);
+      const history = HistoryStore.open(join(root, HISTORY_DB_FILE));
+      try {
+        for (const thread of ["side", "bare"]) history.putSegment(archiveKey("ada", thread), 0, { file: "0001.jsonl", compacted_at: NOW, handover: "They lit the lamp." }, [message(`${thread}-old`, "user", "light it")]);
+      } finally {
+        history.close();
+      }
+      const fork = async (from: string, to: string, turns?: number) => {
+        await archiveThread(root, "ada", from, { now: () => NOW, withProject });
+        const { fork: made, child } = await forkThread(root, "ada", from, to, { now: () => NOW, ...(turns === undefined ? {} : { turns }) });
+        const archived = (await readThreadsIndex(root, "ada"))?.threads.find((each) => each.id === from)?.archived;
+        return [made.turn_count, await said(to), priorContext(root, "ada", to).handover, child.archived, archived];
+      };
+      expect(await fork("side", "whole")).toEqual([2, ["q1", "a1", "q2", "a2"], "They lit the lamp.", undefined, NOW]);
+      expect(await fork("whole", "last", 1)).toEqual([1, ["q2", "a2"], undefined, undefined, NOW]);
+      expect(await fork("bare", "opened")).toEqual([0, [], "They lit the lamp.", undefined, NOW]);
+      await forkThread(root, "ada", "whole", "again", { now: () => NOW });
+      expect([await said("again"), priorContext(root, "ada", "again").handover]).toEqual([["q1", "a1", "q2", "a2"], "They lit the lamp."]);
+    }
+  });
+
   test("a fork recorded with the stored row count of an earlier version reads back with its turns alone", async () => {
     const root = await character({ main: ["q", "a"] });
     const { index } = await forkThread(root, "ada", "main", "spin", { now: () => NOW, newForkId: () => "fk_test" });
@@ -202,6 +226,10 @@ describe("forking a thread", () => {
     const open = handlesUnder(root);
     await forkThread(root, "ada", "main", "spin", { now: () => NOW });
     expect(handlesUnder(root)).toBe(open);
+    await archiveThread(root, "ada", "spin", { now: () => NOW });
+    const archived = handlesUnder(root);
+    await forkThread(root, "ada", "spin", "spun", { now: () => NOW });
+    expect(handlesUnder(root)).toBe(archived);
     expect(await outcomeOf(forkThread(root, "ada", "main", "cut", { now: () => NOW, failAfter: "provenance" }))).toThrow(/injected/);
     const before = handlesUnder(root);
     await recoverForks(root, "ada");

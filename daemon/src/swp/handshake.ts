@@ -187,7 +187,7 @@ async function engineIfCharacterExists(
 function historyConfigSnapshot(config: LoadedConfig, activeModel: string | undefined): unknown {
   return {
     active_model:
-      activeModel ?? config.app.chat.model ?? firstChatModel(config.models)?.qualifiedName ?? null,
+      activeModel ?? config.app.chat.model ?? firstChatModel(config)?.qualifiedName ?? null,
   };
 }
 

@@ -4,6 +4,7 @@ import type { ContentBlock, ImageRef, ToolResultContent } from "../../src/protoc
 import type { ViewValues } from "../../src/browser/preferences.ts";
 import { HOLD, useApp } from "./app.ts";
 import { acting, button, click, mount } from "./dom.ts";
+import { iconsIn } from "./icons.tsx";
 
 const app = useApp();
 
@@ -33,6 +34,7 @@ async function drawn(name: "chevronDown" | "chevronUp" | "chevronRight" | "termi
 const has = (root: ParentNode | null | undefined, selector: string): boolean => (root?.querySelector(selector) ?? null) !== null;
 const icons = (root: Element | null | undefined) => [...root?.querySelectorAll("svg") ?? []].map((svg) => svg.outerHTML);
 const texts = (root: ParentNode, selector: string) => [...root.querySelectorAll(selector)].map((node) => node.textContent);
+const hiddenNames = (root: ParentNode): (string | null)[] | null => has(root, ".attached-files") ? texts(root, ".attached-files .picture-name") : null;
 const used = (id: string, name: string, input: unknown): ContentBlock => ({ type: "tool_use", id, name, input });
 const result = (id: string, content: ToolResultContent, is_error = false): ContentBlock => ({ type: "tool_result", tool_use_id: id, content, is_error });
 const picture = (data = PNG): ContentBlock => ({ type: "image", source: { type: "base64", media_type: "image/png", data } });
@@ -241,25 +243,38 @@ test("only the newest part of a reply on its way is drawn as streaming, and a sa
   expect([...plain.host.querySelectorAll(":scope > .prose")].map((prose) => [prose.className, prose.textContent])).toEqual([["prose", "Just words."]]);
 });
 
-test("reasoning, tool calls and pictures each go when they are turned off, and the words stay", async () => {
+test("reasoning and tool calls each go when they are turned off, a picture leaves its name, and the words stay", async () => {
   const parts = [thought("Hmm."), { type: "text" as const, text: "Words." }, used("v1", "look", { at: "here" }), result("v1", "seen"), picture()];
   const shown = async (display: Partial<ViewValues>) => {
     const view = await body(parts, { display });
-    return [view.host.querySelector(".reasoning") !== null, view.host.querySelector(".tool") !== null, [...view.host.querySelectorAll(".images .image-thumb")].map((thumb) => thumb.getAttribute("aria-label")), texts(view.host, ":scope > .prose")];
+    return [view.host.querySelector(".reasoning") !== null, view.host.querySelector(".tool") !== null, [...view.host.querySelectorAll(".images .image-thumb")].map((thumb) => thumb.getAttribute("aria-label")), hiddenNames(view.host), texts(view.host, ":scope > .prose")];
   };
-  expect(await shown({})).toEqual([true, true, ["Open Image"], ["Words."]]);
-  expect(await shown({ thinking: "off" })).toEqual([false, true, ["Open Image"], ["Words."]]);
-  expect(await shown({ tools: "off" })).toEqual([true, false, ["Open Image"], ["Words."]]);
-  expect(await shown({ images: "off" })).toEqual([true, true, [], ["Words."]]);
+  expect(await shown({})).toEqual([true, true, ["Open Image"], null, ["Words."]]);
+  expect(await shown({ thinking: "off" })).toEqual([false, true, ["Open Image"], null, ["Words."]]);
+  expect(await shown({ tools: "off" })).toEqual([true, false, ["Open Image"], null, ["Words."]]);
+  expect(await shown({ images: "off" })).toEqual([true, true, [], ["Image"], ["Words."]]);
 });
 
-test("pictures that came with a message are shown after it by caption or file name, and open full size", async () => {
-  const images: ImageRef[] = [{ path: "/p.png", data: PNG, caption: "a lamp" }, { path: "pics\\cat.png", data: PNG }, { path: "/broken.png", data: "not base64!" }];
+test("a picture a tool returned is shown in the opened call, or named there when pictures are off", async () => {
+  const parts = [used("v1", "look", { at: "here" }), { ...result("v1", "seen"), content: [{ type: "text" as const, text: "seen" }, picture(), picture()] }];
+  const opened = async (display: Partial<ViewValues>) => {
+    const view = await body(parts, { display });
+    await click(view.host.querySelector(".tool-head"));
+    const card = view.host.querySelector<HTMLElement>(".tool-body") ?? view.host;
+    return [[...card.querySelectorAll(".image-thumb")].map((thumb) => thumb.getAttribute("aria-label")), hiddenNames(card)];
+  };
+  expect(await opened({})).toEqual([["Open look image 1", "Open look image 2"], null]);
+  expect(await opened({ images: "off" })).toEqual([[], ["look image 1", "look image 2"]]);
+});
+
+test("pictures that came with a message are shown after it by caption or file name, open full size, and leave their names when pictures are off", async () => {
+  const images: ImageRef[] = [{ path: "/p.png", data: PNG, caption: "a lamp" }, { path: "pics\\cat.png", data: PNG }, { path: "/broken.png", data: "not base64!" }, { path: "/cache/ab12.png", name: "garden.png", data: PNG }];
   const view = await body([{ type: "text", text: "Look." }], { images });
-  expect([...view.host.querySelectorAll(":scope > .images .image-thumb")].map((thumb) => thumb.getAttribute("aria-label"))).toEqual(["Open a lamp", "Open cat.png"]);
+  expect([...view.host.querySelectorAll(":scope > .images .image-thumb")].map((thumb) => thumb.getAttribute("aria-label"))).toEqual(["Open a lamp", "Open cat.png", "Open garden.png"]);
   await click(button(view.host, "Open cat.png"));
   expect(view.opened).toEqual([[`data:image/png;base64,${PNG}`, "cat.png"]]);
-  expect((await body([], { images, display: { images: "off" } })).host.querySelector(".images") === null).toBe(true);
+  const off = await body([], { images, display: { images: "off" } });
+  expect([has(off.host, ".images"), hiddenNames(off.host)]).toEqual([false, ["a lamp", "cat.png", "garden.png"]]);
 });
 
 test("files that came with a message are named after it, pictures turned off or not, and never drawn as pictures", async () => {
@@ -285,9 +300,12 @@ test("pictures a reply sent are drawn where its words put them, the rest after i
   await click(button(placed.host, "Open cat.png"));
   expect(placed.opened).toEqual([["/api/pictures/abc.png", "cat.png"]]);
 
-  const named = await body(words, { images: SENT, embeds: true, display: { images: "off" } });
-  expect([has(named.host, "button.picture"), texts(named.host, ".picture-name")]).toEqual([false, ["cat.png"]]);
+  const clip: ImageRef = { path: "/data/media/ada/sent/fed.mp4", embed: "![[clip.mp4]]", caption: "a clip", data: PNG };
+  const song: ImageRef = { path: "/data/media/ada/sent/ace.mp3", embed: "![[song.mp3]]", name: "song.mp3" };
+  const named = await body(words, { images: [...SENT, clip, song], embeds: true, display: { images: "off" } });
+  expect([has(named.host, "button.picture"), has(named.host, "audio"), texts(named.host, ".prose .picture-name"), hiddenNames(named.host)]).toEqual([false, false, ["cat.png"], ["dog.png", "a clip", "song.mp3"]]);
+  expect(await iconsIn(named.host)).toEqual(["image 14", "image 14", "video 14", "audio 14"]);
 
   const asked = await body(words, { images: SENT });
-  expect([has(asked.host, "button.picture"), texts(asked.host, ":scope > .prose"), [...asked.host.querySelectorAll(".image-thumb")].map((thumb) => thumb.getAttribute("aria-label"))]).toEqual([false, ["Look: ![[cat.png]]"], ["Open abc.png", "Open def.png"]]);
+  expect([has(asked.host, "button.picture"), texts(asked.host, ":scope > .prose"), [...asked.host.querySelectorAll(".image-thumb")].map((thumb) => thumb.getAttribute("aria-label"))]).toEqual([false, ["Look: ![[cat.png]]"], ["Open cat.png", "Open dog.png"]]);
 });

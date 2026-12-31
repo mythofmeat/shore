@@ -15,7 +15,7 @@ const ESC = String.fromCharCode(27);
 const TONES = { muted: 8, heading: 15, active: 14, good: 10, warn: 11, bad: 9, thinking: 13 } as const;
 const NOW = new Date(1_795_521_600_000);
 const SPREAD = Array.from({ length: 24 }, (_, hour) => [0, 1, 2, 4, 8][hour] ?? 0);
-const STOPPED = "Stopped since this morning: model calls and reminders paused until `shore resume`\n";
+const PAUSED = "Paused since this morning: model calls and reminders won’t run until `shore resume`\n";
 
 afterEach(async () => {
   await Promise.all(running.splice(0).map((daemon) => daemon.stop()));
@@ -68,12 +68,12 @@ const statusShown = (data: unknown, character = ""): string[] => words(statusVie
 const sectionShown = (data: unknown, name: string): string[] => words(statusSection(PLAIN, data, name) ?? "").slice(1);
 
 describe("the status view", () => {
-  test("says first when shore is stopped, and how to start it again", () => {
+  test("says first when shore is paused, and how to resume it", () => {
     expect(statusShown({ character: "ada", turn_count: 1, halted_since: "this morning" }).slice(1, 3)).toEqual([
-      "stopped since this morning: model calls and reminders paused until `shore resume`",
+      "paused since this morning: model calls and reminders won’t run until `shore resume`",
       "model (none set)",
     ]);
-    expect(statusView(COLOURED, { character: "ada", halted_since: "now" }, "", NOW)).toContain(toned("bad", "since now: model calls and reminders paused until `shore resume`"));
+    expect(statusView(COLOURED, { character: "ada", halted_since: "now" }, "", NOW)).toContain(toned("bad", "since now: model calls and reminders won’t run until `shore resume`"));
   });
 
   test("names the character and says what it runs and how much history it holds", () => {
@@ -290,18 +290,21 @@ describe("the activity heatmap", () => {
 });
 
 describe("reminders", () => {
-  test("the row counts the reminders and says when the next one rings", () => {
+  test("the row counts the reminders and says when the next one rings, and how many wait while wakes are paused", () => {
     expect(remindersRow([], NOW)).toEqual(["none", "plain"]);
     expect(remindersRow([{ id: 1, at: at(3_660) }, { id: 2, at: at(7_200) }], NOW)).toEqual(["2 · next in 1h 1m", "plain"]);
     expect(remindersRow([{ id: 1, at: at(0) }], NOW)).toEqual(["1 · next due now", "plain"]);
     expect(remindersRow([{ id: 1, at: at(-60) }], NOW)).toEqual(["1 · next due now", "plain"]);
     expect(remindersRow([{ id: 1, at: "whenever" }], NOW)).toEqual(["1 · next due now", "plain"]);
+    const waiting = { id: 3, at: at(-60), wake_paused: "the plan is full" };
+    expect(remindersRow([waiting, { id: 1, at: at(3_660) }, { id: 2, at: at(7_200) }], NOW)).toEqual(["3 · next in 1h 1m · 1 paused", "plain"]);
+    expect(remindersRow([waiting, { ...waiting, id: 4 }], NOW)).toEqual(["2 · 2 paused", "plain"]);
   });
 
-  test("the section lists each reminder by number with when it rings, how often, and the first line of its note", () => {
+  test("the section lists each reminder by number with when it rings, how often, whether it waits while wakes are paused, and the first line of its note", () => {
     const stamp = new Date(2026, 10, 17, 9, 5).toISOString();
-    expect(words(remindersSection(PLAIN, [{ id: 3, at: stamp, every: "1d", note: "Trim the lamp.\nAnd the wick." }, { id: 12, at: "later", note: "" }], "ada"))).toEqual([
-      rule("reminders"), "#3 2026-11-17 09:05 · every 1d Trim the lamp.", "#12 later",
+    expect(words(remindersSection(PLAIN, [{ id: 3, at: stamp, every: "1d", note: "Trim the lamp.\nAnd the wick." }, { id: 12, at: "later", note: "" }, { id: 13, at: stamp, note: "Water.", wake_paused: "the plan is full" }], "ada"))).toEqual([
+      rule("reminders"), "#3 2026-11-17 09:05 · every 1d Trim the lamp.", "#12 later", "#13 2026-11-17 09:05 · paused Water.",
     ]);
     expect(words(remindersSection(PLAIN, [], "bo"))).toEqual([rule("reminders"), "(no reminders scheduled)"]);
   });
@@ -318,10 +321,10 @@ describe("times", () => {
 describe("stop and resume", () => {
   test("stop asks the daemon to stop everything, and says since when and how to start again", async () => {
     const daemon = answering(() => ({ halted: true, since: "this morning" }));
-    expect(await daemon.run(["stop"])).toEqual({ code: 0, stdout: STOPPED, stderr: "" });
+    expect(await daemon.run(["stop"])).toEqual({ code: 0, stdout: PAUSED, stderr: "" });
     expect(sent(daemon)).toEqual([["halt", { on: true }]]);
-    expect(haltText({ halted: true, since: new Date(2026, 10, 17, 9, 5).toISOString() })).toStartWith("Stopped since 2026-11-17 09:05: ");
-    expect(haltText({ halted: true })).toBe(STOPPED.replace(" since this morning", "").trimEnd());
+    expect(haltText({ halted: true, since: new Date(2026, 10, 17, 9, 5).toISOString() })).toStartWith("Paused since 2026-11-17 09:05: ");
+    expect(haltText({ halted: true })).toBe(PAUSED.replace(" since this morning", "").trimEnd());
   });
 
   test("resume asks the daemon to start again, and JSON prints what it answered", async () => {
@@ -348,11 +351,12 @@ describe("the status command", () => {
     expect(await daemon.run(["status"])).toEqual({ code: 1, stdout: "", stderr: "error: no such thing\n" });
   });
 
-  test("a character the daemon is not serving is refused before anything is asked", async () => {
-    const daemon = answering(() => report());
-    const ran = await daemon.run(["--character", "bo", "status"]);
-    expect([ran.code, ran.stderr]).toEqual([1, "error: character \"bo\" not found; run `shore character` to list available characters\n"]);
-    expect(daemon.calls).toEqual([]);
+  test("a character that isn't there is still the one asked about, and the daemon's refusal is the answer", async () => {
+    const refusal = 'character "bo" not found (available: ["ada"])';
+    const daemon = standIn(() => [{ type: "error", code: "invalid_request", message: refusal }], { character: null, thread: null });
+    running.push(daemon);
+    expect(await daemon.run(["--character", "bo", "status"])).toEqual({ code: 1, stdout: "", stderr: `error: ${refusal}\n` });
+    expect(daemon.calls.map((call) => [call.name, call.query])).toEqual([["status", { character: "bo" }]]);
   });
 
   test("one section is shown alone, or printed as JSON", async () => {

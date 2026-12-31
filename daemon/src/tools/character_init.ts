@@ -8,17 +8,18 @@ const INIT_SCRIPT = ".init.sh";
 const INIT_LOG = ".init.log";
 const RUN_INIT = 'exec >"$1" 2>&1 </dev/null; exec bash --noprofile --norc "$2"';
 
-export function startCharacterInits(config: LoadedConfig, characters: readonly string[], log?: Logger): void {
-  const characterByUser = new Map<string, string>();
-  for (const character of characters) {
-    const { user } = characterToolsFor(config, character);
-    if (user !== undefined && !characterByUser.has(user)) characterByUser.set(user, character);
-  }
-  for (const [user, character] of characterByUser) {
-    startInit(config, character, log).catch((error: unknown) => {
-      log?.warn?.("Could not start a character's init script", { user, error: String(error) });
-    });
-  }
+export function characterInits(log?: Logger): (config: LoadedConfig, characters: readonly string[]) => void {
+  const started = new Set<string>();
+  return (config, characters) => {
+    for (const character of characters) {
+      const { user } = characterToolsFor(config, character);
+      if (user === undefined || started.has(user)) continue;
+      started.add(user);
+      startInit(config, character, log).catch((error: unknown) => {
+        log?.warn?.("Could not start a character's init script", { user, error: String(error) });
+      });
+    }
+  };
 }
 
 async function startInit(config: LoadedConfig, character: string, log: Logger | undefined): Promise<void> {

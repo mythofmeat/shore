@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { shoreLog } from "../../log.ts";
 import { required } from "../../util/required.ts";
 import { describeError } from "../errors.ts";
+import { sameName } from "../sign_in.ts";
 
 export const AGY_UNNAMED_LOGIN = "google";
 
@@ -47,10 +48,6 @@ export function emailSignedIn(home: string): string | undefined {
   } catch {
     return undefined;
   }
-}
-
-export function sameName(one: string | undefined, other: string | undefined): boolean {
-  return one !== undefined && one.toLowerCase() === other?.toLowerCase();
 }
 
 function move(from: string, to: string, files: readonly string[]): void {

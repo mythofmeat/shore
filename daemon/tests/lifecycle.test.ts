@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
+import { AsyncResource } from "node:async_hooks";
 import { basename, join } from "node:path";
 
-import { outsideConversation, refreshConversation, registerConversation, withConversation } from "../src/engine/lifecycle.ts";
+import { evenIfStopped, outsideConversation, refreshConversation, registerConversation, withConversation } from "../src/engine/lifecycle.ts";
+import { required } from "../src/util/required.ts";
 import { rejectionOf } from "./support/outcome.ts";
 import { testTmp } from "./support/tmp.ts";
 
@@ -44,6 +46,21 @@ describe("an operation on a conversation", () => {
     await turn;
     await rewrite;
     expect(seen).toEqual(["same signal", "AbortError: Conversation was rewritten"]);
+  });
+
+  test("that has to run even once the one around it is stopped does so, but not once that one is over", async () => {
+    const dir = conversation();
+    const stop = new AbortController();
+    const seen: string[] = [];
+    let late: (() => Promise<string>) | undefined;
+    await withConversation(dir, "turn", async () => {
+      stop.abort(new Error("stopped by the user"));
+      const closing = async (): Promise<string> => await evenIfStopped(async () => await withConversation(dir, "update", async () => "ran"));
+      seen.push(String(await rejectionOf(withConversation(dir, "update", async () => "ran"))), await closing());
+      late = AsyncResource.bind(closing);
+    }, stop.signal);
+    seen.push(String(await rejectionOf(required(late)())));
+    expect(seen).toEqual(["Error: stopped by the user", "ran", "Error: Conversation operation has already finished"]);
   });
 
   test("started outside the one running waits for it to finish", async () => {

@@ -1,7 +1,7 @@
 import { shoreLog } from "../log.ts";
 
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { DEFAULT_INHERITED_ENV_VARS, StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 
 import {
@@ -15,8 +15,8 @@ import { base64Bytes } from "../util/base64.ts";
 import {
   CharacterUserError,
   capabilitySets,
+  characterEnv,
   characterPath,
-  characterRuntimeDir,
   characterUser,
   hasAmbientCapabilities,
   setprivArgs,
@@ -71,17 +71,19 @@ export function childEnvironment(
   parent: Record<string, string | undefined> = process.env,
 ): Record<string, string> {
   const env: Record<string, string> = {};
-  for (const key of ["PATH", "HOME"]) {
+  for (const key of DEFAULT_INHERITED_ENV_VARS) {
     const value = parent[key];
     if (value !== undefined) env[key] = value;
   }
   return { ...env, ...configured };
 }
 
+const NONE_INHERITED = Object.fromEntries(DEFAULT_INHERITED_ENV_VARS.map((key) => [key, undefined]));
+
 interface StdioLaunch {
   command: string;
   args: string[];
-  env: Record<string, string>;
+  env: Record<string, string | undefined>;
   cwd?: string;
 }
 
@@ -100,17 +102,11 @@ export async function stdioLaunch(
   const user = await characterUser(spec);
   const problem = switchUserProblem(user, sets);
   if (problem !== undefined) throw new CharacterUserError(problem.replace("tools.user", "the server's user"));
-  const path = characterPath(user, parent["PATH"]);
-  const runtime = characterRuntimeDir(user);
+  const { PATH, TERM } = parent;
   return {
-    command: setprivFor(path),
+    command: setprivFor(characterPath(user, PATH)),
     args: [...setprivArgs(user), "--", "env", `--chdir=${cwd ?? user.home ?? "/"}`, "--", command, ...args],
-    env: {
-      ...(path === undefined ? {} : { PATH: path }),
-      ...(user.home === undefined ? {} : { HOME: user.home }),
-      ...(runtime === undefined ? {} : { XDG_RUNTIME_DIR: runtime }),
-      ...env,
-    },
+    env: { ...NONE_INHERITED, ...characterEnv(user, { PATH, TERM }, ["TERM"]), ...env },
     cwd: "/",
   };
 }
@@ -133,7 +129,7 @@ export class McpClient {
         const transport = new StdioClientTransport({
           command,
           args,
-          env,
+          env: env as Record<string, string>,
           stderr: "pipe",
           ...(cwd === undefined ? {} : { cwd }),
         });

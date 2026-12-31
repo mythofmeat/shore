@@ -173,6 +173,9 @@ describe("asking the daemon", () => {
     expect(threads.length).toBeGreaterThan(0);
     expect(await fish({ ...env, SHORE_ADDR: "http://127.0.0.1:1" }, ["--addr", daemon.origin, "-c", "bo", "lock", ""])).toEqual(threads);
     expect(await fish({ ...env, SHORE_ADDR: daemon.origin, SHORE_CHARACTER: "bo" }, ["lock", ""])).toEqual(threads);
+    const cal = ["--addr", daemon.origin, "--character", "cal"];
+    expect(await fish(env, [...cal, "lock", ""]), "a character that isn't there has no threads to offer").toEqual(["--why\tWhy", "--help\tPrint help"]);
+    expect(await fish(env, ["--addr", daemon.origin, "--character", ""])).toEqual(["ada", "bo"]);
   });
 
   test("with nothing on the line the saved character is used, and an empty variable counts as none", async () => {

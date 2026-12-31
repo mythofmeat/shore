@@ -58,7 +58,7 @@ async function drained(events: AsyncIterable<StreamEvent> | Iterable<StreamEvent
   return out;
 }
 
-test("Shore runs until it is stopped, and stays stopped from the same moment through a restart until it is resumed", async () => {
+test("Shore runs until it is paused, and stays paused from the same moment through a restart until it is resumed", async () => {
   const dir = await data();
   const halt = Halt.load(dir);
   const heard: HaltState[] = [];
@@ -85,7 +85,7 @@ test("Shore runs until it is stopped, and stays stopped from the same moment thr
   expect(heard).toEqual([{ halted: true, since: AT }]);
 });
 
-test("Shore that comes up stopped says so in its log, and one that comes up running says nothing", async () => {
+test("Shore that comes up paused says so in its log, and one that comes up running says nothing", async () => {
   const warned = spyOn(shoreLog, "warn").mockImplementation(() => {});
   try {
     const dir = await data();
@@ -93,13 +93,13 @@ test("Shore that comes up stopped says so in its log, and one that comes up runn
     expect(warned.mock.calls).toEqual([]);
     writeDocument(join(dir, HALT_STATE), JSON.stringify({ since: AT }));
     Halt.load(dir);
-    expect(warned.mock.calls).toEqual([[`shore: STOPPED since ${AT}; no model calls or reminders until it is resumed`]]);
+    expect(warned.mock.calls).toEqual([[`shore: PAUSED since ${AT}; no model calls or reminders until it is resumed`]]);
   } finally {
     warned.mockRestore();
   }
 });
 
-test("a stop Shore can't make sense of on disk still starts it stopped, rather than letting it run", async () => {
+test("a pause Shore can't make sense of on disk still starts it paused, rather than letting it run", async () => {
   for (const kept of ["not json", "{}", JSON.stringify({ since: "yesterday" })]) {
     const dir = await data();
     writeDocument(join(dir, HALT_STATE), kept);
@@ -109,7 +109,7 @@ test("a stop Shore can't make sense of on disk still starts it stopped, rather t
   }
 });
 
-test("when Shore can't read whether it was stopped, it starts stopped", async () => {
+test("when Shore can't read whether it was paused, it starts paused", async () => {
   const dir = await data();
   mkdirSync(join(dir, HALT_STATE));
   const said = spyOn(console, "error").mockImplementation(() => {});
@@ -119,7 +119,7 @@ test("when Shore can't read whether it was stopped, it starts stopped", async ()
     expect(halt.signal.aborted).toBe(true);
     const lines = said.mock.calls.map((call) => String(call[0]));
     expect(lines).toHaveLength(1);
-    expect(lines[0]).toContain("could not read whether Shore was stopped, so it starts stopped: Error: EISDIR");
+    expect(lines[0]).toContain("could not read whether Shore was paused, so it starts paused: Error: EISDIR");
   } finally {
     said.mockRestore();
   }
@@ -140,7 +140,9 @@ test("a listener that has stopped listening hears no later change", () => {
 test("a command calls a model as its arguments make it, an unknown one calls none, and arguments that aren't an object count as none given", () => {
   expect(commandCallsProvider({ name: "compact", args: {} })).toBe(true);
   expect(commandCallsProvider({ name: "compact", args: { dry_run: true } })).toBe(false);
+  expect([true, false].map((handover) => commandCallsProvider({ name: "compact", args: { handover } }))).toEqual([true, false]);
   expect(commandCallsProvider({ name: "status", args: {} })).toBe(false);
+  expect(["start_sign_in", "finish_sign_in", "cancel_sign_in"].map((name) => commandCallsProvider({ name, args: { provider: "claude_agent" } })), "a sign-in asks no model").toEqual([false, false, false]);
   expect(commandCallsProvider({ name: "no_such_command", args: {} })).toBe(false);
   expect(commandCallsProvider({ name: "compact" } as never)).toBe(true);
   expect(commandCallsProvider({ name: "compact", args: null })).toBe(true);
@@ -156,7 +158,7 @@ test("the halt operation reads the stop without changing it, and turns it on and
   expect(await rejectionOf((async () => haltCommand(undefined, {}))())).toMatchObject({ code: "internal_error" });
 });
 
-test("while stopped a provider refuses every kind of call before it reaches the model, as an abort that is neither retried nor blamed on the key", async () => {
+test("while Shore is paused a provider refuses every kind of call before it reaches the model, as an abort that is neither retried nor blamed on the key", async () => {
   const halt = new Halt(undefined, AT);
   const { provider, seen } = recording();
   const guarded = haltableProvider(provider, halt);
@@ -175,7 +177,7 @@ test("while stopped a provider refuses every kind of call before it reaches the 
   }
 });
 
-test("a provider's account readings and sign-in are reached through the guard as the provider's own, stopped or not, and a provider without them gains none", async () => {
+test("a provider's account readings and sign-in are reached through the guard as the provider's own, paused or not, and a provider without them gains none", async () => {
   const halt = new Halt(undefined, AT);
   const { provider } = recording();
   const account = { signedIn: true, detail: "", limits: [] };

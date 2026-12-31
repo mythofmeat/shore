@@ -1,0 +1,1 @@
+`features/` says what Shore does. Before changing something, read the files for that area. If behaviour changes, change its scenarios in the same commit. If the code and a scenario disagree, say so instead of picking one.

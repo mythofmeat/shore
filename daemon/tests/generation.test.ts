@@ -5,6 +5,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ConversationEngine } from "../src/engine/conversation.ts";
 import { MAIN_THREAD, threadDataDir } from "../src/config/dirs.ts";
+import { INTERRUPTED_REPLY_NOTE } from "../src/engine/interrupted_note.ts";
 import type { ContentBlock, Message } from "../src/engine/types.ts";
 import type { ServerMessage } from "../src/protocol/server.ts";
 
@@ -12,10 +13,12 @@ import { emptyCatalog, NO_CHAT_MODELS_MESSAGE } from "../src/config/models.ts";
 import { ProviderRegistry } from "../src/config/providers.ts";
 import { ConfigDuration } from "../src/config/duration.ts";
 import type { LoadedConfig } from "../src/config/loader.ts";
-import type { SidecarProvider, SidecarRequest, StreamEvent } from "../src/llm/types.ts";
+import { toolResultText, type SidecarProvider, type SidecarRequest, type StreamEvent } from "../src/llm/types.ts";
 import { applyIntermediateMessages, generationEngine, OrderedDelivery, runGeneration, type GenerationDeps } from "../src/handler/generation.ts";
 import type { ImageUpload } from "../src/protocol/client.ts";
-import { imageSupportFor } from "../src/llm/image_support.ts";
+import { AbortError } from "../src/llm/abort.ts";
+import { CACHE_VERSION, cachePath, writeCache } from "../src/llm/discovery.ts";
+import { readLearnedImageSupport } from "../src/llm/image_support.ts";
 import { sentPicturesDir } from "../src/storage/sent_pictures.ts";
 import { CharacterWorkspace } from "../src/tools/character_workspace.ts";
 import { sizedImage } from "./support/sized_image.ts";
@@ -23,7 +26,7 @@ import { testTmp } from "./support/tmp.ts";
 import { createThread } from "../src/engine/threads.ts";
 import { recordedTurns, WorkspaceRecorder, workspaceTurnsFor, type WorkspaceTurns } from "../src/tools/workspace_turns.ts";
 import { outcomeOf, rejectionOf } from "./support/outcome.ts";
-import { withConversation } from "../src/engine/lifecycle.ts";
+import { outsideConversation, withConversation } from "../src/engine/lifecycle.ts";
 import { sha256Hex } from "../src/engine/picture_files.ts";
 import type { AttachmentUploads } from "../src/handler/attachment_uploads.ts";
 import { until } from "./support/until.ts";
@@ -33,6 +36,7 @@ import { promptedAppConfig } from "./support/prompt_list.ts";
 import { conversationOf, readConversation, writeConversation } from "../src/storage/conversations.ts";
 import { askedFor } from "../src/engine/marks.ts";
 import { required } from "../src/util/required.ts";
+import { shoreLog } from "../src/log.ts";
 import type { SelfActions } from "../src/tools/self_actions.ts";
 import { testUploads } from "./support/uploads.ts";
 
@@ -83,7 +87,7 @@ function deps(config: LoadedConfig, engine: ReturnType<typeof generationEngine>,
       onUserMessage: () => {},
       notifyLastRequest: () => {},
     },
-    notifier: { notifyMessageComplete: () => {} } as unknown as GenerationDeps["notifier"],
+    notifier: { notifyUnread: () => {} } as unknown as GenerationDeps["notifier"],
     diagnostics: { key_fallbacks: { push: () => {} } },
     emitEvent: (m) => emitted.push(m),
     mcpRegistry: { toolDefsFiltered: () => [], call: async () => undefined },
@@ -91,7 +95,6 @@ function deps(config: LoadedConfig, engine: ReturnType<typeof generationEngine>,
     newlyCrossedPlanLimitWarnings: async () => [],
     now: () => "2026-01-01T00:00:00-05:00",
     newMessageId: () => `m_${crypto.randomUUID()}`,
-    monotonicMs: () => 0,
     sleep: async () => {},
   };
 }
@@ -196,6 +199,7 @@ async function readBack(dataDir: string): Promise<readonly Message[]> {
 
 const usage = { input_tokens: 10, output_tokens: 2, cache_read_tokens: 0, cache_creation_tokens: 0 };
 const timing = { total_ms: 10, time_to_first_token_ms: 2 };
+const cutOffByStop = "The reply failed before this tool returned a result.";
 
 describe("workspace turns", () => {
   const question: Message = {
@@ -259,7 +263,7 @@ describe("workspace turns", () => {
   });
 });
 
-test("a tool round is kept as it is made, and a call a stopped reply left unanswered is answered after a restart", async () => {
+test("a tool round is kept as it is made, and a call that a stopped reply left unanswered has an error as its result", async () => {
   const stop = new AbortController();
   const call: ContentBlock[] = [{ type: "tool_use", id: "tool_interrupted", name: "activity", input: {} }];
   const run = await runTurn({
@@ -288,21 +292,96 @@ test("a tool round is kept as it is made, and a call a stopped reply left unansw
   expect(run.error).toBeDefined();
   const raw = readConversation(conversationOf(run.dataDir, "ada", MAIN_THREAD)) ?? "";
   const durable = raw.trim().split("\n").map((line) => JSON.parse(line) as Message);
-  expect(durable.map((message) => message.role)).toEqual(["user", "assistant"]);
+  expect(durable.map((message) => message.role)).toEqual(["user", "assistant", "user"]);
   expect(durable[1]?.content_blocks).toEqual(call);
+  expect(durable[2]?.content_blocks).toEqual([{ type: "tool_result", tool_use_id: "tool_interrupted", content: cutOffByStop, is_error: true }]);
   const attempt = durable[1]?.attempt ?? "";
   expect(askedFor({ data: run.dataDir, character: "ada", thread: MAIN_THREAD }, [attempt])).toEqual(new Map([[attempt, "first"]]));
 
   const restarted = await ConversationEngine.load("ada", run.dataDir, undefined);
-  expect(await restarted.recoverInterruptedToolLoop("the daemon was restarted")).toBe(1);
-  const recovered = restarted.messages();
-  expect(recovered.map((message) => message.role)).toEqual(["user", "assistant", "user"]);
-  expect(recovered[2]?.content_blocks).toEqual([{
-    type: "tool_result",
-    tool_use_id: "tool_interrupted",
-    content: "the daemon was restarted",
-    is_error: true,
-  }]);
+  expect(await restarted.recoverInterruptedToolLoop("the daemon was restarted")).toBe(0);
+});
+
+test("a reply stopped while a command runs keeps the results it has, and the next message carries one for the call it cut off too", async () => {
+  const root = await mkdtemp(testTmp("shore-gen-stop-"));
+  const calls: StreamEvent[] = [
+    { type: "start", model: "claude-fixture" },
+    { type: "tool_use", id: "tool_quick", name: "bash", input: { command: "echo watered" } },
+    { type: "tool_use", id: "tool_slow", name: "bash", input: { command: "echo Bed 3; touch started; exec sleep 30" } },
+    { type: "done", content: "", finish_reason: "tool_use", usage, timing },
+  ];
+  const stop = new AbortController();
+  const sent: ServerMessage[] = [];
+  const stopped = runTurn({ history: [], regen: false, tools: ["bash"], events: calls, root, signal: stop.signal, sent });
+  await until(() => existsSync(join(root, "config", "characters", "ada", "workspace", "started")), "the slow command to start");
+  await until(() => sent.some((frame) => frame.type === "tool_result" && frame.tool_id === "tool_quick"), "the quick command's result");
+  stop.abort(new Error("stopped by the user"));
+  expect((await stopped).error).toBeDefined();
+
+  const seen: SidecarRequest[] = [];
+  const words: StreamEvent[] = [{ type: "text", text: "Bed 3 is next." }, { type: "done", content: "Bed 3 is next.", finish_reason: "end_turn", usage, timing }];
+  expect((await runTurn({ history: [], regen: false, tools: ["bash"], events: words, root, seen, text: "And now?" })).error).toBeUndefined();
+  const results = seen[0]?.messages.flatMap((message) => message.content.flatMap((block) => block.type === "tool_result" ? [[block.tool_use_id, toolResultText(block.content), block.is_error]] : []));
+  expect(results).toEqual([["tool_quick", expect.stringContaining("watered"), false], ["tool_slow", cutOffByStop, true]]);
+});
+
+test("a reply that a change to its thread cuts off ends for that reason, whatever its provider makes of it, before the change is made", async () => {
+  const root = await mkdtemp(testTmp("shore-gen-rewrite-"));
+  let change: Promise<string[]> | undefined;
+  const run = await runTurn({
+    history: [], regen: false, events: [], root,
+    provider: {
+      async *stream(_request, signal) {
+        yield { type: "start", model: "claude-fixture" };
+        yield { type: "text", text: "Water the" };
+        change = outsideConversation(async () => await withConversation(threadDataDir(join(root, "data"), "ada", MAIN_THREAD), "rewrite", async () => (await readBack(join(root, "data"))).map((message) => message.content)));
+        expect(signal?.aborted).toBe(true);
+        throw new AbortError();
+      },
+      generate: () => {
+        throw new Error("no turn here generates");
+      },
+    },
+  });
+  expect(run.error).toBe("Conversation was rewritten");
+  expect(await change).toEqual(["Leave me a note"]);
+});
+
+test("a stopped reply ends as stopped when the result of the call it cut off can't be kept, and that is logged", async () => {
+  const stop = new AbortController();
+  const warned: unknown[][] = [];
+  const run = await runTurn({
+    history: [], regen: false, tools: ["*"], events: [], signal: stop.signal,
+    provider: {
+      async *stream() {
+        yield* [];
+        throw new Error("a tool reply streams with its tools");
+      },
+      generate: () => {
+        throw new Error("no turn here generates");
+      },
+      async *streamWithTools(_request, phase) {
+        yield { type: "start", model: "claude-fixture" };
+        await phase.recordTurn("assistant", [{ type: "tool_use", id: "tool_interrupted", name: "activity", input: {} }]);
+        stop.abort(new Error("stopped by the user"));
+        throw new Error("stopped");
+      },
+    },
+    adjust: (generation) => {
+      const registry = generation.registry;
+      generation.registry = { ...registry, getOrCreate: async (name, thread) => {
+        const engine = await registry.getOrCreate(name, thread);
+        return { ...engine, appendMessage: async (message) => {
+          if (message.content_blocks.some((block) => block.type === "tool_result")) throw new Error("the disk is full");
+          await engine.appendMessage(message);
+        } };
+      } };
+      generation.log = { warn: (...args) => { warned.push(args); } };
+    },
+  });
+  expect(run.error).toBe("stopped by the user");
+  expect((await readBack(run.dataDir)).map((message) => message.role)).toEqual(["user", "assistant"]);
+  expect(warned).toEqual([["could not keep what a failed reply had streamed", { error: "the disk is full" }]]);
 });
 
 test("a regenerate stopped after its tools ran keeps the reply it was to replace beside the rounds it had made", async () => {
@@ -346,7 +425,10 @@ test("a regenerate stopped after its tools ran keeps the reply it was to replace
   expect(run.error).toBeDefined();
   const raw = readConversation(conversationOf(run.dataDir, "ada", MAIN_THREAD)) ?? "";
   const durable = raw.trim().split("\n").map((line) => JSON.parse(line) as Message);
-  expect(durable.map((message) => [message.role, message.content_blocks])).toEqual([["user", question.content_blocks], ["assistant", look], ["user", seen], ["assistant", again]]);
+  expect(durable.map((message) => [message.role, message.content_blocks])).toEqual([
+    ["user", question.content_blocks], ["assistant", look], ["user", seen], ["assistant", again],
+    ["user", [{ type: "tool_result", tool_use_id: "tool_again", content: cutOffByStop, is_error: true }]],
+  ]);
   expect(durable[1]?.alternatives).toBeUndefined();
   const latest = durable[3];
   expect([latest?.alt_index, latest?.alt_count]).toEqual([1, 2]);
@@ -357,6 +439,83 @@ test("a regenerate stopped after its tools ran keeps the reply it was to replace
   const restarted = await ConversationEngine.load("ada", run.dataDir, undefined);
   await restarted.selectAlt(latest?.msg_id ?? "", 0);
   expect(restarted.messages().map((message) => [message.role, message.content])).toEqual([["user", "Leave me a note"], ["assistant", "Done."]]);
+});
+
+describe("a reply in a thread that has more than the user's message and its answer", () => {
+  const said = (msg_id: string, role: Message["role"], words: string): Message => ({
+    msg_id, role, content: words, images: [], content_blocks: [{ type: "text", text: words }], timestamp: "2026-01-01T10:00:00-05:00",
+  });
+  const asked = said("m_asked", "user", "Which bed is dry?");
+  const answered = said("m_answered", "assistant", "The south bed.");
+  const instruction = said("m_instruction", "system", "Answer in one line.");
+  const cutOff: Message[] = [
+    { ...said("m_looked", "assistant", "Let me look."), content_blocks: [{ type: "text", text: "Let me look." }, { type: "tool_use", id: "tool_look", name: "read", input: { path: "beds.md" } }] },
+    { ...said("m_found", "user", ""), content_blocks: [{ type: "tool_result", tool_use_id: "tool_look", content: "bed 3" }] },
+    said("m_cut", "system", INTERRUPTED_REPLY_NOTE),
+  ];
+  const calling: StreamEvent[] = [
+    { type: "text", text: "Checking." },
+    { type: "tool_use", id: "tool_new", name: "bash", input: { command: "echo dry" } },
+    { type: "done", content: "Checking.", finish_reason: "tool_use", usage, timing },
+  ];
+  const blocks = (message: Pick<Message, "content_blocks">): string[] => message.content_blocks.map((block) => block.type === "text" ? block.text : block.type);
+
+  async function replying(history: Message[], { regen, usesTool = false, fails = false }: { regen: boolean; usesTool?: boolean; fails?: boolean }) {
+    const requests: string[][] = [];
+    const sent: ServerMessage[] = [];
+    const run = await runTurn({
+      history, regen, text: "", tools: ["bash"], events: [], sent,
+      provider: {
+        async *stream(request) {
+          requests.push(request.messages.flatMap((message) => blocks({ content_blocks: message.content })));
+          if (usesTool && requests.length === 1) { yield* calling; return; }
+          yield { type: "text", text: "Bed 3." };
+          if (fails) throw new Error("the model went away");
+          yield { type: "done", content: "Bed 3.", finish_reason: "end_turn", usage, timing };
+        },
+        generate: () => { throw new Error("no turn here generates"); },
+      },
+    });
+    const messages = await readBack(run.dataDir);
+    return { error: run.error, request: requests[0], kept: messages.map((message) => history.some((each) => each.msg_id === message.msg_id) ? message.msg_id : blocks(message)), messages, sent };
+  }
+
+  test("asked for again is sent what the first one was and takes its place, with an instruction added since kept after it, tools or not", async () => {
+    const plain = await replying([asked, answered, instruction], { regen: true });
+    expect([plain.error, plain.request, plain.kept]).toEqual([undefined, ["Which bed is dry?"], ["m_asked", ["Bed 3."], "m_instruction"]]);
+    expect(plain.messages[1]?.alternatives?.map((alternative) => alternative.content)).toEqual(["The south bed.", "Bed 3."]);
+    expect(plain.sent.flatMap((frame) => frame.type === "stream_start" ? [frame.replaces] : [])).toEqual([["m_answered", "m_instruction"]]);
+    expect(plain.sent.flatMap((frame) => frame.type === "stream_end" ? [frame.msg_id] : [])).toEqual([plain.messages[1]?.msg_id]);
+
+    const looking = await replying([asked, answered, instruction], { regen: true, usesTool: true });
+    expect(looking.kept).toEqual(["m_asked", ["Checking.", "tool_use"], ["tool_result"], ["Bed 3."], "m_instruction"]);
+    const failing = await replying([asked, answered, instruction], { regen: true, usesTool: true, fails: true });
+    expect([failing.error, failing.kept]).toEqual(["the model went away", ["m_asked", ["Checking.", "tool_use"], ["tool_result"], ["Bed 3."], "m_instruction"]]);
+  });
+
+  test("asked for when there was none is sent the instruction that follows the user's message, and comes after it", async () => {
+    const run = await replying([asked, instruction], { regen: true, usesTool: true });
+    expect([run.request, run.kept]).toEqual([["Which bed is dry?", "Answer in one line."], ["m_asked", "m_instruction", ["Checking.", "tool_use"], ["tool_result"], ["Bed 3."]]]);
+    const again = await replying([asked, instruction, answered], { regen: true });
+    expect([again.request, again.kept]).toEqual([["Which bed is dry?", "Answer in one line."], ["m_asked", "m_instruction", ["Bed 3."]]]);
+  });
+
+  test("that goes on from one a restart cut off comes after what was kept of that one, with the tools it uses and also when it fails", async () => {
+    const whole = ["Which bed is dry?", "Let me look.", "tool_use", "tool_result", INTERRUPTED_REPLY_NOTE];
+    const kept = ["m_asked", "m_looked", "m_found", "m_cut"];
+    const plain = await replying([asked, ...cutOff], { regen: false });
+    expect([plain.request, plain.kept]).toEqual([whole, [...kept, ["Bed 3."]]]);
+    const looking = await replying([asked, ...cutOff], { regen: false, usesTool: true });
+    expect([looking.request, looking.kept]).toEqual([whole, [...kept, ["Checking.", "tool_use"], ["tool_result"], ["Bed 3."]]]);
+    const failing = await replying([asked, ...cutOff], { regen: false, usesTool: true, fails: true });
+    expect([failing.error, failing.kept]).toEqual(["the model went away", [...kept, ["Checking.", "tool_use"], ["tool_result"], ["Bed 3."]]]);
+  });
+
+  test("asked for again after going on from one a restart cut off replaces all of it, and the words of both parts are kept as the earlier response", async () => {
+    const run = await replying([asked, ...cutOff, answered, instruction], { regen: true });
+    expect([run.request, run.kept]).toEqual([["Which bed is dry?"], ["m_asked", ["Bed 3."], "m_instruction"]]);
+    expect(run.messages[1]?.alternatives?.map((alternative) => alternative.content)).toEqual(["Let me look.\nThe south bed.", "Bed 3."]);
+  });
 });
 
 describe("a reply that fails partway", () => {
@@ -417,6 +576,21 @@ describe("a reply that fails partway", () => {
     expect(seen).toHaveLength(1);
     expect(JSON.stringify(seen)).toContain("Leave me a note");
     expect(JSON.stringify(seen)).not.toContain("MARKER");
+  });
+
+  test("because its call couldn't be recorded was never asked of the model, and says so and where the record should be", async () => {
+    const seen: SidecarRequest[] = [];
+    const blocker = join(await mkdtemp(testTmp("shore-no-ledger-")), "not-a-folder");
+    await writeFile(blocker, "");
+    const errors = spyOn(shoreLog, "error").mockImplementation(() => {});
+    try {
+      const ledgerPath = join(blocker, "shore.db");
+      const run = await runTurn({ history: [], regen: false, events: halfway("pondering", "Half of"), seen, adjust: (generation) => { generation.ledgerPath = ledgerPath; } });
+      expect([run.error, seen.length]).toEqual([`refusing LLM call because the usage ledger is unavailable: ${ledgerPath}`, 0]);
+      expect((await readBack(run.dataDir)).map((message) => [message.role, message.content])).toEqual([["user", "Leave me a note"]]);
+    } finally {
+      errors.mockRestore();
+    }
   });
 
   test("that had streamed nothing, or was stopped, keeps nothing of itself", async () => {
@@ -858,6 +1032,16 @@ describe("what a reply checks before it runs and leaves behind after", () => {
   const read: ContentBlock[] = [{ type: "tool_use", id: "tool_read", name: "read", input: { file_path: "SOUL.md" } }];
   const NOT_SENT = "chat.fixture does not accept images, so the attachment was not sent. Switch to a vision-capable model and send again.";
   const lamp = async (): Promise<ImageUpload> => ({ filename: "lamp.png", mime_type: "image/png", data: (await sizedImage(8, 8)).toString("base64") });
+  const turnsDown = (): SidecarProvider => ({
+    async *stream() {
+      yield* [];
+      throw new Error("this model does not support image input");
+    },
+    generate: () => {
+      throw new Error("no turn here generates");
+    },
+  });
+  const learned = (dataDir: string): boolean | undefined => readLearnedImageSupport(join(dataDir, "..", "cache"), "anthropic")["claude-fixture"];
 
   test("the one who sent a message is told once it is kept", async () => {
     let told = 0;
@@ -930,16 +1114,6 @@ describe("what a reply checks before it runs and leaves behind after", () => {
   });
 
   test("a model that turns pictures down when sent one is remembered as taking none, whatever it was said to take, and the sender is told the picture wasn't sent", async () => {
-    const turnsDown = (): SidecarProvider => ({
-      async *stream() {
-        yield* [];
-        throw new Error("this model does not support image input");
-      },
-      generate: () => {
-        throw new Error("no turn here generates");
-      },
-    });
-    const learned = (dataDir: string): boolean | undefined => imageSupportFor({ providerKey: "anthropic", modelId: "claude-fixture" }, join(dataDir, "..", "cache"));
     const unknown = await runTurn({ history: [], regen: false, events: [], provider: turnsDown(), pictures: [await lamp()] });
     expect(unknown.error).toBe(NOT_SENT);
     expect(learned(unknown.dataDir)).toBe(false);
@@ -966,34 +1140,35 @@ describe("what a reply checks before it runs and leaves behind after", () => {
       },
     });
     expect(run.error).toBe(NOT_SENT);
-    expect(imageSupportFor({ providerKey: "anthropic", modelId: "claude-fixture" }, join(run.dataDir, "..", "cache"))).toBe(false);
+    expect(learned(run.dataDir)).toBe(false);
   });
 
-  test("once a model is remembered as taking no pictures, its later requests say so", async () => {
+  test("a model that turns a picture down though its provider lists it as taking them is sent no other: the next one is refused before anything is kept, and a message without one says what the model takes", async () => {
     const root = await mkdtemp(testTmp("shore-gen-"));
-    const refused = await runTurn({
-      root, history: [], regen: false, events: [], pictures: [await lamp()],
-      provider: {
-        async *stream() {
-          yield* [];
-          throw new Error("this model does not support image input");
-        },
-        generate: () => {
-          throw new Error("no turn here generates");
-        },
-      },
+    await writeCache(cachePath(join(root, "cache"), "anthropic"), {
+      version: CACHE_VERSION, provider_key: "anthropic", fetched_at: "2026-01-01T00:00:00Z",
+      models: [{ provider_key: "anthropic", model_id: "claude-seer", sdk: "anthropic", supports_images: true, discovered_at: "2026-01-01T00:00:00Z" }],
     });
-    expect(refused.error).toBe(NOT_SENT);
+    const listed = (config: LoadedConfig): void => {
+      config.providers = ProviderRegistry.fromSection({ anthropic: { api_key_env: MODEL_KEY_ENV, discover: true } });
+      config.app.chat.model = "anthropic:claude-seer";
+    };
+    const notSent = NOT_SENT.replace("chat.fixture", "anthropic:claude-seer");
+    const first = await runTurn({ root, history: [], regen: false, events: [], configure: listed, provider: turnsDown(), pictures: [await lamp()] });
+    expect(first.error).toBe(notSent);
+    const kept = await readBack(first.dataDir);
 
     const seen: SidecarRequest[] = [];
-    const later = await runTurn({ root, history: [], regen: false, events: answered, seen });
-    expect(later.error).toBeUndefined();
-    expect(seen.map((request) => request.supports_images)).toEqual([false]);
+    const next = await runTurn({ root, history: [], regen: false, events: answered, configure: listed, pictures: [await lamp()], seen });
+    expect([next.error, seen, await readBack(next.dataDir)]).toEqual([notSent, [], kept]);
+    const plain = await runTurn({ root, history: [], regen: false, events: answered, configure: listed, seen });
+    expect([plain.error, seen.map((request) => request.supports_images)]).toEqual([undefined, [false]]);
+  });
 
-    const fresh: SidecarRequest[] = [];
-    const never = await runTurn({ history: [], regen: false, events: answered, seen: fresh });
-    expect(never.error).toBeUndefined();
-    expect(fresh.map((request) => "supports_images" in request)).toEqual([false]);
+  test("a request says nothing of pictures when nothing says whether its model takes them", async () => {
+    const seen: SidecarRequest[] = [];
+    const run = await runTurn({ history: [], regen: false, events: answered, seen });
+    expect([run.error, seen.map((request) => "supports_images" in request)]).toEqual([undefined, [false]]);
   });
 
   test("a reply asked for again says which messages it takes the place of, and isn't taken for the user arriving after a pause", async () => {
@@ -1094,19 +1269,14 @@ describe("what a reply checks before it runs and leaves behind after", () => {
     expect(sent(run.dataDir)).toBe(0);
   });
 
-  test("what a reply leaves for keeping its cache warm holds the round its tool was called in and the id of the request that asked for it, and the user is told how long the reply took", async () => {
+  test("what a reply leaves for keeping its cache warm holds the round its tool was called in and the id of the request that asked for it, and the user is notified of what it said", async () => {
     const kept: Record<string, unknown>[] = [];
     const told: unknown[][] = [];
-    let asked = 0;
     const run = await runTurn({
       history: [], regen: false, rid: "r-1", events: answered, tools: ["read"], toolRound: read,
       adjust: (generation) => {
         generation.autonomy = { ...generation.autonomy, notifyLastRequest: (_character, request) => { kept.push(request as unknown as Record<string, unknown>); } };
-        generation.notifier = { notifyMessageComplete: (...args: unknown[]) => { told.push(args); } } as unknown as GenerationDeps["notifier"];
-        generation.monotonicMs = () => {
-          asked += 1;
-          return asked === 1 ? 1_000 : 1_700;
-        };
+        generation.notifier = { notifyUnread: (...args: unknown[]) => { told.push(args); } } as unknown as GenerationDeps["notifier"];
       },
     });
     expect(run.error).toBeUndefined();
@@ -1117,7 +1287,7 @@ describe("what a reply checks before it runs and leaves behind after", () => {
       ["assistant", ["tool_use"]],
       ["assistant", ["text"]],
     ]);
-    expect(told.map((args) => [args[0], args[3]])).toEqual([["ada", 700]]);
+    expect(told).toEqual([[["message_complete"], { character: "ada", thread: "main", body: "Here you go." }]]);
   });
 
   test("a reply whose last frame can't be delivered fails there, kept as it is", async () => {

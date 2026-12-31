@@ -1,7 +1,7 @@
 import { noteTurnCommits } from "../tools/turn_commits.ts";
 import { turnOf } from "../storage/footprints.ts";
 import { withLogFields } from "../log.ts";
-import { withConversation } from "../engine/lifecycle.ts";
+import { evenIfStopped, withConversation } from "../engine/lifecycle.ts";
 import { markReplyRunning } from "../engine/interrupted_reply.ts";
 import { characterDataDir, threadDataDir } from "../config/dirs.ts";
 import { MessageStore } from "../engine/message_store.ts";
@@ -9,15 +9,8 @@ import { cacheHasLapsed, thinkingEnabled } from "../llm/request.ts";
 import { keepaliveWindowSecs } from "../config/keepalive.ts";
 
 import type { LoadedConfig } from "../config/loader.ts";
-import { findEffectiveModel } from "../config/effective_catalog.ts";
-import { configView, resolveActiveModelAndOverlay } from "../config/preferences.ts";
 import { effectiveSupportsImages, type ResolvedModel } from "../config/models.ts";
-import {
-  countImageBlocks,
-  imageSupportFor,
-  isImageRejection,
-  recordImageRejection,
-} from "../llm/image_support.ts";
+import { countImageBlocks, isImageRejection, recordImageRejection } from "../llm/image_support.ts";
 import type { ConversationEngine } from "../engine/conversation.ts";
 import type { ContentBlock, Message } from "../engine/types.ts";
 import type { FallbackEvent } from "../llm/fallback.ts";
@@ -44,7 +37,7 @@ import { recordAttempt } from "../engine/marks.ts";
 import {
   buildGenerationRequest,
   ImagesUnsupportedError,
-  resolveGenerationModel,
+  modelFor,
   ArchivedThreadError,
   type SetupEngine,
 } from "./setup.ts";
@@ -55,7 +48,7 @@ import {
   type PersistContext,
   type PersistEngine,
 } from "./persistence.ts";
-import { failedReplyBlocks, neverRan, unansweredToolResults } from "./failed_reply.ts";
+import { answersOpenCalls, failedReplyBlocks, neverRan, unansweredToolResults } from "./failed_reply.ts";
 import type { GenerationParams, RunGeneration } from "./router.ts";
 import { readProjects } from "../engine/projects.ts";
 import { awaitsAutoLabel, noteContextTokens, threadActivities, threadChoiceOf, threadsTheCharacterSees, type ThreadRecord } from "../engine/threads.ts";
@@ -99,6 +92,7 @@ export function generationEngine(engine: ConversationEngine): GenerationEngine {
     segments: () => engine.segments(),
     appendMessage: (msg) => engine.appendMessage(msg),
     replaceAfterLastUserTurn: (msgs) => engine.replaceAfterLastUserTurn(msgs),
+    replaceFrom: (msgId, msgs) => engine.replaceFrom(msgId, msgs),
     currentRevision: () => engine.currentRevision(),
     userTurnCount: () => engine.userTurnCount(),
     pendingRegenAlt: () => engine.pendingRegenAlt(),
@@ -151,7 +145,6 @@ export interface GenerationDeps {
   tools?: (charName: string, turn: ToolTurn) => ToolContextDeps;
   now?: () => string;
   newMessageId?: () => string;
-  monotonicMs?: () => number;
   sleep?: (ms: number) => Promise<void>;
   env?: NodeJS.ProcessEnv;
   log?: {
@@ -230,6 +223,7 @@ async function runTurn(deps: GenerationDeps, params: GenerationParams): Promise<
         error: lost instanceof Error ? lost.message : String(lost),
       });
     }
+    signal.throwIfAborted();
     throw error;
   } finally {
     finished();
@@ -246,8 +240,6 @@ async function runGenerationCore(
 ): Promise<void> {
   const now = deps.now ?? defaultNow;
   const newMessageId = deps.newMessageId ?? defaultMessageId;
-  const clock = deps.monotonicMs ?? Date.now;
-  const startedAt = clock();
   const { charName, regen } = params;
 
   const config = deps.registry.effectiveConfig(charName);
@@ -278,25 +270,9 @@ async function runGenerationCore(
     image_data: imageData,
   };
 
-  const { model: activeModel, overlay } = resolveActiveModelAndOverlay(
-    configView(config),
-    charName,
-    (view, cacheDir, name, includeHidden) =>
-      findEffectiveModel(view, cacheDir, name, includeHidden),
-    threadChoiceOf(deps.registry.listThreads(charName), engine.thread, readProjects(deps.dataDir, charName).projects),
-  );
-  const resolved = resolveGenerationModel(activeModel, config, overlay);
+  const resolved = modelFor(config, charName, threadChoiceOf(deps.registry.listThreads(charName), engine.thread, readProjects(deps.dataDir, charName).projects));
 
-  const declaredImageSupport = effectiveSupportsImages(resolved);
-  const imageSupport = imageSupportFor(
-    {
-      ...(declaredImageSupport === undefined ? {} : { declared: declaredImageSupport }),
-      providerKey: resolved.providerKey,
-      modelId: resolved.modelId,
-    },
-    config.dirs.cache,
-  );
-
+  const imageSupport = effectiveSupportsImages(resolved);
   const incomingImages = body.image_data.length;
   if (imageSupport === false && incomingImages > 0 && !regen) {
     throw new ImagesUnsupportedError(resolved.qualifiedName, incomingImages);
@@ -366,7 +342,6 @@ async function runGenerationCore(
     });
     const request: SidecarRequest = {
       ...built.request,
-      ...(imageSupport === undefined ? {} : { supports_images: imageSupport }),
       messages: withAttemptNote(built.request.messages, plan.note),
       context: { ...callContext(deps, config, charName, engine.thread, params.rid, autonomous, keepaliveWindowSecs(built.keepalive_interval_ms, built.keepalive_pings), (built.request.provider_options === undefined
           ? {}
@@ -375,7 +350,6 @@ async function runGenerationCore(
 
     await engine.saveNotes(withAttemptNoted(built.sent, plan.note));
 
-    let intermediatePersisted = false;
     const rounds: Message[] = [];
     const persistIntermediate = async (message: Message): Promise<void> => {
       const persisted = message.role === "assistant"
@@ -386,42 +360,44 @@ async function runGenerationCore(
             attempt: plan.attempt,
           }
         : message;
-      if (regenAlt === undefined) {
-        await engine.appendMessage(persisted);
-      } else {
+      const keep = async (): Promise<void> => {
+        if (regenAlt === undefined) {
+          await engine.appendMessage(persisted);
+          return;
+        }
         const tail = structuredClone([...rounds, persisted]);
         MessageStore.attachGeneratedAlt(tail, regenAlt.alternatives);
         await engine.replaceAfterLastUserTurn(tail);
-      }
-      intermediatePersisted = true;
+      };
+      await (answersOpenCalls(persisted, rounds) ? evenIfStopped(keep) : keep());
       rounds.push(persisted);
       noteAttempt();
     };
     let streamedBeforeFailing: ContentBlock[] = [];
     let written: WrittenCall[] = [];
+    const callsCutOff = (timestamp: string): Message[] =>
+      unansweredToolResults(rounds, Texts.of(config).always("reply_failed_tool"), { msg_id: newMessageId(), timestamp });
+    const closeCallsCutOff = async (): Promise<void> => {
+      for (const unanswered of callsCutOff(now())) await persistIntermediate(unanswered);
+    };
     const keepFailedReply = async (error: unknown): Promise<void> => {
       const blocks = failedReplyBlocks(streamedBeforeFailing, rounds);
       const cut = neverRan(written, rounds);
-      if (blocks.length === 0 && cut.length === 0 && !intermediatePersisted) return;
+      if (blocks.length === 0 && cut.length === 0 && rounds.length === 0) return;
       const failed: Message = {
         ...messageFromResponse({ now, newMessageId }, { role: "assistant", content_blocks: blocks }, resolved.providerKey, request.model),
         attempt: plan.attempt,
-        failed: params.signal.aborted ? "Stopped" : describeError(error),
+        failed: describeError(error),
         ...cutOff(cut),
       };
-      try {
-        const unanswered = unansweredToolResults(rounds, Texts.of(config).always("reply_failed_tool"), { msg_id: newMessageId(), timestamp: failed.timestamp });
-        await applyGeneratedMessagesToEngine(engine, [...rounds, ...unanswered, failed], {
-          regenAlt,
-          responseEventIds: [failed.msg_id],
-          emitEvent: deps.emitEvent,
-          charName,
-          replaceGeneratedTail: intermediatePersisted,
-        });
-        noteAttempt();
-      } catch (lost) {
-        deps.log?.warn?.("could not keep what a failed reply had streamed", { error: describeError(lost) });
-      }
+      await applyGeneratedMessagesToEngine(engine, [...rounds, ...callsCutOff(failed.timestamp), failed], {
+        regenAlt,
+        responseEventIds: [failed.msg_id],
+        emitEvent: deps.emitEvent,
+        charName,
+        keptFrom: rounds[0]?.msg_id,
+      });
+      noteAttempt();
     };
 
     const streamed = await streamTurn(deps, {
@@ -444,7 +420,11 @@ async function runGenerationCore(
         recordImageRejection(config.dirs.cache, resolved.providerKey, resolved.modelId);
         error = new ImagesUnsupportedError(resolved.qualifiedName, countImageBlocks(request.messages));
       }
-      await keepFailedReply(error);
+      try {
+        await (params.signal.aborted ? closeCallsCutOff() : keepFailedReply(error));
+      } catch (lost) {
+        deps.log?.warn?.("could not keep what a failed reply had streamed", { error: describeError(lost) });
+      }
       throw error;
     });
     result = streamed.result;
@@ -476,8 +456,7 @@ async function runGenerationCore(
       keepaliveIntervalMs: built.keepalive_interval_ms,
       keepalivePings: built.keepalive_pings,
       toolIntermediateMessages: intermediate,
-      replaceGeneratedTail: intermediatePersisted,
-      wallClockMs: clock() - startedAt,
+      keptFrom: rounds[0]?.msg_id,
       wake: autonomous,
       ...(regenAlt === undefined ? {} : { regenAlt }),
       pictures: { workspace, dir: sentPicturesDir(deps.dataDir, charName) },
@@ -700,27 +679,22 @@ function callContext(
   keepaliveWindow: number,
   call: { options?: ProviderOptions },
 ): CallContext {
-  const forensics = config.app.daemon.cache_forensics ? config.dirs.cache : undefined;
-  const effort = resolvedReasoningEffort(call.options);
+  const effort = call.options?.reasoning_effort;
+  const wake = autonomous ? deps.registry.listThreads(charName).find((each) => each.id === thread)?.wake : undefined;
   return {
     ...(deps.ledgerPath === undefined ? {} : { ledger: deps.ledgerPath }),
     character: charName,
     thread,
     call_type: autonomous ? "wake" : "message",
+    ...(wake === undefined ? {} : { trigger: `#${String(wake.reminder)}` }),
     thinking_enabled: thinkingEnabled(call.options),
     ...(call.options?.cache_ttl === undefined ? {} : { cache_ttl: call.options.cache_ttl }),
     ...(effort === undefined ? {} : { reasoning_effort: effort }),
     keepalive_window_secs: keepaliveWindow,
-    ...(forensics === undefined ? {} : { forensics_dir: forensics }),
     ...(rid === null ? {} : { rid }),
   };
 }
 
 function toolLimits(config: LoadedConfig): ToolLimitsView {
   return toolLimitsFrom(config.app.tools);
-}
-
-function resolvedReasoningEffort(opts: ProviderOptions | undefined): string | undefined {
-  if (opts?.reasoning_effort !== undefined) return opts.reasoning_effort;
-  return opts?.thinking_enabled === false ? "off" : undefined;
 }

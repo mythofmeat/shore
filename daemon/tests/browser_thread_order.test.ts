@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import type { ConfigSchemaEntry, ProjectView, ThreadView } from "../src/protocol/operations.ts";
-import { archivedAlone, archivedOf, everyThread, folderNames, groupName, hiddenOf, liveProjects, NO_PROJECT, oneList, pinnedOf, projectGroups, readOnlyThread, recency, shownUnread, threadsByCharacter, threadsInProject, threadsOnScreen, totalUnread, unreadEverywhere, unreadIn, type Looking } from "../src/browser/sidebar/order.ts";
+import { archivedAlone, archivedOf, everyThread, folderNames, foldersPinned, groupName, hiddenOf, liveProjects, NO_PROJECT, oneList, pinnedOf, projectGroups, readOnlyThread, recency, shownUnread, threadsByCharacter, threadsInProject, threadsOnScreen, totalUnread, unreadEverywhere, unreadIn, type Looking } from "../src/browser/sidebar/order.ts";
 import { assertSettingsCoverage, configAt, settingControl, settingText } from "../src/browser/settings_forms.ts";
 
 function thread(id: string, overrides: Partial<ThreadView> = {}): ThreadView {
@@ -85,6 +85,8 @@ describe("the sidebar's thread order", () => {
   test("projects to choose from are the live ones by name, and folders are named once however they are written", () => {
     expect(liveProjects([project("b", { name: "beans" }), project("z", { name: "Attic" }), project("old", { name: "aaa", archived: local(1) }), project("c", { name: "Cellar" })]).map((each) => each.name)).toEqual(["Attic", "beans", "Cellar"]);
     expect(folderNames([project("a", { folder: "rp" }), project("b", { folder: "Games" }), project("c", { folder: "RP" }), project("d")])).toEqual(["Games", "rp"]);
+    const filed = [project("a", { folder: "rp" }), project("b", { folder: "Games" }), project("c", { folder: "RP" }), project("d"), project("e", { folder: "old", archived: local(1) })];
+    expect(foldersPinned(filed, ["rp", "old", "never", "games"]).map((folder) => [folder.name, folder.projects.map(({ id }) => id)]), "pinned folders are in the order they were pinned, while a live project is in them").toEqual([["rp", ["a", "c"]], ["Games", ["b"]]]);
   });
 
   test("the pieces each give what the sidebar draws from", () => {

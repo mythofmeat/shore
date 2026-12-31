@@ -273,7 +273,7 @@ export function reportRemovedContext(target: URL, removed: readonly RemovedConte
     if (warned.size >= WARNED_LIMIT) warned.clear();
     warned.add(key);
     shoreLog.warn(`claude_agent: removed a ${item.kind} the CLI added after ${item.after} (${item.at})` +
-      `${recorded ? "; call_log --wire shows it in full" : ""}: ${JSON.stringify(preview(text))}`);
+      `${recorded ? "; `shore trace calls <ID> --wire` shows it in full" : ""}: ${JSON.stringify(preview(text))}`);
   }
 }
 

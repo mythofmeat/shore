@@ -1,5 +1,6 @@
 import type { CompactionReport, MessageCopy, SegmentSummary } from "../../protocol/operations.ts";
 import type { ContentBlock, ImageSource, Message, ToolResultContent } from "../../protocol/types.ts";
+import { isInstruction, lastReply } from "../../engine/last_reply.ts";
 import { isWholeJson, partialJson } from "../../util/partial_json.ts";
 import type { WrittenCall } from "../workspace.ts";
 import type { Outgoing } from "./requests.ts";
@@ -76,6 +77,7 @@ export function landed(sent: Outgoing, messages: readonly Message[]): boolean {
 export function transcriptItems(messages: readonly Message[], now = new Date()): TranscriptItem[] {
   const items: TranscriptItem[] = [];
   const lastTurn = lastTurnIndex(messages);
+  const last = messages.findLastIndex((message) => !isInstruction(message));
   let previousDay = "";
   messages.forEach((message, index) => {
     const date = new Date(message.timestamp);
@@ -83,7 +85,7 @@ export function transcriptItems(messages: readonly Message[], now = new Date()):
       const key = dayKey(date);
       if (key !== previousDay) { items.push({ kind: "day", key: `day:${key}:${message.msg_id}`, label: dayLabel(date, now) }); previousDay = key; }
     }
-    items.push({ kind: "message", key: message.msg_id, message, index, last: message.role === "system" ? index === messages.length - 1 : index === lastTurn });
+    items.push({ kind: "message", key: message.msg_id, message, index, last: index === (message.role === "system" ? last : lastTurn) });
   });
   return items;
 }
@@ -238,7 +240,7 @@ const awaitsTools = (message: Message): boolean => {
 };
 
 function savedReply(stream: StreamReply, messages: readonly Message[]): Message | undefined {
-  const newest = messages.at(-1);
+  const newest = messages[lastTurnIndex(messages)];
   return messages.find((message) => message.msg_id === stream.msgId) ?? (newest?.role === "assistant" && newest.msg_id !== stream.after && !awaitsTools(newest) ? newest : undefined);
 }
 
@@ -258,10 +260,14 @@ export function visibleStreams<T extends StreamReply & { final: boolean; rid: st
   return streams.filter((stream) => !replySaved(stream, messages) && (!stream.final || (stream.rid !== null && active.has(stream.rid))));
 }
 
-const realUserTurn = (message: Message): boolean => message.role === "user" && !(message.content_blocks.length > 0 && message.content_blocks.every((block) => block.type === "tool_result"));
-
 export function optimisticRegenReplaces(messages: readonly Message[]): string[] {
-  return messages.slice(messages.findLastIndex(realUserTurn) + 1).map((message) => message.msg_id);
+  const { reply, later } = lastReply(messages);
+  return [...reply, ...later].map((message) => message.msg_id);
+}
+
+export function awaitsReply(messages: readonly Message[]): boolean {
+  const { start, reply } = lastReply(messages);
+  return start > 0 && reply.length === 0 && messages[start - 1]?.origin !== "autonomous";
 }
 
 export function regenReplaces(messages: readonly Message[], visible: readonly { replaces?: readonly string[] }[], pendingRegen: boolean): string[] {
@@ -270,5 +276,5 @@ export function regenReplaces(messages: readonly Message[], visible: readonly { 
 }
 
 export function compactionSummary(report: CompactionReport): string {
-  return `Compacted ${turnCount(report.compacted_turns)}, keeping ${report.retained_turns === 0 ? "none" : `the last ${String(report.retained_turns)}`}. Handover added at the top of the thread.`;
+  return `Compacted ${turnCount(report.compacted_turns)}, keeping ${report.retained_turns === 0 ? "none" : `the last ${String(report.retained_turns)}`}.${report.handover === undefined ? "" : " Handover added at the top of the thread."}`;
 }

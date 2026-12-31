@@ -3,7 +3,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 
-import { displayCopyPath, isSentPicture, isSentVideo, keepSentPicture, keepSentVideo, MAX_SENT_VIDEO_BYTES, shownPicturePath } from "../src/storage/sent_pictures.ts";
+import { displayCopyPath, findSentPicture, isSentMedia, isSentPicture, keepSentAudio, keepSentPicture, keepSentVideo, MAX_SENT_AUDIO_BYTES, MAX_SENT_VIDEO_BYTES, shownPicturePath } from "../src/storage/sent_pictures.ts";
 import { animatedPng, noisyTransparentPng, transparentPng, withTextChunk } from "./support/test_images.ts";
 import { testTmp } from "./support/tmp.ts";
 
@@ -152,15 +152,35 @@ test("a video of exactly 25 MiB is kept, and one byte more is refused", async ()
     .toBe(`Error: it is ${String(25 * MIB + 1)} bytes, over the ${String(25 * MIB)}-byte limit for videos`);
 });
 
-test("only a file named by its hash in a sent folder is a sent picture, and only such a file that is a video is a sent video", () => {
+test("audio of exactly 64 MiB is kept as it is, and one byte more is refused", async () => {
+  const dir = await sentDir();
+  expect(MAX_SENT_AUDIO_BYTES).toBe(64 * MIB);
+  const limit = Buffer.concat([Buffer.from("ID3"), Buffer.alloc(MAX_SENT_AUDIO_BYTES - 3)]);
+  const kept = await keepSentAudio(dir, limit, "audio/mpeg");
+  expect(kept).toMatch(/\/sent\/[0-9a-f]{64}\.mp3$/);
+  expect(readFileSync(kept).equals(limit)).toBe(true);
+  expect(shownPicturePath(kept)).toBe(kept);
+  expect(await refusal(keepSentAudio(dir, Buffer.concat([limit, Buffer.alloc(1)]), "audio/mpeg"))).toBe(`Error: it is ${String(64 * MIB + 1)} bytes, over the ${String(64 * MIB)}-byte limit for audio`);
+});
+
+test("audio is kept under the name of its type and found again by it", async () => {
+  const dir = await sentDir();
+  const kept = await Promise.all([["audio/mpeg", "a"], ["audio/mp4", "b"], ["audio/wav", "c"], ["audio/flac", "d"]].map(([mime = "", bytes = ""]) => keepSentAudio(dir, Buffer.from(bytes), mime)));
+  expect(kept.map((path) => path.split(".").at(-1))).toEqual(["mp3", "m4a", "wav", "flac"]);
+  expect(kept.map((path) => findSentPicture(join(dir, "..", "..", ".."), path.split("/").at(-1) ?? ""))).toEqual(kept);
+  expect(await refusal(keepSentAudio(dir, Buffer.from("e"), "audio/ogg"))).toBe("Error: audio/ogg files cannot be sent");
+});
+
+test("only a file named by its hash in a sent folder is a sent picture, and only such a file that is a video or audio is sent media", () => {
   expect([
     isSentPicture(`/data/media/ada/sent/${HASH}.png`),
     isSentPicture(`/data/media/ada/workspace/${HASH}.png`),
     isSentPicture("/data/media/ada/sent/cat.png"),
   ]).toEqual([true, false, false]);
   expect([
-    isSentVideo(`/data/media/ada/sent/${HASH}.mp4`),
-    isSentVideo(`/data/media/ada/sent/${HASH}.png`),
-    isSentVideo("/workspace/clip.mp4"),
-  ]).toEqual([true, false, false]);
+    isSentMedia(`/data/media/ada/sent/${HASH}.mp4`),
+    isSentMedia(`/data/media/ada/sent/${HASH}.mp3`),
+    isSentMedia(`/data/media/ada/sent/${HASH}.png`),
+    isSentMedia("/workspace/clip.mp4"),
+  ]).toEqual([true, true, false, false]);
 });

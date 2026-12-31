@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
-import type { UsageArgs, UsageBudget, UsageDimension, UsageResult, UsageSummaryRow } from "../../protocol/operations.ts";
+import type { PlanLimit, PlanWindow, UsageArgs, UsageBudget, UsageDimension, UsageResult, UsageSummaryRow } from "../../protocol/operations.ts";
 import type { ChromeSnapshot } from "../workspace.ts";
+import { PLAN_WINDOWS } from "../budget_display.ts";
 import { budgetFocus, VIEW_CONTROLS } from "../preferences.ts";
 import { toasts } from "../ui/toast.tsx";
 import { display, useDisplay, workspace } from "../app/state.ts";
@@ -9,13 +10,14 @@ import { Menu } from "../ui/controls.tsx";
 import { Icon } from "../ui/icons.tsx";
 import { SettingRow, SettingsSection } from "./layout.tsx";
 import { LimitLine, LoginLimits, useProviderList } from "./logins.tsx";
-import { downloadText, formatCost, formatNumber, formatTime, Loading, useAction, useOperation } from "./shared.tsx";
+import { downloadText, formatCost, formatNumber, formatTime, Loading, useAction, useOperation, type OperationState } from "./shared.tsx";
 import { callTypeLabel, costSourceLabel } from "./format.ts";
+import { firstLine, NOTE_LABEL } from "../../util/thread_names.ts";
 
 const PERIODS = [["today", "Today"], ["week", "This week"], ["month", "This month"], ["7d", "Last 7 days"], ["30d", "Last 30 days"], ["all", "All time"]] as const;
 const DIMENSIONS: readonly [UsageDimension, string, string][] = [
   ["model", "Model", "By model"], ["provider", "Provider", "By provider"], ["call_type", "Type", "By call type"], ["kind", "Kind", "By call kind"],
-  ["api_key", "API key", "By API key"], ["cost_source", "Pricing source", "By pricing source"],
+  ["api_key", "API key", "By API key"], ["cost_source", "Pricing source", "By pricing source"], ["reminder", "Reminder", "By reminder"],
 ];
 
 function BudgetBar({ budget }: { budget: UsageBudget }) {
@@ -34,13 +36,47 @@ const TOTAL_HEAD: [string, "number"][] = [["Calls", "number"], ["Cost", "number"
 const totals = (row: { call_count: number; total_input: number; total_output: number; total_cache_read: number; total_cache_write: number; total_cost: number }) =>
   [formatNumber(row.call_count), formatCost(row.total_cost), formatNumber(row.total_input), formatNumber(row.total_output), formatNumber(row.total_cache_read), formatNumber(row.total_cache_write)];
 
-function Limits({ state, result, changed }: { state: ChromeSnapshot; result: Extract<UsageResult, { mode: "summary" }>; changed: () => void }) {
+const WINDOWS: readonly PlanWindow[] = ["five_hour", "seven_day"];
+const SHARES = [1, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2, 0.1];
+
+function WakePause({ limits, reload }: { limits: readonly PlanLimit[]; reload: () => Promise<void> }) {
+  const { run } = useAction();
+  const [saving, setSaving] = useState<{ window: PlanWindow; share: number }>();
+  const save = async (window: PlanWindow, share: number) => {
+    const chosen = { window, share };
+    const set = (key: string, value: string) => workspace.actions.run("config", { key: `plan_limits.${window}.${key}`, value });
+    setSaving(chosen);
+    await run(async () => {
+      await set("limit_action", share < 1 ? "pause_wakes" : "pause_background");
+      await set("limit_fraction", String(share));
+      await reload();
+      return undefined;
+    });
+    setSaving((latest) => latest === chosen ? undefined : latest);
+  };
+  const shown = WINDOWS.flatMap((window) => limits.find((limit) => limit.window === window) ?? []);
+  if (shown.length === 0) return null;
+  return <div className="rows wake-pause"><SettingRow label="Pause wakes at" description="Leaves the rest for your messages.">
+    {shown.map(({ window, action, limit_at }) => {
+      const { name } = PLAN_WINDOWS[window];
+      const share = saving?.window === window ? saving.share : action === "warn" ? undefined : limit_at;
+      const shares = share === undefined ? SHARES : [...new Set([...SHARES, share])].sort((a, b) => b - a);
+      return <select key={window} className="select" aria-label={`Pause wakes: ${name}`} value={share ?? ""} disabled={action === "block"} onChange={(event) => void save(window, Number(event.target.value))}>
+        {share === undefined ? <option value="">Never</option> : null}
+        {shares.map((each) => <option key={each} value={each}>{Math.round(each * 100)}% of the {name}</option>)}
+      </select>;
+    })}
+  </SettingRow></div>;
+}
+
+function Limits({ state, result, report }: { state: ChromeSnapshot; result: Extract<UsageResult, { mode: "summary" }>; report: OperationState<"usage"> }) {
   const providers = useProviderList(state);
   const { claude_plan_limits: claude, agy_plan_limits: agy, budgets } = result;
   return <SettingsSection title="Limits" actions={<button type="button" className="button small" onClick={() => navigate({ view: "settings", page: "providers" })}>Manage logins</button>}>
     {providers.data === undefined ? <Loading error={providers.error} ready={false}>{null}</Loading> : null}
     {providers.data === undefined && providers.error === "" ? null : <>
-      <LoginLimits providers={providers.data?.providers ?? []} claude={claude} agy={agy} changed={() => { providers.refresh(); changed(); }} none={budgets.length > 0 ? null : <p className="settings-empty">No spending limits configured. Add a <code>[[budgets]]</code> section in configuration to cap spending.</p>} />
+      <LoginLimits providers={providers.data?.providers ?? []} claude={claude} agy={agy} changed={() => { providers.refresh(); report.refresh(); }} none={budgets.length > 0 ? null : <p className="settings-empty">No spending limits configured. Add a <code>[[budgets]]</code> section in configuration to cap spending.</p>} />
+      <WakePause limits={[...claude?.windows ?? [], ...agy?.groups.flatMap((group) => group.windows) ?? []]} reload={report.reload} />
       {budgets.length === 0 ? null : <div className="rows login">{budgets.map((budget) => <BudgetBar key={budget.name} budget={budget} />)}</div>}
     </>}
   </SettingsSection>;
@@ -57,11 +93,12 @@ const ANOMALIES: Readonly<Record<string, string>> = {
 const FILTERS = [["provider", "Provider"], ["model", "Model"], ["api_key", "API key"], ["call_type", "Type"], ["character", "Character"]] as const;
 type FilterKey = (typeof FILTERS)[number][0];
 
-function groupLabel(dimension: UsageDimension, value: string): ReactNode {
+function groupLabel(dimension: UsageDimension, value: string, note?: string): ReactNode {
   if (dimension === "call_type" || dimension === "kind") return callTypeLabel(value);
   if (dimension === "cost_source") return costSourceLabel(value);
-  if (dimension === "api_key" && value === "unknown") return "Not recorded";
-  return <span className="mono">{value}</span>;
+  if ((dimension === "api_key" || dimension === "reminder") && value === "unknown") return "Not recorded";
+  if (dimension === "reminder" && value === "none") return "No reminder";
+  return <><span className="mono">{value}</span>{note === undefined ? null : ` ${firstLine(note, NOTE_LABEL)}`}</>;
 }
 
 function filterLabel(key: FilterKey, value: string): string {
@@ -155,7 +192,7 @@ export function UsagePage({ state }: { state: ChromeSnapshot }) {
   const budgetNames = summary?.budgets.map((budget) => budget.name) ?? [];
   const focus = budgetFocus(values.budget);
   return <>
-    <Loading error={report.error} ready={summary !== undefined}>{summary === undefined ? null : <Limits state={state} result={summary} changed={report.refresh} />}</Loading>
+    <Loading error={report.error} ready={summary !== undefined}>{summary === undefined ? null : <Limits state={state} result={summary} report={report} />}</Loading>
     <SettingsSection title="Spending" actions={<div className="actions-row tight">
       <select className="select" aria-label="Period" value={period} onChange={(event) => setPeriod(event.target.value)}>
         <option value="">{windowed ? "This budget window" : "Today"}</option>
@@ -175,7 +212,7 @@ export function UsagePage({ state }: { state: ChromeSnapshot }) {
         <Filters state={state} filters={filters} change={setFilters} />
       </div>
       <Loading error={grouped.error} ready={breakdown !== undefined}>
-        {breakdown === undefined ? null : <Table head={[DIMENSIONS.find(([key]) => key === breakdown.dimension)?.[1] ?? breakdown.dimension, ...TOTAL_HEAD]} rows={breakdown.summary.map((row) => [groupLabel(breakdown.dimension, row.group), ...totals(row)])} />}
+        {breakdown === undefined ? null : <Table head={[DIMENSIONS.find(([key]) => key === breakdown.dimension)?.[1] ?? breakdown.dimension, ...TOTAL_HEAD]} rows={breakdown.summary.map((row) => [groupLabel(breakdown.dimension, row.group, row.note), ...totals(row)])} />}
       </Loading>
     </SettingsSection>
     {summary === undefined ? null : <Problems state={state} result={summary} args={args} />}

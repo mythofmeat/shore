@@ -70,7 +70,7 @@ test("a rollback sends its time as written, a segment purge its index, and eithe
 });
 
 test("purge requires confirmation or --yes unless --dry-run is used", async () => {
-  const preview: Purged = { dry_run: true, threads: [{ thread: "main", deleted: ["u1"], segment: null }], removed: { ...NOTHING_ELSE, messages: 1 }, pushed: [], moved: [], readers: [], handovers: [] };
+  const preview: Purged = { dry_run: true, threads: [{ thread: "main", deleted: ["u1"], segment: null }], removed: { ...NOTHING_ELSE, messages: 1, sessions: 1, pictures: 2 }, pushed: [], moved: [], readers: [], handovers: [] };
   const daemon = standIn((call) => output(call, preview));
   running.push(daemon);
   const refused = await daemon.run(["msg", "purge", "-1"], {});
@@ -89,5 +89,5 @@ test("purge requires confirmation or --yes unless --dry-run is used", async () =
     for (const input of ["y\n", " YES \n"]) expect([(await daemon.run(command, { inTerminal: true, input })).stderr, daemon.calls.splice(0).length]).toEqual([prompt, 1]);
   }
   const dry = await daemon.run(["msg", "purge", "--dry-run", "-1"], {});
-  expect([dry.code, dry.stdout, daemon.calls.map(({ body }) => body)]).toEqual([0, 'Would purge 1 message from "main"\n', [{ refs: ["-1"], dry_run: true }]]);
+  expect([dry.code, dry.stdout, daemon.calls.map(({ body }) => body)]).toEqual([0, 'Would purge 1 message from "main"\nWould also remove 1 model session, 2 sent pictures\n', [{ refs: ["-1"], dry_run: true }]]);
 });

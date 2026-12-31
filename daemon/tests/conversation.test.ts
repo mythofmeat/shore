@@ -582,6 +582,7 @@ describe("editing a message", () => {
 
     expect(await refused(() => edit(engine, { content: "uno" }))).toBe("invalid_request: Missing required argument: ref");
     expect(await refused(() => edit(engine, { ref: "2" }))).toBe("invalid_request: Missing required argument: content");
+    expect(await refused(() => edit(engine, { ref: "2", content: " \n" }))).toBe("invalid_request: Cannot replace a message with empty text; delete it instead");
     expect(await refused(() => edit(engine, { ref: "m_nope", content: "uno" }))).toBe("not_found: message not found: m_nope");
     expect(engine.messages().map((m) => m.content)).toEqual(talk().map((m) => m.content));
   });

@@ -2,7 +2,7 @@ import { expect, spyOn, test } from "bun:test";
 import { mkdir, mkdtemp, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { resultCharsFor, timeoutFor, toolGrants } from "../src/config/app.ts";
+import { resultCharsFor, THREAD_PROMPT_PARTS, timeoutFor, toolGrants, type PromptPart } from "../src/config/app.ts";
 import { loadCharacterConfig, loadConfig } from "../src/config/loader.ts";
 import { resolvedReasoningReplay } from "../src/config/models.ts";
 import { ProviderRegistry } from "../src/config/providers.ts";
@@ -216,24 +216,33 @@ test("[mcp.<name>] is read under the names in the file, and a server starts in i
 test("[notifications] is read under the names in the file: how to deliver, which events, and a new install delivers nothing", async () => {
   const { load } = await sections();
   const read = async (toml: string): Promise<unknown[]> => {
-    const { via, events, min_generation_duration: least, url, topic, token_env: tokenEnv, command } = (await load(toml)).app.notifications;
-    return [via, events, least.asMillis(), url, topic, tokenEnv, command];
+    const { via, events, command } = (await load(toml)).app.notifications;
+    return [via, events, command];
   };
-  expect(await read("[notifications]\n")).toEqual(["off", ["autonomous_message", "message_complete"], 0, "https://ntfy.sh", "", undefined, []]);
+  expect(await read("[notifications]\n")).toEqual(["off", ["autonomous_message", "message_complete"], []]);
   expect(await read([
-    "[notifications]", 'via = "ntfy"', 'events = ["usage_warning", "error", "error"]', 'min_generation_duration = "30s"', 'url = "https://ntfy.example"', 'topic = "shore"',
-    'token_env = "NTFY_TOKEN"', 'command = ["say", "{title}"]', 'push_topic = "ada"', 'push_every = "2h"', "",
-  ].join("\n"))).toEqual(["ntfy", ["error", "usage_warning"], 30_000, "https://ntfy.example", "shore", "NTFY_TOKEN", ["say", "{title}"]]);
+    "[notifications]", 'via = "command"', 'events = ["usage_warning", "error", "error"]', 'command = ["say", "{title}"]',
+    'push_topic = "ada"', 'push_every = "2h"', "",
+  ].join("\n"))).toEqual(["command", ["error", "usage_warning"], ["say", "{title}"]]);
   expect((await load('[notifications]\npush_topic = 5\npush_every = "2h"\n')).app.notifications).not.toHaveProperty("push_topic");
   expect((await read("[notifications]\nevents = []\n"))[1]).toEqual([]);
-  expect((await read('[notifications]\nevents = ["compaction_complete", "error"]\n'))[1], "an event Shore no longer sends is passed over").toEqual(["error"]);
+  expect((await read('[notifications]\nevents = ["compaction_complete", "cache_warning", "error"]\n'))[1], "the events Shore no longer has are passed over").toEqual(["error"]);
 
-  expect(await outcomeOf(load('[notifications]\nvia = "pigeon"\n'))).toThrow("notifications.via must be off, notify_send, ntfy, command");
-  expect(await outcomeOf(load('[notifications]\nevents = ["error", "nope"]\n'))).toThrow("notifications.events contains an unknown event");
-  expect(await outcomeOf(load('[notifications]\nevents = "error"\n'))).toThrow('notifications.events: invalid type: string "error", expected list of autonomous_message | cache_warning | error | message_complete | usage_warning');
+  expect(await outcomeOf(load('[notifications]\nvia = "pigeon"\n'))).toThrow("notifications.via must be off, notify_send, command");
+  expect(await outcomeOf(load('[notifications]\nevents = ["error", "message_read"]\n'))).toThrow("notifications.events: unknown variant `message_read`, expected one of `autonomous_message`, `error`, `message_complete`, `usage_warning`");
+  expect(await outcomeOf(load("[notifications]\nevents = [5]\n"))).toThrow("notifications.events: invalid type: integer `5`, expected autonomous_message | error | message_complete | usage_warning");
+  expect(await outcomeOf(load('[notifications]\nevents = "error"\n'))).toThrow('notifications.events: invalid type: string "error", expected list of autonomous_message | error | message_complete | usage_warning');
   expect(await outcomeOf(load("[notifications.events]\nerror = true\n"))).toThrow("notifications.events: invalid type: map, expected list of ");
   expect(await outcomeOf(load("[notifications]\nenabled = true\n"))).toThrow("unknown field `notifications.enabled`");
   expect(await outcomeOf(load('[notifications.ntfy]\ntopic = "shore"\n'))).toThrow("unknown field `notifications.ntfy`");
+});
+
+test("a config that still delivers notifications through ntfy loads as if it had no way to deliver them, and what it says of the ntfy server or of how long a reply must take is passed over", async () => {
+  const { load } = await sections();
+  const { notifications } = (await load([
+    "[notifications]", 'via = "ntfy"', 'min_generation_duration = "10s"', 'url = "https://ntfy.example"', 'topic = "shore"', 'token_env = "NTFY_TOKEN"', "",
+  ].join("\n"))).app;
+  expect(notifications).toEqual({ via: "off", events: ["autonomous_message", "message_complete"], command: [] });
 });
 
 test("a config that still has an [image] or [image_generation] section is refused, naming the section", async () => {
@@ -421,7 +430,7 @@ test("[providers.<name>] is read under the names in the file: whether to look fo
     expect(read).toThrow(refusal);
   }
   expect(() => ProviderRegistry.fromSection({ x: { discovery: { enabled: true } } })).toThrow(
-    "providers.x: unknown field `discovery`, expected one of `enabled`, `subscription`, `no_auth`, `pin`, `sdk`, `base_url`, `api_key_env`, `keys`, `discover`, `ignore_models`, " +
+    "providers.x: unknown field `discovery`, expected one of `enabled`, `subscription`, `no_auth`, `shore_bash`, `pin`, `sdk`, `base_url`, `api_key_env`, `keys`, `discover`, `ignore_models`, " +
       "`max_context_tokens`, `max_output_tokens`, `temperature`, `top_p`, `reasoning_effort`, `reasoning_budget_tokens`, `cache_ttl`, `reasoning_replay`, `max_tool_rounds`, `openrouter_routing`, " +
       "`gemini_thinking_mode`, `zai_clear_reasoning`, `supports_images`",
   );
@@ -553,7 +562,7 @@ test("a config written for the wakes Shore had still loads: the old prompt parts
     "[wakes]", "enabled = true", "max_idle_wakes = 256", 'model = "anthropic:claude-x"', 'wake_cooldown = "10m"',
     "[notifications]", 'push_topic = "ada"', 'push_every = "3h"', "",
   ].join("\n"));
-  expect([loaded.app.prompt, loaded.app.wakes.enabled, warned]).toEqual([[{ workspace: "SOUL.md" }, { shore: "overview" }, { shore: "project" }], true, []]);
-  expect(await outcomeOf(load('[[prompt]]\nshore = "memory"\n'))).toThrow("prompt[0].shore must be overview, project");
+  expect([loaded.app.prompt, loaded.app.wakes.enabled, warned]).toEqual([[{ workspace: "SOUL.md" }, ...[...THREAD_PROMPT_PARTS, "shell", "text_before_tools", "project"].map((shore) => ({ shore } as PromptPart))], true, []]);
+  expect(await outcomeOf(load('[[prompt]]\nshore = "memory"\n'))).toThrow("prompt[0].shore must be current_thread, pinned_threads, recent_threads, project_list, reminders, project, shell, text_before_tools");
   expect(await outcomeOf(load("[wakes]\nmax_idle = 4\n"))).toThrow("unknown field `wakes.max_idle`");
 });

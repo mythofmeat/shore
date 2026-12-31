@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { envWithoutInheritedGitRepo } from "../src/tools/process.ts";
+import { daemonUserEnv } from "../src/tools/character_user.ts";
 import { ensureWorkspaceGitRepo, gitCommitAll, gitHead, gitPushWorkspace } from "../src/tools/workspace.ts";
 import { outcomeOf } from "./support/outcome.ts";
 import { restoreTestEnv, setTestEnv } from "./support/env.ts";
@@ -19,7 +19,7 @@ function tempDir(): string {
 }
 
 function git(cwd: string, ...args: string[]): string {
-  return execFileSync("git", ["-c", "user.name=Ada", "-c", "user.email=ada@shore.local", ...args], { cwd, env: envWithoutInheritedGitRepo(), encoding: "utf8" }).trim();
+  return execFileSync("git", ["-c", "user.name=Ada", "-c", "user.email=ada@shore.local", ...args], { cwd, env: daemonUserEnv(process.env, []), encoding: "utf8" }).trim();
 }
 
 function standInLfs(codes: { version: number; push: number }): () => string[] {

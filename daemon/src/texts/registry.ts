@@ -4,11 +4,16 @@ import engine__pin_left_out from "../../prompts/engine/pin_left_out.md" with { t
 import engine__pinned_command from "../../prompts/engine/pinned_command.md" with { type: "text" };
 import engine__pinned_file from "../../prompts/engine/pinned_file.md" with { type: "text" };
 import engine__regenerate from "../../prompts/engine/regenerate.md" with { type: "text" };
-import engine__overview from "../../prompts/engine/overview.md" with { type: "text" };
-import engine__overview_thread from "../../prompts/engine/overview_thread.md" with { type: "text" };
-import engine__overview_project from "../../prompts/engine/overview_project.md" with { type: "text" };
-import engine__overview_reminder from "../../prompts/engine/overview_reminder.md" with { type: "text" };
-import engine__overview_more from "../../prompts/engine/overview_more.md" with { type: "text" };
+import engine__current_thread from "../../prompts/engine/current_thread.md" with { type: "text" };
+import engine__pinned_threads from "../../prompts/engine/pinned_threads.md" with { type: "text" };
+import engine__recent_threads from "../../prompts/engine/recent_threads.md" with { type: "text" };
+import engine__project_list from "../../prompts/engine/project_list.md" with { type: "text" };
+import engine__reminders from "../../prompts/engine/reminders.md" with { type: "text" };
+import engine__shell from "../../prompts/engine/shell.md" with { type: "text" };
+import engine__thread_row from "../../prompts/engine/thread_row.md" with { type: "text" };
+import engine__project_row from "../../prompts/engine/project_row.md" with { type: "text" };
+import engine__reminder_row from "../../prompts/engine/reminder_row.md" with { type: "text" };
+import engine__rows_left_out from "../../prompts/engine/rows_left_out.md" with { type: "text" };
 import engine__thread_title from "../../prompts/engine/thread_title.md" with { type: "text" };
 import engine__text_before_tools from "../../prompts/engine/text_before_tools.md" with { type: "text" };
 import engine__project from "../../prompts/engine/project.md" with { type: "text" };
@@ -122,7 +127,6 @@ import t__tools__results__timed_out from "../../prompts/tools/results/timed_out.
 import t__tools__results__timed_out_unconfirmed from "../../prompts/tools/results/timed_out_unconfirmed.md" with { type: "text" };
 import t__tools__results__stderr from "../../prompts/tools/results/stderr.md" with { type: "text" };
 import t__tools__results__rejected from "../../prompts/tools/results/rejected.md" with { type: "text" };
-import t__tools__results__background from "../../prompts/tools/results/background.md" with { type: "text" };
 import t__tools__results__unreadable from "../../prompts/tools/results/unreadable.md" with { type: "text" };
 import t__tools__results__not_offered from "../../prompts/tools/results/not_offered.md" with { type: "text" };
 import t__tools__results__purged from "../../prompts/tools/results/purged.md" with { type: "text" };
@@ -214,7 +218,6 @@ import messages__time_later from "../../prompts/messages/time_later.md" with { t
 import messages__time from "../../prompts/messages/time.md" with { type: "text" };
 import messages__wake_turn from "../../prompts/messages/wake_turn.md" with { type: "text" };
 import tools__bash__bash from "../../prompts/tools/bash/bash.md" with { type: "text" };
-import tools__bash__shell from "../../prompts/tools/bash/shell.md" with { type: "text" };
 import tools__bash__command from "../../prompts/tools/bash/command.md" with { type: "text" };
 import tools__bash__workdir from "../../prompts/tools/bash/workdir.md" with { type: "text" };
 import tools__results__output_cut from "../../prompts/tools/results/output_cut.md" with { type: "text" };
@@ -289,19 +292,19 @@ const EXACT = "formatted duration from the exact_length template";
 
 export const MESSAGE_TEXTS: readonly TextSpec[] = [
   text("picture", messages__picture, "Inserted before an attached user image (naming its file path) and used as its placeholder in chat logs.", { path: "image file path, or filename in chat logs once evicted from cache" }),
-  text("embed_sent", messages__embed_sent, "Placeholder in chat logs for an image or video embedded in a character reply.", { name: "filename", video: "set for videos" }),
-  text("embed_not_sent", messages__embed_not_sent, "Placeholder in chat logs for an embedded image or video that failed to send.", { name: "filename from the message", video: "set for videos" }),
+  text("embed_sent", messages__embed_sent, "Placeholder in chat logs for an image, video, or audio file embedded in a character reply.", { name: "filename", video: "set for videos", audio: "set for audio" }),
+  text("embed_not_sent", messages__embed_not_sent, "Placeholder in chat logs for an embedded image, video, or audio file that failed to send.", { name: "filename from the message", video: "set for videos", audio: "set for audio" }),
   must("attachment", messages__attachment, "Inserted before a user message for each non-image file attachment (path only; file contents are not sent inline).", { name: "original filename", path: "cached file path (omitted in chat logs once evicted)" }),
   must("attachment_gone", messages__attachment_gone, "Replaces attachment once the cached file has been evicted.", { name: "original filename" }),
   must("picture_gone", messages__picture_gone, "Replaces an attached user image or tool-result image once the cached file has been evicted.", { name: "image filename" }),
   text("time", messages__time, "Timestamp prepended to a user message when chat.user_timestamps triggers.", { now: WHEN }),
   text("time_later", messages__time_later, "Timestamp prepended to a user message after an idle gap of at least 30 minutes.", {
-    gap: "elapsed time from the length template (e.g. about an hour, 3 hours, about a day)",
+    gap: "elapsed time from the length template (e.g. 42 minutes, 3 hours, about a day)",
     now: WHEN,
     last_thread: "ID of the previous thread the user was active in, if different",
     last_length: `elapsed time since activity in that thread: ${LENGTH}`,
   }),
-  text("prompt_changes", messages__prompt_changes, "Prepended to the first user message after the prompt cache expires in a thread on a Claude model, whose system prompt stays as first sent.", { changes: "changed lines of each prompt file, the overview, and the project, under its name" }),
+  text("prompt_changes", messages__prompt_changes, "Prepended to the first user message after the prompt cache expires in a thread on a Claude model, whose system prompt stays as first sent.", { changes: "changed lines of each workspace file and the project, under its name" }),
   text("pictures_not_sent", messages__pictures_not_sent, "Prepended to the next user message when embedded images in the character's previous reply failed to send.", { pictures: "newline-separated list of failed embeds (- name: reason)" }),
   must("earlier_not_shown", messages__earlier_not_shown, "Inserted when earlier turns are truncated from context without a handover, or when turns were truncated after a handover."),
   must("handed_over", messages__handed_over, "Prepended at the start of a compacted thread (before the first user message, or as its own user turn if the character spoke first).", { handover: "compaction handover text (including any user edits)" }),
@@ -326,7 +329,7 @@ export const VALUE_TEXTS: readonly TextSpec[] = [
   text("length", values__length, "Rounded relative duration used in timestamps and status summaries. Exactly one bucket variable is set.", {
     a_minute: "set when rounded to 1 minute or less",
     minutes: "rounded minutes (2 to 59)",
-    about_an_hour: "set for 1 to 1.5 hours (or from 30 minutes in time_later gaps)",
+    about_an_hour: "set for 1 to 1.5 hours",
     hours: "rounded hours (2 to 18)",
     about_a_day: "set for 18 to 36 hours",
     days: "rounded days (36+ hours)",
@@ -349,22 +352,20 @@ export const VALUE_TEXTS: readonly TextSpec[] = [
 ];
 
 export const SYSTEM_TEXTS: readonly TextSpec[] = [
-  text("overview", engine__overview, "System prompt overview section listing the active thread, pinned threads, projects, recent threads, and reminders.", {
-    user: "user display name",
+  text("current_thread", engine__current_thread, "System prompt part `current_thread`: the active thread and its project.", {
     thread: "current thread ID",
     label: "current thread label, if set",
     project: "current project name, if in a project",
-    written: `when the overview was generated: ${WHEN}`,
-    pinned: "pinned threads list (overview_thread lines), if any",
-    projects: "projects list (overview_project lines), if any",
-    threads: "recent non-project threads (overview_thread lines), if any",
-    reminders: "upcoming reminders (overview_reminder lines), if any",
-    has_bash: "set when the bash tool is enabled for this character",
   }),
-  text("overview_thread", engine__overview_thread, "Single thread entry in the overview.", { thread: "thread ID", label: "thread label, if set", project: "project name, if in a project", when: `last activity time: ${WHEN}` }),
-  text("overview_project", engine__overview_project, "Single project entry in the overview.", { name: "project name", folder: "folder name, if set", count: "thread count", one: "set when count is 1", newest: "label of the newest thread", when: `last activity time of the newest thread: ${WHEN}` }),
-  text("overview_reminder", engine__overview_reminder, "Single reminder entry in the overview.", { id: "reminder ID", when: `next due time: ${WHEN}`, every: "recurrence interval (e.g. 1d, 2h), if recurring", project: "project name, if set", note: "reminder note (single line, truncated)", failed: "last check failure message (single line, truncated), if any", failed_at: `time of last check failure: ${WHEN}`, wake_failed: "last wake failure message (single line, truncated), if a retry is pending", wake_failed_at: `time of last wake failure: ${WHEN}` }),
-  text("overview_more", engine__overview_more, "Overflow line shown when more threads or reminders exist than are listed in the overview.", { count: "number of omitted items" }),
+  text("pinned_threads", engine__pinned_threads, "System prompt part `pinned_threads`: the pinned threads.", { user: "user display name", written: `when the list was read: ${WHEN}`, threads: "pinned threads list (thread_row lines), if any" }),
+  text("recent_threads", engine__recent_threads, "System prompt part `recent_threads`: the latest threads outside projects.", { written: `when the list was read: ${WHEN}`, threads: "recent non-project threads (thread_row lines), if any" }),
+  text("project_list", engine__project_list, "System prompt part `project_list`: every project that isn't archived.", { written: `when the list was read: ${WHEN}`, projects: "projects list (project_row lines), if any" }),
+  text("reminders", engine__reminders, "System prompt part `reminders`: the upcoming reminders.", { written: `when the list was read: ${WHEN}`, reminders: "upcoming reminders (reminder_row lines), if any" }),
+  text("shell", engine__shell, "System prompt part `shell`: reference for $SHORE_CHAT_LOGS and shore self commands. Only for characters with bash.", { user: "user display name" }),
+  text("thread_row", engine__thread_row, "Single thread entry in `pinned_threads` and `recent_threads`.", { thread: "thread ID", label: "thread label, if set", project: "project name, if in a project", when: `last activity time: ${WHEN}` }),
+  text("project_row", engine__project_row, "Single project entry in `project_list`.", { name: "project name", folder: "folder name, if set", count: "thread count", one: "set when count is 1", newest: "label of the newest thread", when: `last activity time of the newest thread: ${WHEN}` }),
+  text("reminder_row", engine__reminder_row, "Single reminder entry in `reminders`.", { id: "reminder ID", when: `next due time: ${WHEN}`, every: "recurrence interval (e.g. 1d, 2h), if recurring", project: "project name, if set", note: "reminder note (single line, truncated)", failed: "last check failure message (single line, truncated), if any", failed_at: `time of last check failure: ${WHEN}`, wake_failed: "last wake failure message (single line, truncated), if a retry is pending", wake_failed_at: `time of last wake failure: ${WHEN}` }),
+  text("rows_left_out", engine__rows_left_out, "Overflow line shown when more threads or reminders exist than are listed.", { count: "number of omitted items" }),
   must("reminder_wake", engine__reminder_wake, "Opening message delivered when a reminder wakes the character in a new thread.", {
     id: "reminder ID",
     now: `time the reminder came due: ${WHEN}`,
@@ -392,7 +393,7 @@ export const SYSTEM_TEXTS: readonly TextSpec[] = [
   text("pinned_command", engine__pinned_command, "Pinned command output block inside the project section.", { command: "shell command", output: "command output once executed" }),
   text("pin_left_out", engine__pin_left_out, "Placeholder when a pinned project file or command output is omitted due to the total size limit.", { limit: "total project files size limit (e.g. 128 KB)", path: "file path (unset for commands)" }),
   text("pin_cut", engine__pin_cut, "Truncation notice when a pinned project file or command output is cut off by the total size limit.", { limit: "total project files size limit (e.g. 128 KB)", path: "file path (unset for commands)" }),
-  text("text_before_tools", engine__text_before_tools, "Appended to the system prompt for tool-enabled characters on Claude models that summarize pre-tool text (Fable 5+, Mythos 5.1+, Opus/Sonnet 5.5+).", { user: "user display name" }),
+  text("text_before_tools", engine__text_before_tools, "System prompt part `text_before_tools`. Only for tool-enabled characters on Claude models that summarize pre-tool text (Fable 5+, Mythos 5.1+, Opus/Sonnet 5.5+).", { user: "user display name" }),
 ];
 
 export const OTHER_TEXTS: readonly TextSpec[] = [
@@ -521,7 +522,7 @@ export const FILE_TEXTS: readonly TextSpec[] = [
 export const PICTURE_SEND_TEXTS: readonly TextSpec[] = [
   must("picture_send_unreadable", t__messages__sending__unreadable, "Failure reason when an embedded image in a character reply cannot be read."),
   must("picture_send_too_big", t__messages__sending__too_big, "Failure reason when an embedded image or video exceeds the size limit.", { bytes: "actual size in bytes", limit: "maximum allowed bytes", video: "set for videos" }),
-  must("picture_send_type", t__messages__sending__type, "Failure reason when an embedded file is not a supported image or video format."),
+  must("picture_send_type", t__messages__sending__type, "Failure reason when an embedded file is not a supported image, video, or audio format."),
   must("picture_send_unsearched", t__messages__sending__unsearched, "Failure reason when workspace search fails while resolving embedded media.", { error: "error message" }),
   must("picture_send_failed", t__messages__sending__failed, "Failure reason when a resolved embed cannot be stored or sent.", { error: "error message" }),
   must("picture_send_problem", t__messages__sending__problem, "Line format for each failed embed in pictures_not_sent and start_refused.", { picture: "embed reference from the message", problem: "failure reason" }),
@@ -536,7 +537,6 @@ export const TOOL_RESULT_TEXTS: readonly TextSpec[] = [
   text("tool_stderr", t__tools__results__stderr, "Header before stderr output in bash results and tool_timed_out.", { stderr: "stderr text" }),
   must("tool_rejected", t__tools__results__rejected, "Error returned when Shore rejects a tool call before execution.", { tool: "tool name", reason: "rejection reason from tool_arg_* or tool_not_offered" }),
   must("tool_budget_spent", tools__results__tool_budget_spent, "Message sent on claude_agent and agy when a turn reaches its max_tool_rounds limit."),
-  must("bash_background", t__tools__results__background, "Refusal message when run_in_background is requested on claude_agent's Bash tool.", {}),
   must("read_unreadable", t__tools__results__unreadable, "Refusal message when a harness file reader requests a file the character's tool user cannot read.", { path: "requested file path" }),
   must("tool_not_offered", t__tools__results__not_offered, "Rejection reason when the model calls a disabled tool."),
   must("purged_output", t__tools__results__purged, "Replaces a tool result that showed a message which was later purged."),
@@ -595,7 +595,6 @@ export const PIN_TEXTS: readonly TextSpec[] = [
 ];
 
 export const MISC_TOOL_TEXTS: readonly TextSpec[] = [
-  must("shell", tools__bash__shell, "Reference for $SHORE_CHAT_LOGS and shore self commands. Appended to the bash tool description (or the system prompt on claude_agent and agy).", { user: "user display name", char: "character name" }),
   must("bash_command_form", t__tools__answers__bash_command_form, "Error when bash receives an empty command or NUL byte."),
   must("bash_workdir_form", t__tools__answers__bash_workdir_form, "Error when bash receives a workdir containing a NUL byte."),
   must("bash_not_run", t__tools__answers__bash_not_run, "Error when the bash process cannot be spawned.", { workdir: "working directory", error: "error message" }),

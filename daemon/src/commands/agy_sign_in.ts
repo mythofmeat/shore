@@ -1,14 +1,15 @@
 import { rmSync } from "node:fs";
 
 import { isLoginFolderName } from "../config/providers.ts";
+import { agyLimitName, agyPlanWindow } from "../ledger/agy_plan_limits.ts";
 import { toRfc3339 } from "../ledger/zoned.ts";
 import { AGY_ACCOUNT_REFRESH_MS, agyAccount, agyAccountReading, agyLogins, forgetAgyAccount, refreshAgyAccount } from "../llm/agy_account.ts";
 import { shellWord } from "../llm/claude_accounts.ts";
 import { OWN_SIGN_IN_PROVIDER } from "../llm/credentials.ts";
 import type { SignInFlow } from "../llm/claude_sign_in.ts";
 import { describeError } from "../llm/errors.ts";
-import { beginSignIn, cancelSignIn, pendingSignIn, takeSignIn } from "../llm/sign_in.ts";
-import { AGY_UNNAMED_LOGIN, emailSignedIn, isSignedIn, sameName, type AgyLoginState } from "../llm/providers/agy_accounts.ts";
+import { beginSignIn, cancelSignIn, otherAccountText, pendingSignIn, sameName, takeSignIn } from "../llm/sign_in.ts";
+import { AGY_UNNAMED_LOGIN, emailSignedIn, isSignedIn, type AgyLoginState } from "../llm/providers/agy_accounts.ts";
 import type { AgyLogins } from "../llm/providers/agy_connection.ts";
 import { AGY_SIGNED_OUT, type AgyAccount, type AgyLimit } from "../llm/providers/agy_usage.ts";
 import type { OperationInput, OperationResult } from "../operations/types.ts";
@@ -30,7 +31,8 @@ function standingOf(account: AgyAccount | undefined): CredentialStanding {
 
 function windowOf(limit: AgyLimit): CredentialWindow {
   const label = `${limit.group} ${limit.label.replace(/\s*remaining$/i, "").toLowerCase()}`.trim();
-  return { window: label, label, percent_used: (100 - limit.percentLeft) / 100, resets_at: limit.resetsAt ?? null };
+  const window = agyPlanWindow(limit.label);
+  return { window: window === undefined ? label : agyLimitName(limit.group, window), label, percent_used: (100 - limit.percentLeft) / 100, resets_at: limit.resetsAt ?? null };
 }
 
 export function agySignInCommand(provider: string, login?: string): string {
@@ -127,7 +129,8 @@ export async function removeAgyLogin(provider: string, credential: string): Prom
   const login = requireLogin(provider, credential);
   const logins = required(agyLogins());
   if (login.inUse && logins.running > 0) throw busy(`"${login.name}" is in use; remove it when ${doing(logins.running)}`);
-  const instead = login.inUse ? known().find((other) => other.id !== login.id && other.signedIn) : undefined;
+  const others = login.inUse ? known().filter((other) => other.id !== login.id && other.signedIn) : [];
+  const instead = others.find((other) => credentialOf(provider, other).standing !== "signed_out") ?? others[0];
   cancelSignIn(OWN_SIGN_IN_PROVIDER, login.name);
   await logins.remove(login.id, instead?.id);
   forgetAgyAccount(login.id);
@@ -185,7 +188,7 @@ export async function startAgyLogin(provider: string, args: OperationInput<"star
 async function kept(provider: string, logins: AgyLogins, { staging, name, renews }: SignInDetail): Promise<string> {
   const email = emailSignedIn(staging);
   if (renews?.email !== undefined && email !== undefined && !sameName(email, renews.email)) {
-    throw invalidRequest(`Signed in to ${email}, but "${renews.name}" is ${renews.email}; no changes made. Choose ${renews.email} on Google's page, or add ${email} as another login`);
+    throw invalidRequest(otherAccountText(email, { name: renews.name, email: renews.email }, "Google"));
   }
   const twin = renews ?? known().find((login) => sameName(login.email, email));
   if (twin === undefined) return await logins.add(staging, name);

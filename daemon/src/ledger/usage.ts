@@ -224,7 +224,7 @@ export async function usageReport(
     };
   }
   if (flag(args, "anomalies")) {
-    return anomaliesPayload(db, filter, last, timezone, opts, now);
+    return anomaliesPayload(db, filter, str(args, "last") ?? ANOMALY_LOOKBACK, timezone, opts, now);
   }
   return summaryPayload(
     db,
@@ -282,18 +282,15 @@ function tsvToCsv(tsv: string): string {
 function anomaliesPayload(
   db: Database,
   filter: QueryFilter,
-  last: string,
+  period: string,
   timezone: string,
   opts: UsageOptions,
   now: number,
 ): Extract<UsageResult, { mode: "anomalies" }> {
-  const anomalyFilter: QueryFilter =
-    last === "today"
-      ? { ...filter, since: parseLastPeriod(ANOMALY_LOOKBACK, now, timezone, opts) }
-      : filter;
   return {
     mode: "anomalies",
-    anomalies: queryAnomalies(db, anomalyFilter).map((r) => ({
+    period,
+    anomalies: queryAnomalies(db, { ...filter, since: parseLastPeriod(period, now, timezone, opts) }).map((r) => ({
       ts: r.ts,
       character: r.character,
       model: r.model,

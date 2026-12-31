@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { loadConfig } from "../src/config/loader.ts";
 import type { Logger } from "../src/swp/handshake.ts";
-import { startCharacterInits } from "../src/tools/character_init.ts";
+import { characterInits } from "../src/tools/character_init.ts";
 import { CharacterWorkspace, characterWorkspace, closeWorkspaceHelpers } from "../src/tools/character_workspace.ts";
 import { restoreTestEnv } from "./support/env.ts";
 import { CAN_SWITCH_USERS, daemonCapabilities, ownUserAs, standInSetpriv, type Setpriv } from "./support/stand_in_user.ts";
@@ -72,7 +72,11 @@ test("each user's init script runs once, for the first of its characters, in its
   const { config, log, logged, setpriv } = daemon({ ada: "ada", bea: "ada", cyd: undefined });
   const home = homeWithScript("printf '%s\\n' \"$SHORE_WORKSPACE_DIR\" \"$PWD\" > ran\necho done\n");
   ownUserAs("ada", home);
-  startCharacterInits(config, ["ada", "bea", "cyd"], log);
+  const looked = spyOn(CharacterWorkspace.prototype, "user");
+  const start = characterInits(log);
+  start(config, ["ada", "bea", "cyd"]);
+  start(config, ["bea"]);
+  expect(looked).toHaveBeenCalledTimes(1);
   await until(() => existsSync(join(home, "ran")), "the init script to run");
   const init = setpriv.runs().find((run) => run.args.includes("bash"));
   await until(() => init !== undefined && !running(init.pid), "the init script to exit");
@@ -87,7 +91,7 @@ test("an init script that fails, or is killed, is logged with its exit code or t
     const { config, log, logged } = daemon({ ada: "ada" });
     const home = homeWithScript(script);
     ownUserAs("ada", home);
-    startCharacterInits(config, ["ada"], log);
+    characterInits(log)(config, ["ada"]);
     await until(() => logged.length === 2, "the init script to end");
     expect(logged[1]).toEqual({ level: "warn", msg: "A character's init script failed", fields: { ...fields(home), ...outcome } });
     closeWorkspaceHelpers();
@@ -101,7 +105,7 @@ test("an init script that can't be started is logged, and nothing more", async (
   ownUserAs("ada", home);
   await new CharacterWorkspace(home, characterWorkspace(config, "ada").tools).call("exists", { paths: [home] });
   setpriv.breaks();
-  startCharacterInits(config, ["ada"], log);
+  characterInits(log)(config, ["ada"]);
   await until(() => logged.length > 0, "the failure to be logged");
   expect(logged).toEqual([{ level: "warn", msg: "Could not start a character's init script", fields: { user: "ada", error: `Error: ENOENT: no such file or directory, posix_spawn '${setpriv.path}'` } }]);
   expect(existsSync(join(home, "ran"))).toBe(false);
@@ -111,7 +115,7 @@ test("a user with no home, or no init script in it, starts nothing", async () =>
   const { config, log, logged } = daemon({ ada: "ada" });
   const lookups = spyOn(CharacterWorkspace.prototype, "user");
   ownUserAs("ada", undefined);
-  startCharacterInits(config, ["ada"], log);
+  characterInits(log)(config, ["ada"]);
   await until(() => lookups.mock.calls.length > 0, "the user to be looked up");
   await settled();
   expect(logged).toEqual([]);
@@ -119,7 +123,7 @@ test("a user with no home, or no init script in it, starts nothing", async () =>
   const home = tmp("home");
   ownUserAs("ada", home);
   const calls = spyOn(CharacterWorkspace.prototype, "call");
-  startCharacterInits(config, ["ada"], log);
+  characterInits(log)(config, ["ada"]);
   await until(() => calls.mock.calls.length > 0, "the init script to be looked for");
   await calls.mock.results[0]?.value;
   await settled();

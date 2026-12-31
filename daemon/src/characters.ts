@@ -196,6 +196,15 @@ export class CharacterRegistry {
     return this.#available.includes(name);
   }
 
+  configProblem(name: string): CharacterConfigError | undefined {
+    const config = this.#ownConfig(name);
+    return config instanceof CharacterConfigError ? config : undefined;
+  }
+
+  configuredCharacters(): string[] {
+    return this.#available.filter((name) => this.configProblem(name) === undefined);
+  }
+
   threads(name: string): ThreadsIndex | undefined {
     return this.#threads.get(name);
   }
@@ -227,6 +236,12 @@ export class CharacterRegistry {
     } catch (e) {
       if (this.#engines.get(key) === loading) this.#engines.delete(key);
       throw e;
+    }
+  }
+
+  release(name: string): void {
+    for (const key of Array.from(this.#engines.keys())) {
+      if (engineCharacter(key) === name) this.#drop(key);
     }
   }
 
@@ -491,14 +506,21 @@ export class CharacterRegistry {
   }
 
   effectiveConfig(name: string): LoadedConfig {
-    if (!this.#charConfigs.has(name)) {
-      try {
-        this.#charConfigs.set(name, loadCharacterConfig(this.#globalConfig, name));
-      } catch (e) {
-        throw new CharacterConfigError(name, e);
-      }
+    const config = this.#ownConfig(name);
+    if (config instanceof CharacterConfigError) throw config;
+    return config;
+  }
+
+  #ownConfig(name: string): LoadedConfig | CharacterConfigError {
+    const loaded = this.#charConfigs.get(name);
+    if (loaded !== undefined) return loaded;
+    try {
+      const config = loadCharacterConfig(this.#globalConfig, name) ?? this.#globalConfig;
+      this.#charConfigs.set(name, config);
+      return config;
+    } catch (error) {
+      return new CharacterConfigError(name, error);
     }
-    return this.#charConfigs.get(name) ?? this.#globalConfig;
   }
 
   setRuntimeEffectiveConfig(name: string, config: LoadedConfig): void {

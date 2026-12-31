@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { ComponentProps } from "react";
 
-import type { ThreadView } from "../../src/protocol/operations.ts";
+import type { ProjectView, ThreadView } from "../../src/protocol/operations.ts";
 import type { Palette as PaletteType } from "../../src/browser/app/Palette.tsx";
 import type { MenuItem } from "../../src/browser/ui/controls.tsx";
 import type { ChromeSnapshot } from "../../src/browser/workspace.ts";
@@ -194,13 +194,28 @@ test("on a page that shows no thread the palette offers nothing for the one left
   navigate({ view: "project", id: "garden" });
   const did: string[] = [];
   const item = (label: string, disabled = false): MenuItem => ({ label, icon: "edit", disabled, onSelect: () => { did.push(label); } });
-  const page = { name: "Garden", items: [item("New thread"), item("Edit project…"), item("Unpin", true), "separator" as const, item("Archive…")] };
+  const page = { kind: "Project", name: "Garden", items: [item("New thread"), item("Edit project…"), item("Unpin", true), "separator" as const, item("Archive…")] };
   const view = await palette(await chrome(), () => { did.push("closed"); }, undefined, { view: "project", page, newReminder: () => { did.push("reminder"); } });
   expect(view.sections().slice(1, 3).map(([name, , count]) => [name, count]), "only a new thread, and the project's own menu without what can't be done").toEqual([["Thread", 1], ["Project", 2]]);
   expect([view.labels()[0], view.row("Archive…"), view.labels().filter((label) => /Regenerate|Archive thread|Pin thread|Compact|Fork|Edit thread|Images|system/u.test(label))]).toEqual(["story", [{ detail: "Garden", keys: null }], []]);
   await view.choose("Edit project…");
   await view.choose("New reminder");
   expect([did, location.hash]).toEqual([["closed", "Edit project…", "closed", "reminder"], "#project/garden"]);
+});
+
+test("the palette opens each folder that has a live project, and on a folder's page has the folder's menu", async () => {
+  const { navigate } = await import("../../src/browser/app/route.ts");
+  app.restores.push(() => { navigate({ view: "chat" }); });
+  const project = (id: string, folder: string, archived?: string): ProjectView => ({ id, name: id, folder, files: [], created_at: "2026-11-01T00:00:00Z", created_by: "user", history: [], ...(archived === undefined ? {} : { archived }) });
+  const projects = [project("boat", "making"), project("comic", "Making"), project("attic", "old", "2026-11-02T00:00:00Z")];
+  const did: string[] = [];
+  const page = { kind: "Folder", name: "making", items: [{ label: "Rename folder…", icon: "edit" as const, onSelect: () => { did.push("rename"); } }] };
+  const view = await palette(await chrome({ projects }), () => {}, undefined, { view: "projects", page });
+  expect([view.row("making"), view.row("old"), view.row("Rename folder…")]).toEqual([[{ detail: "Folder", keys: null }], [], [{ detail: "making", keys: null }]]);
+  expect(view.sections().map(([name]) => name)).toContain("Folder");
+  await view.choose("Rename folder…");
+  await view.choose("making");
+  expect([did, location.hash]).toEqual([["rename"], "#projects/making"]);
 });
 
 test("on the new thread page the palette is about the new thread: only its model is offered, without leaving the page, and the thread opened before it is one to go back to", async () => {
@@ -239,6 +254,15 @@ test("a thread is found by its name or its label", async () => {
   expect(view.labels()).toEqual(["Harbour lights"]);
   await view.search("harbour");
   expect(view.labels()).toEqual(["Harbour lights"]);
+});
+
+test("a character is found by part of its name, and one whose name doesn't hold it isn't", async () => {
+  const view = await palette(await chrome({ characters: [{ name: "ada" }, { name: "bo" }, { name: "Marguerite" }] }));
+  await view.search("guer");
+  expect(view.labels()).toEqual(["Go to Marguerite"]);
+  await view.search("bo");
+  expect(view.labels()).toContain("Go to bo");
+  expect(view.labels()).not.toContain("Go to Marguerite");
 });
 
 test("an archived thread is never listed or found, be it another character's, the one visited before this one or the open one", async () => {
@@ -280,6 +304,10 @@ test("a search finds the open thread too and says it is open, finds settings pag
   expect([view.labels(), view.row("story")]).toEqual([["story"], [{ detail: "ada · current", keys: null }]]);
   await view.search("dark");
   expect(view.labels()).toEqual(["Appearance"]);
+  await view.search("pause wakes");
+  expect(view.labels()).toEqual(["Usage & limits"]);
+  await view.search("wakes");
+  expect(view.labels(), "the wakes themselves come first").toEqual(["Activity", "Usage & limits"]);
   await view.search("lamp");
   expect(view.sections()).toEqual([["Results", null, 3]]);
 });
@@ -319,10 +347,10 @@ test("Settings opens the page last looked at", async () => {
 });
 
 test("the open thread can be pinned, unpinned and unarchived, and an archived one offers nothing that writes to it or files it", async () => {
-  const writes = ["Another take", "Choose a model", "Move thread to project", "Pin thread", "Unpin thread", "Hide thread", "Unhide thread", "Archive thread", "Add system message", "Unarchive thread"];
+  const writes = ["Another take", "Compact thread", "Choose a model", "Move thread to project", "Pin thread", "Unpin thread", "Hide thread", "Unhide thread", "Archive thread", "Add system message", "Unarchive thread"];
   const view = await palette(await chrome());
   const offered = () => view.labels().filter((label) => writes.includes(label));
-  expect(offered()).toEqual(["Another take", "Choose a model", "Move thread to project", "Pin thread", "Hide thread", "Archive thread", "Add system message"]);
+  expect(offered()).toEqual(["Another take", "Choose a model", "Move thread to project", "Pin thread", "Hide thread", "Archive thread", "Compact thread", "Add system message"]);
   const since = app.socket().sent.length;
   await view.choose("Pin thread");
   await view.rerender(await chrome({ threads: [{ ...HOME, pinned: "2026-11-03T00:00:00Z" }, ...LAMPS] }));
@@ -338,11 +366,11 @@ test("the open thread can be pinned, unpinned and unarchived, and an archived on
   expect(asked(since, "thread_hide")).toEqual([{ name: "story", hidden: true }, { name: "story", hidden: false }]);
   await view.rerender(await chrome({ threads: [{ ...HOME, archived: "2026-11-03T00:00:00Z" }, ...LAMPS] }));
   expect(offered()).toEqual(["Unarchive thread"]);
-  expect(view.labels().slice(3, 9)).toEqual(["New thread", "Unarchive thread", "Compact thread", "Fork thread", "Edit thread", "Images"]);
+  expect(view.labels().slice(3, 8)).toEqual(["New thread", "Unarchive thread", "Fork thread", "Edit thread", "Images"]);
   await view.choose("Unarchive thread");
   expect(asked(since, "unarchive_thread")).toEqual([{ name: "story" }]);
   await view.rerender(await chrome({ thread: null }));
-  expect(offered(), "with no thread open there is none to file").toEqual(["Another take", "Choose a model", "Add system message"]);
+  expect(offered(), "with no thread open there is none to file").toEqual(["Another take", "Choose a model", "Compact thread", "Add system message"]);
 });
 
 test("what a shortcut does can be chosen from the palette, which leaves the doing to the shell, and with no character only the sidebar and the list of shortcuts are left", async () => {

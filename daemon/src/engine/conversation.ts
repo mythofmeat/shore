@@ -11,6 +11,7 @@ import {
 } from "../config/dirs.ts";
 
 import { HISTORY_DB_FILE } from "./history_store.ts";
+import { lastReply } from "./last_reply.ts";
 import { toolLoopGroups, mergeToolLoopMessages } from "./merge";
 import { MessageNotFound, MessageStore, type AltSelection, type PendingAlt } from "./message_store";
 import { attemptsIn, forgetAttempts, newAttemptId, replyIn, type Reply } from "./marks.ts";
@@ -325,14 +326,26 @@ export class ConversationEngine {
   }
 
   async replaceAfterLastUserTurn(newMessages: Message[]): Promise<number> {
+    return await this.#rewriteTail((messages) => {
+      const { start } = lastReply(messages);
+      return { start, anchor: messages[start - 1]?.msg_id ?? null };
+    }, async () => await this.#messages.replaceAfterLastUserTurn(newMessages));
+  }
+
+  async replaceFrom(msgId: string, newMessages: Message[]): Promise<void> {
+    await this.#rewriteTail(
+      (messages) => tailOf(messages.slice(0, messages.findIndex((message) => message.msg_id === msgId) + 1)),
+      async () => { await this.#messages.replaceFrom(msgId, newMessages); },
+    );
+  }
+
+  async #rewriteTail<T>(from: (messages: readonly Message[]) => Tail, write: () => Promise<T>): Promise<T> {
     return await withConversation(this.#conversationDir, "rewrite", async () => {
-      const messages = this.#messages.messages();
-      this.#tailStart = messages.length - this.#messages.messagesAfterLastUserTurn().length;
-      this.#tailAnchor = messages[this.#tailStart - 1]?.msg_id ?? null;
-      const removed = await this.#messages.replaceAfterLastUserTurn(newMessages);
+      this.#tailFrom(from(this.#messages.messages()));
+      const written = await write();
       this.#advanceRevision();
       this.#broadcastDelta();
-      return removed;
+      return written;
     });
   }
 
@@ -419,9 +432,12 @@ export class ConversationEngine {
 
   #resetTail(): void {
     this.#deltaImages.clear();
-    const tail = tailOf(this.#messages.messages());
-    this.#tailStart = tail.start;
-    this.#tailAnchor = tail.anchor;
+    this.#tailFrom(tailOf(this.#messages.messages()));
+  }
+
+  #tailFrom({ start, anchor }: Tail): void {
+    this.#tailStart = start;
+    this.#tailAnchor = anchor;
   }
 
   #broadcastDelta(): void {
@@ -457,7 +473,12 @@ export class ConversationEngine {
 
 }
 
-function tailOf(messages: readonly Message[]): { start: number; anchor: string | null } {
+interface Tail {
+  start: number;
+  anchor: string | null;
+}
+
+function tailOf(messages: readonly Message[]): Tail {
   const groups = toolLoopGroups(messages);
   const tail = groups.at(-1)?.[0];
   const previous = groups.at(-2);

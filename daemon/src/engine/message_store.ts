@@ -1,4 +1,4 @@
-import { appendConversationLine, conversationPath, readConversation, replaceConversationSuffix, startConversation, updateConversationLine, updateConversationLines, writeConversation, conversationLines, type Conversation } from "../storage/conversations.ts";
+import { appendConversationLine, conversationPath, readConversation, replaceConversationSuffix, startConversation, updateConversationLines, writeConversation, conversationLines, type Conversation } from "../storage/conversations.ts";
 import { required } from "../util/required.ts";
 
 import { shoreLog } from "../log.ts";
@@ -10,7 +10,9 @@ import {
   describeAlternativeDefects,
   type AlternativeDefect,
 } from "./alt_audit.ts";
-import { mergeToolLoopMessages, toolLoopGroups } from "./merge";
+import { lastReply } from "./last_reply.ts";
+import { mergeToolLoopMessages, toolLoopGroups, turnMsgIds } from "./merge";
+import { replyWithWords } from "./reply_words.ts";
 import { quarantineLines } from "./quarantine.ts";
 import type { ContentBlock, ImageRef, Message, MessageAlternative, MessageNote } from "./types";
 import { alternativeVersionOf, isRealUserTurn, newMessageVersion, versionOf } from "./versions.ts";
@@ -51,21 +53,6 @@ interface Mutation<T> {
 
 const changed = <T>(result: T): Mutation<T> => ({ changed: true, result });
 const unchanged = <T>(result: T): Mutation<T> => ({ changed: false, result });
-
-function editAssistantText(blocks: ContentBlock[], newContent: string): ContentBlock[] {
-  const edited: ContentBlock[] = [];
-  let replaced = false;
-  for (const block of blocks) {
-    if (block.type !== "text") {
-      edited.push(block);
-    } else if (!replaced) {
-      edited.push({ type: "text", text: newContent });
-      replaced = true;
-    }
-  }
-  if (!replaced) edited.push({ type: "text", text: newContent });
-  return edited;
-}
 
 function toolResultBlockText(blocks: ContentBlock[]): string {
   return blocks
@@ -265,6 +252,13 @@ function alternativeFromMessage(msg: Message): MessageAlternative {
   };
 }
 
+function responsesWith(active: Message, { alternatives = [], alt_index }: Pick<Message, "alternatives" | "alt_index"> = active): MessageAlternative[] {
+  const responses = [...alternatives];
+  const last = Math.max(responses.length - 1, 0);
+  responses[Math.min(alt_index ?? last, last)] = alternativeFromMessage(active);
+  return responses;
+}
+
 function stampAlternativeVersion(message: Message, index: number): void {
   const alternative = message.alternatives?.[index];
   if (alternative === undefined) return;
@@ -392,11 +386,13 @@ export class MessageStore {
   }
 
   messagesThroughLastUserTurn(): Message[] {
-    return this.#messages.slice(0, this.#keepIndex());
+    const { start, before } = lastReply(this.#messages);
+    return [...this.#messages.slice(0, start), ...before];
   }
 
   messagesAfterLastUserTurn(): Message[] {
-    return this.#messages.slice(this.#keepIndex());
+    const { reply, later } = lastReply(this.#messages);
+    return [...reply, ...later];
   }
 
   async append(msg: Message): Promise<void> {
@@ -408,8 +404,7 @@ export class MessageStore {
 
   async recoverInterruptedToolLoop(msgId: string, timestamp: string, reason: string): Promise<number> {
     return this.#mutate((messages) => {
-      const tail = messages.slice(this.#keepIndex(messages));
-      const missing = unansweredTailToolUseIds(tail);
+      const missing = unansweredTailToolUseIds(lastReply(messages).reply);
       if (missing.length === 0) return unchanged(0);
       const blocks: ContentBlock[] = missing.map((toolUseId) => ({
         type: "tool_result",
@@ -417,7 +412,7 @@ export class MessageStore {
         content: reason,
         is_error: true,
       }));
-      messages.push({
+      messages.splice(messages.findLastIndex((message) => message.role !== "system") + 1, 0, {
         msg_id: msgId,
         role: "user",
         content: deriveContentFromBlocks(blocks, true),
@@ -451,23 +446,37 @@ export class MessageStore {
   }
 
   async edit(msgId: string, newContent: string): Promise<void> {
-    const index = this.#messages.findIndex(message => message.msg_id === msgId);
-    if (index === -1) throw new MessageNotFound(msgId);
-    const msg = structuredClone(required(this.#messages[index]));
-    msg.content = newContent;
-    msg.content_blocks = msg.role === "assistant" ? editAssistantText(msg.content_blocks, newContent) : [{ type: "text", text: newContent }];
-    msg.version = newMessageVersion();
+    const group = toolLoopGroups(this.#messages).find((members) => members.some((message) => message.msg_id === msgId));
+    if (group === undefined) throw new MessageNotFound(msgId);
+    const reply = group.findLastIndex((message) => message.role === "assistant");
+    const written = reply === -1 ? group.map((message) => ({ ...message, content_blocks: [{ type: "text" as const, text: newContent }] })) : replyWithWords(group, newContent);
+    const edited = written.map((message, at) => message === group[at] && at !== reply ? message : {
+      ...message, content: deriveContentFromBlocks(message.content_blocks, true), version: newMessageVersion(),
+    });
+    const [shown] = mergeToolLoopMessages(edited);
+    if (shown?.alternatives !== undefined && shown.alternatives.length > 0) required(edited[reply]).alternatives = responsesWith(shown);
+    const start = this.#messages.indexOf(required(group[0]));
     this.#prepareRows();
-    updateConversationLine(this.#conversation, index, `${serializeForStorage(msg)}\n`);
-    this.#messages[index] = msg;
+    updateConversationLines(this.#conversation, edited.map((message, at) => [start + at, `${serializeForStorage(message)}\n`]));
+    this.#messages.splice(start, edited.length, ...edited);
   }
 
   async replaceAfterLastUserTurn(newMessages: Message[]): Promise<number> {
+    const { start, before, reply, later } = lastReply(this.#messages);
+    this.#replaceFrom(start, [...before, ...newMessages, ...later]);
+    return reply.length;
+  }
+
+  async replaceFrom(msgId: string, newMessages: Message[]): Promise<void> {
+    const start = this.#messages.findIndex((message) => message.msg_id === msgId);
+    if (start === -1) throw new MessageNotFound(msgId);
+    this.#replaceFrom(start, newMessages);
+  }
+
+  #replaceFrom(start: number, newMessages: Message[]): void {
     const replacements = structuredClone(newMessages).map(versioned);
-    const keep = this.#keepIndex();
-    const removed = this.#messages.length - keep;
     const candidates = new Map(replacements.map(message => [message.msg_id, message]));
-    for (const previous of this.#messages.slice(keep)) {
+    for (const previous of this.#messages.slice(start)) {
       const replacement = candidates.get(previous.msg_id);
       if (replacement === undefined || previous.version === undefined) continue;
       const { version: _beforeVersion, ...before } = previous;
@@ -475,10 +484,9 @@ export class MessageStore {
       if (serializeForStorage(before) === serializeForStorage(after)) replacement.version = previous.version;
     }
     this.#prepareRows();
-    replaceConversationSuffix(this.#conversation, keep, replacements.map(message => `${serializeForStorage(message)}\n`));
-    this.#messages.length = keep;
+    replaceConversationSuffix(this.#conversation, start, replacements.map(message => `${serializeForStorage(message)}\n`));
+    this.#messages.length = start;
     this.#messages.push(...replacements);
-    return removed;
   }
 
   async replace(replacements: readonly Message[]): Promise<void> {
@@ -509,21 +517,11 @@ export class MessageStore {
   }
 
   pendingRegenAlt(): PendingAlt | undefined {
-    const tail = this.#messages.slice(this.#keepIndex());
-    const merged = mergeToolLoopMessages(tail);
-    const active = [...merged].reverse().find((m) => m.role === "assistant");
-    if (active === undefined) return undefined;
-
-    const alternatives = [...(active.alternatives ?? [])];
-    const current = alternativeFromMessage(active);
-    if (alternatives.length === 0) {
-      alternatives.push(current);
-    } else {
-      const lastAlt = alternatives.length - 1;
-      const idx = Math.min(active.alt_index ?? lastAlt, lastAlt);
-      if (alternatives[idx] !== undefined) alternatives[idx] = current;
-    }
-    return { alternatives };
+    const parts = mergeToolLoopMessages(lastReply(this.#messages).reply).filter((message) => message.role === "assistant");
+    const last = parts.at(-1);
+    if (last === undefined) return undefined;
+    const whole = { ...last, images: parts.flatMap((part) => part.images), content_blocks: parts.flatMap((part) => part.content_blocks) };
+    return { alternatives: responsesWith(whole, parts.find((part) => part.alternatives !== undefined && part.alternatives.length > 0)) };
   }
 
   static attachGeneratedAlt(messages: Message[], prior: MessageAlternative[]): void {
@@ -588,16 +586,14 @@ export class MessageStore {
       const selected = messageFromAlternative(target, index);
       if (selected === undefined) throw outOfRange();
 
-      const keep = this.#keepIndex(messages);
-      const tailMerged = mergeToolLoopMessages(messages.slice(keep));
-      const isCurrentTail =
-        [...tailMerged].reverse().find((m) => m.role === "assistant")?.msg_id === msgId;
+      const { start, before, reply, later } = lastReply(messages);
+      const isCurrentTail = mergeToolLoopMessages(reply).findLast((m) => m.role === "assistant")?.msg_id === msgId;
 
       if (isCurrentTail) {
-        messages.length = keep;
-        messages.push(selected);
+        messages.splice(start, Infinity, ...before, selected, ...later);
       } else {
-        messages[messages.findIndex((m) => m.msg_id === msgId)] = selected;
+        const replaced = turnMsgIds(messages, msgId);
+        messages.splice(messages.findIndex((m) => replaced.includes(m.msg_id)), replaced.length, selected);
       }
 
       return changed({
@@ -607,13 +603,6 @@ export class MessageStore {
         content: selected.content,
       });
     });
-  }
-
-  #keepIndex(messages: readonly Message[] = this.#messages): number {
-    for (let i = messages.length - 1; i >= 0; i--) {
-      if (isRealUserTurn(required(messages[i]))) return i + 1;
-    }
-    return 0;
   }
 
   #prepareRows(): void {

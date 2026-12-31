@@ -115,7 +115,7 @@ test("with every text Shore writes pointed at a marker, replies and a reminder's
 
   const toolTexts = ALL_TOOLS.flatMap((tool) => [toolText(tool.name), ...Object.keys((tool.parameters as { properties: Record<string, unknown> }).properties).map((parameter) => parameterText(tool.name, parameter))]);
   expect([...given.keys()].filter((name) => !toolTexts.includes(name)).sort()).toEqual([
-    "reminder_wake", "embed_not_sent", "length", "opened_by_you", "output_bash", "output_cut", "overview", "overview_reminder", "overview_project", "overview_thread",
+    "reminder_wake", "embed_not_sent", "length", "opened_by_you", "output_bash", "output_cut", "current_thread", "pinned_threads", "recent_threads", "project_list", "reminders", "reminder_row", "project_row", "thread_row",
     "picture", "picture_gone", "picture_send_problem", "pictures_not_sent", "pinned_command", "pinned_file", "project", "read_end", "read_line_cut", "read_lines",
     "self_reminder_set", "sent_picture", "shell", "thread_title", "time", "time_later", "wake_turn", "weekday",
 ].sort());

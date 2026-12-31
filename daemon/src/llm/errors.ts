@@ -43,32 +43,59 @@ export function isLlmError(value: unknown): value is LlmError {
   return typeof kind === "string" && LLM_ERROR_KINDS.has(kind);
 }
 
+export function noEnabledKeys(providerKey: string): string {
+  return `Provider '${providerKey}' has no enabled keys`;
+}
+
 export function missingKeyText(source: string): string {
+  if (source.startsWith("Provider ")) return `${source}. Enable or add one in Settings › Providers.`;
   return source.startsWith("stored key ")
     ? `The ${source} has no value saved. Add an API key in Settings › Providers.`
     : `API key environment variable ${source} is not set. Add a key in Settings › Providers or set ${source}.`;
 }
 
-function humanizeHttpBody(status: number, raw: string): string {
-  const trimmed = raw.trim();
-  if (trimmed === "") return `HTTP ${String(status)}`;
-  if (/^<!doctype\s+html\b|^<html\b/i.test(trimmed)) {
-    const label = status === 502 ? "Bad gateway" : status === 503 ? "Service unavailable" : status === 504 ? "Gateway timeout" : status === 529 ? "Provider overloaded" : status >= 500 ? "Upstream server error" : "HTTP error";
-    return `HTTP ${String(status)}: ${label}`;
-  }
+const WEB_PAGE = /^<(?:!doctype\s+)?html\b/i;
+
+function parsedJson(text: string): unknown {
   try {
-    const { error, message, detail } = JSON.parse(trimmed) as Record<string, unknown>;
-    const nested = (error as { message?: unknown } | null | undefined)?.message;
-    const said = [nested, message, detail, error].find((each): each is string => typeof each === "string" && each.trim() !== "");
-    if (said !== undefined) return `HTTP ${String(status)}: ${said.trim()}`;
+    return JSON.parse(text) as unknown;
   } catch {
+    return undefined;
   }
-  const compact = trimmed.replace(/\s+/g, " ");
-  return `HTTP ${String(status)}: ${compact.length > 300 ? `${compact.slice(0, 297)}…` : compact}`;
+}
+
+function wordsIn(answer: unknown): string | undefined {
+  if (typeof answer === "string") {
+    const text = answer.trim();
+    if (WEB_PAGE.test(text)) return "";
+    const parsed = parsedJson(text);
+    return typeof parsed === "string" || (typeof parsed === "object" && parsed !== null) ? wordsIn(parsed) : text;
+  }
+  if (typeof answer !== "object" || answer === null) return undefined;
+  const { error, message, detail, metadata } = answer as Record<string, unknown>;
+  const { raw, provider_name: upstream } = (metadata ?? {}) as Record<string, unknown>;
+  const said = [raw, typeof error === "object" ? error : undefined, message, detail, error].map(wordsIn).filter((words) => words !== undefined);
+  const words = said.find((each) => each !== "") ?? said[0];
+  return words !== undefined && words !== "" && typeof upstream === "string" ? `[${upstream}] ${words}` : words;
+}
+
+function statusLabel(status: number): string | undefined {
+  if (status < 500) return undefined;
+  return status === 502 ? "Bad gateway" : status === 503 ? "Service unavailable" : status === 504 ? "Gateway timeout" : status === 529 ? "Provider overloaded" : "Upstream server error";
+}
+
+function describeHttp(status: number, body: string): string {
+  const words = wordsIn(body) ?? body;
+  const said = words === "" ? statusLabel(status) : words.trim().replace(/\s+/g, " ");
+  return `HTTP ${String(status)}${said === undefined ? "" : `: ${said}`}`;
 }
 
 export function describeError(e: unknown): string {
-  if (e instanceof Error) return e.message;
+  if (e instanceof Error) {
+    if (statusOf(e) !== undefined) return describeLlmError(toLlmError(e));
+    const said = wordsIn((e as { error?: unknown }).error);
+    return said === undefined || said === "" ? e.message : said;
+  }
   if (isLlmError(e)) return describeLlmError(e);
   return String(e);
 }
@@ -78,7 +105,7 @@ export function describeLlmError(error: LlmError): string {
     case "transport":
       return `Request failed: ${error.message}`;
     case "http_status":
-      return humanizeHttpBody(error.status, error.body);
+      return describeHttp(error.status, error.body);
     case "serialize":
       return `Failed to encode request: ${error.message}`;
     case "deserialize":
@@ -158,11 +185,18 @@ function statusOf(err: object): number | undefined {
   return undefined;
 }
 
-function bodyOf(err: object): string {
+function answerIn(message: string, status: number): string {
+  const said = message.replace(/ \((?:request_id: \S+, )?path: \S+\)$/, "").replace(/^got status: \w+\. (?=\{)/, "");
+  const answer = said.startsWith(`${String(status)} `) ? said.slice(4) : said;
+  return answer === "status code (no body)" ? "" : answer;
+}
+
+function bodyOf(err: object, status: number): string {
   for (const field of ["responseBody", "body"] as const) {
     const raw = (err as Record<string, unknown>)[field];
-    if (typeof raw === "string" && raw.length > 0) return raw;
-    if (raw !== undefined && raw !== null) {
+    if (typeof raw === "string") {
+      if (raw.trim() !== "") return raw;
+    } else if (raw !== undefined && raw !== null) {
       try {
         return JSON.stringify(raw) ?? "";
       } catch {
@@ -177,7 +211,7 @@ function bodyOf(err: object): string {
     } catch {
     }
   }
-  return messageOf(err);
+  return answerIn(messageOf(err), status);
 }
 
 export function toLlmError(err: unknown): LlmError {
@@ -195,7 +229,7 @@ export function toLlmError(err: unknown): LlmError {
     return {
       kind: "http_status",
       status,
-      body: bodyOf(err),
+      body: bodyOf(err, status),
       ...(retryAfter === undefined ? {} : { retry_after_ms: retryAfter }),
     };
   }

@@ -1,8 +1,10 @@
 import type { ListItem, Nodes, Paragraph, Parents, RootContent } from "mdast";
 import { memo, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { imageEmbed, parseMessage, splitText } from "../engine/embeds.ts";
+import { copyText } from "./clipboard.ts";
 import { EmbeddedPicture } from "./pictures.tsx";
 import { Icon } from "./ui/icons.tsx";
+import { toasts } from "./ui/toast.tsx";
 
 const SAFE_LINK = /^(https?:|mailto:)/i;
 const INLINE_BR = /^<br\s*\/?>$/i;
@@ -90,10 +92,7 @@ export function CopyCode({ code }: { code: string }) {
     const timer = setTimeout(() => setCopy(undefined), 1500);
     return () => clearTimeout(timer);
   }, [copy]);
-  const write = () => {
-    const clipboard = (globalThis as { navigator?: { clipboard?: { writeText?: (value: string) => Promise<void> } } }).navigator?.clipboard;
-    void clipboard?.writeText?.(code).then(() => setCopy({}), () => {});
-  };
+  const write = () => { void copyText(code).then(() => setCopy({}), (error: unknown) => toasts.show(error instanceof Error ? error.message : String(error), "error")); };
   return <button type="button" className="code-copy" aria-label={copied ? "Copied code" : "Copy code"} onClick={write}>
     <Icon name={copied ? "check" : "copy"} size={13} />
     <span>{copied ? "Copied" : "Copy"}</span>

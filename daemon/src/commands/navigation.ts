@@ -9,7 +9,7 @@ import {
   pathExists,
   rustJoin,
 } from "../config/dirs.ts";
-import { pendingDeferredEditPaths } from "../memory/deferred_edits.ts";
+import { pendingDeferredEditsIn } from "../memory/deferred_edits.ts";
 import type { CharacterCreated, CharacterDetails, CharacterListing, CharacterPromptView, CharacterSelection } from "../protocol/operations.ts";
 import type { CharacterInfo } from "../protocol/types.ts";
 import type { CharacterWorkspace } from "../tools/character_workspace.ts";
@@ -61,14 +61,17 @@ export function listCharacters(
 export interface CharacterInfoContext {
   configDir: string;
   dataDir: string;
-  active: string;
+  active: string | undefined;
   workspaceFor: (name: string) => CharacterWorkspace;
+  threadsOf: (name: string) => readonly string[];
+}
+
+function characterAsked(ctx: CharacterInfoContext, args: Args): string {
+  return ctx.active === undefined || asStr(args["name"]) ? requestedCharacterName(args) : ctx.active;
 }
 
 export async function characterInfo(ctx: CharacterInfoContext, args: Args): Promise<CharacterDetails> {
-  const requested = asStr(args["name"]);
-  const name = requested === undefined || requested === "" ? ctx.active : requested;
-  requireUsableCharacterName(name);
+  const name = characterAsked(ctx, args);
 
   const charDir = characterConfigDir(ctx.configDir, name);
   if (!pathExists(charDir) && name !== ctx.active) {
@@ -77,7 +80,7 @@ export async function characterInfo(ctx: CharacterInfoContext, args: Args): Prom
   const workspace = ctx.workspaceFor(name);
 
   const dataDir = characterDataDir(ctx.dataDir, name);
-  const pending = await pendingDeferredEditPaths(dataDir).catch(() => []);
+  const pending = await pendingDeferredEditsIn(dataDir, ctx.threadsOf(name)).catch(() => []);
 
   return {
     name,
@@ -102,9 +105,7 @@ function requestedCharacterName(args: Args): string {
 }
 
 export async function characterPrompt(ctx: CharacterInfoContext, args: Args): Promise<CharacterPromptView> {
-  const requested = asStr(args["name"]);
-  const name = requested === undefined || requested === "" ? ctx.active : requested;
-  requireUsableCharacterName(name);
+  const name = characterAsked(ctx, args);
   const charDir = characterConfigDir(ctx.configDir, name);
   if (!pathExists(charDir) && name !== ctx.active) {
     throw notFound(`Character not found: ${name}`);

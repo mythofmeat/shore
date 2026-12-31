@@ -206,7 +206,7 @@ export type CallDiff = import("./protocol/operations.ts").CallDiff;
 
 export interface CapturePurge {
   character: string;
-  thread: string;
+  thread: string | null;
   turns: readonly string[];
   since: Date;
 }
@@ -578,13 +578,18 @@ export class CallStore {
     return removed;
   }
 
-  purgeTurns(scope: CapturePurge): number {
-    const matched = `character = ?1 AND ((thread = ?2 AND (turn IN (SELECT value FROM json_each(?3)) OR ts_unix >= ?4)) OR (thread IS NULL AND ts_unix >= ?4))`;
-    const values = [scope.character, scope.thread, JSON.stringify(scope.turns), unixSeconds(scope.since)] as const;
-    const removed = this.#db.transaction(() =>
-      this.#changes(`DELETE FROM capture_http_calls WHERE call_id IN (SELECT call_id FROM capture_calls WHERE ${matched})`, ...values) +
-      this.#changes(`DELETE FROM capture_calls WHERE ${matched}`, ...values) +
-      this.#changes(`DELETE FROM capture_transcripts WHERE ${matched}`, ...values))();
+  purgeTurns(scopes: readonly CapturePurge[], dryRun = false): number {
+    const matched = "character = ?1 AND thread IS ?2 AND (turn IN (SELECT value FROM json_each(?3)) OR ts_unix >= ?4)";
+    const doomed = [
+      `capture_http_calls WHERE call_id IN (SELECT call_id FROM capture_calls WHERE ${matched})`,
+      `capture_calls WHERE ${matched}`,
+      `capture_transcripts WHERE ${matched}`,
+    ];
+    const removed = this.#db.transaction(() => scopes.reduce((total, scope) => doomed.reduce((sum, rows) => {
+      const values = [scope.character, scope.thread, JSON.stringify(scope.turns), unixSeconds(scope.since)] as const;
+      return sum + (dryRun ? (this.#db.query(`SELECT count(*) AS found FROM ${rows}`).get(...values) as { found: number }).found : this.#changes(`DELETE FROM ${rows}`, ...values));
+    }, total), 0))();
+    if (dryRun) return removed;
     this.#collectGarbage();
     this.#db.run("PRAGMA wal_checkpoint(TRUNCATE)");
     return removed;

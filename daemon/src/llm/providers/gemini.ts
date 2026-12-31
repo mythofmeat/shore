@@ -18,6 +18,7 @@ import {
 import { requestTexts, resolveImageBlock, unnamedOmission, type ImagePlace } from "../images.ts";
 import { Texts } from "../../texts/texts.ts";
 import type { ContentBlock } from "../../engine/types.ts";
+import type { LlmError } from "../errors.ts";
 import type {
   GenerateResponse,
   SidecarProvider,
@@ -132,7 +133,7 @@ export async function* geminiStreamEvents(
 
   const functionCalls: Array<{ id?: string; thought_signature?: string; name: string; args: unknown }> = [];
   let textAccum = "";
-  let finishReason = "end_turn";
+  let finishReason: string | undefined;
   let usage = emptyUsage();
 
   for await (const chunk of chunks) {
@@ -159,13 +160,15 @@ export async function* geminiStreamEvents(
       }
     }
 
-    if (candidate?.finishReason !== undefined) {
-      finishReason = normalizeFinishReason(candidate.finishReason);
+    if (candidate?.finishReason !== undefined || chunk.promptFeedback?.blockReason !== undefined) {
+      finishReason = normalizeFinishReason(candidate?.finishReason);
     }
     if (chunk.usageMetadata !== undefined) {
       usage = extractGeminiUsage(chunk.usageMetadata);
     }
   }
+
+  if (finishReason === undefined) throw { kind: "incomplete_stream" } satisfies LlmError;
 
   for (const [idx, call] of functionCalls.entries()) {
     markFirst();

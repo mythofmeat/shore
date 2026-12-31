@@ -2,13 +2,13 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-import { resolveShoreDirs } from "../config/dirs.ts";
+import { resolveShoreDirs, SIGN_INS_FILE } from "../config/dirs.ts";
 import { compareByCodePoint } from "../util/sort.ts";
 import { DaemonError } from "./failure.ts";
 import type { Env } from "./terminal.ts";
 
 export function signInsPath(env: Env): string {
-  return join(resolveShoreDirs(env).config, "sign-ins.toml");
+  return join(resolveShoreDirs(env).config, SIGN_INS_FILE);
 }
 
 function readSignIns(path: string): Map<string, string> {

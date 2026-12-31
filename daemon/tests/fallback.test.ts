@@ -190,7 +190,7 @@ describe("credential rotation", () => {
       .toStrictEqual({ kind: "missing_api_key", var: "B" });
     expect(h.tried).toEqual([]);
     expect(await rejectionOf(streamWithCredentialFallback("openrouter", [], h.readEnv, h.attempt({}), h.hooks)))
-      .toStrictEqual({ kind: "missing_api_key", var: "provider 'openrouter' has no enabled keys" });
+      .toStrictEqual({ kind: "missing_api_key", var: "Provider 'openrouter' has no enabled keys" });
   });
 
   test("a non-credential failure does not rotate", async () => {

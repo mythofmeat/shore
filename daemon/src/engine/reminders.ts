@@ -23,13 +23,14 @@ export interface ReminderFailure {
 }
 
 export interface ReminderWaking {
-  thread: string;
+  thread?: string;
   rang: string;
   output?: string;
   check_failed?: string;
   tries: number;
   running?: string;
   failed?: ReminderFailure;
+  paused?: string;
 }
 
 export interface ReminderRecord {
@@ -363,6 +364,12 @@ function blankAsNone(value: string | null | undefined, kept: string | undefined)
   return trimmed === "" ? undefined : trimmed;
 }
 
+function wakingAfterEdit(waking: ReminderWaking | undefined, ringsAnew: boolean): ReminderWaking | undefined {
+  if (waking?.paused === undefined || !ringsAnew) return waking;
+  const { paused: _was, ...tried } = waking;
+  return tried.thread === undefined ? undefined : tried;
+}
+
 export function withReminderEdit(index: RemindersIndex, id: number, edit: ReminderEdit, by: ReminderAuthor, now: number): { index: RemindersIndex; reminder: ReminderRecord; changed: boolean } {
   const reminder = index.reminders.find((each) => each.id === id);
   if (reminder === undefined) throw refusal("not_found", "reminders_not_found", { id: String(id) });
@@ -373,6 +380,7 @@ export function withReminderEdit(index: RemindersIndex, id: number, edit: Remind
   const check = blankAsNone(edit.check, reminder.check);
   const cwd = check === undefined ? undefined : blankAsNone(edit.cwd, reminder.cwd);
   if (at === reminder.at && every === reminder.every && project === reminder.project && note === reminder.note && check === reminder.check && cwd === reminder.cwd) return { index, reminder, changed: false };
+  const waking = wakingAfterEdit(reminder.waking, at !== reminder.at || check !== reminder.check || cwd !== reminder.cwd);
   const next: ReminderRecord = {
     id: reminder.id,
     at,
@@ -387,7 +395,7 @@ export function withReminderEdit(index: RemindersIndex, id: number, edit: Remind
     changed_at: new Date(now).toISOString(),
     changed_by: by,
     ...(reminder.failed === undefined || check !== reminder.check ? {} : { failed: reminder.failed }),
-    ...(reminder.waking === undefined ? {} : { waking: reminder.waking }),
+    ...(waking === undefined ? {} : { waking }),
   };
   return { index: { ...index, reminders: index.reminders.map((each) => each === reminder ? next : each) }, reminder: next, changed: true };
 }
@@ -401,7 +409,7 @@ export function afterRinging(index: RemindersIndex, id: number, now: number, tim
   if (reminder === undefined) return index;
   const every = reminder.every === undefined ? undefined : parseEvery(reminder.every);
   if (every === undefined) return { ...index, reminders: index.reminders.filter((each) => each !== reminder) };
-  const { failed: _was, ...rest } = reminder;
+  const { failed: _failed, waking: _waking, ...rest } = reminder;
   const next: ReminderRecord = {
     ...rest,
     at: new Date(nextAfter(Date.parse(reminder.at), every, now, timeZone)).toISOString(),
@@ -422,24 +430,28 @@ export function retryDelayMs(tries: number): number {
   return Math.min(LONGEST_RETRY_MS, MINUTE_MS * 2 ** (tries - 1));
 }
 
-function withWaking(index: RemindersIndex, id: number, now: number, wakingOf: (reminder: ReminderRecord) => ReminderWaking | undefined): { index: RemindersIndex; reminder: ReminderRecord | undefined } {
+function withWaking(index: RemindersIndex, id: number, change: (reminder: ReminderRecord) => { at?: number; waking: ReminderWaking } | undefined): { index: RemindersIndex; reminder: ReminderRecord | undefined } {
   const reminder = index.reminders.find((each) => each.id === id);
-  const waking = reminder === undefined ? undefined : wakingOf(reminder);
-  if (reminder === undefined || waking === undefined) return { index, reminder: undefined };
-  const next: ReminderRecord = { ...reminder, at: new Date(now + retryDelayMs(waking.tries)).toISOString(), waking };
+  const changed = reminder === undefined ? undefined : change(reminder);
+  if (reminder === undefined || changed === undefined) return { index, reminder: undefined };
+  const next: ReminderRecord = { ...reminder, ...(changed.at === undefined ? {} : { at: new Date(changed.at).toISOString() }), waking: changed.waking };
   return { index: { ...index, reminders: index.reminders.map((each) => each === reminder ? next : each) }, reminder: next };
 }
 
-export function wakeBegun(index: RemindersIndex, id: number, waking: ReminderWaking, now: number): { index: RemindersIndex; reminder: ReminderRecord | undefined } {
-  return withWaking(index, id, now, () => ({ ...waking, running: INSTANCE }));
+export function wakeBegun(index: RemindersIndex, id: number, { paused: _paused, ...waking }: ReminderWaking, now: number): { index: RemindersIndex; reminder: ReminderRecord | undefined } {
+  return withWaking(index, id, () => ({ at: now + retryDelayMs(waking.tries), waking: { ...waking, running: INSTANCE } }));
 }
 
 export function wakeFailed(index: RemindersIndex, id: number, problem: string, now: number): { index: RemindersIndex; reminder: ReminderRecord | undefined } {
-  return withWaking(index, id, now, (reminder) => {
+  return withWaking(index, id, (reminder) => {
     if (reminder.waking === undefined) return undefined;
-    const { running: _was, ...waking } = reminder.waking;
-    return { ...waking, failed: { at: new Date(now).toISOString(), text: problem } };
+    const { running: _running, ...waking } = reminder.waking;
+    return { at: now + retryDelayMs(waking.tries), waking: { ...waking, failed: { at: new Date(now).toISOString(), text: problem } } };
   });
+}
+
+export function wakePaused(index: RemindersIndex, id: number, { running: _running, ...waking }: ReminderWaking, why: string): { index: RemindersIndex; reminder: ReminderRecord | undefined } {
+  return withWaking(index, id, () => ({ waking: { ...waking, paused: why } }));
 }
 
 export function upcoming(index: RemindersIndex): ReminderRecord[] {

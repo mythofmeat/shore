@@ -1,7 +1,5 @@
 import { DISPLAY_EDGE } from "../storage/sent_pictures.ts";
 
-export const VIDEO_EXTENSIONS = new Set([".mp4", ".webm"]);
-
 export const MEDIA_HEADER_BYTES = 64;
 
 const FRAME_TIMEOUT_MS = 30_000;

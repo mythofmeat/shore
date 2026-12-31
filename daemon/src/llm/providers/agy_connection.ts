@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { resolveShoreDirs } from "../../config/dirs.ts";
@@ -130,6 +130,7 @@ export class AgyConnection implements AgyLogins {
   #accounts: AgyAccounts | undefined;
   #idle: ReturnType<typeof setTimeout> | undefined;
   #turns = 0;
+  #faulty = false;
   #cleaning: Promise<void> = Promise.resolve();
   readonly #watchers = new Set<(notice: string) => void>();
   #reading: ReturnType<typeof setInterval> | undefined;
@@ -214,13 +215,13 @@ export class AgyConnection implements AgyLogins {
 
   async add(staging: string, name?: string): Promise<string> {
     const id = await this.#profile.withKey(COMMAND, () => Promise.resolve(this.accounts.add(staging, name)));
-    this.#restartIfWaiting();
+    this.#restartIfDue();
     return id;
   }
 
   async renew(id: string, staging: string): Promise<void> {
     await this.#profile.withKey(COMMAND, () => Promise.resolve(this.accounts.renew(id, staging)));
-    this.#restartIfWaiting();
+    this.#restartIfDue();
   }
 
   get running(): number {
@@ -229,7 +230,7 @@ export class AgyConnection implements AgyLogins {
 
   use(id: string): number {
     this.accounts.choose(id);
-    this.#restartIfWaiting();
+    this.#restartIfDue();
     return this.accounts.waiting ? this.#turns : 0;
   }
 
@@ -250,11 +251,16 @@ export class AgyConnection implements AgyLogins {
 
   over(): void {
     this.#turns -= 1;
-    this.#restartIfWaiting();
+    this.#restartIfDue();
   }
 
-  #restartIfWaiting(): void {
-    if (this.#turns === 0 && this.accounts.waiting) this.restart();
+  #restartIfDue(): void {
+    if (this.#turns === 0 && (this.#faulty || this.accounts.waiting)) this.restart();
+  }
+
+  #restartWhenFree(): void {
+    this.#faulty = true;
+    this.#restartIfDue();
   }
 
   async account(id?: string): Promise<AgyAccount> {
@@ -345,14 +351,14 @@ export class AgyConnection implements AgyLogins {
     }
   }
 
-  halt(client: AcpClient): void {
+  stalled(): void {
     const paths = this.paths;
     try {
-      renameSync(paths.log, paths.stalledLog);
+      copyFileSync(paths.log, paths.stalledLog);
     } catch (error) {
       shoreLog.warn(`agy: could not keep agy's log as ${paths.stalledLog} before stopping it: ${describeError(error)}`);
     }
-    client.close();
+    this.#restartWhenFree();
   }
 
   restart(): void {
@@ -440,10 +446,15 @@ export class AgyConnection implements AgyLogins {
 
   async request<T>(client: AcpClient, method: string, params: unknown): Promise<T> {
     let late: ReturnType<typeof setTimeout> | undefined;
+    const { latest } = client;
+    const live = this.#live;
     const silence = new Promise<never>((_resolve, reject) => {
       late = setTimeout(() => {
-        client.close();
-        reject(new AgyUnavailable(`agy did not answer Shore's ${method} request, so Shore stopped it and will start it again when it is next needed. agy's log is at ${this.paths.log}`));
+        if (this.#live === live) {
+          if (client.latest === latest) this.restart();
+          else this.#restartWhenFree();
+        }
+        reject(new AgyUnavailable(`agy did not answer Shore's ${method} request, so Shore starts it afresh. agy's log is at ${this.paths.log}`));
       }, this.#answerWithinMs);
     });
     try {
@@ -487,6 +498,7 @@ export class AgyConnection implements AgyLogins {
     });
     void client.finished.then(() => {
       clearTimeout(this.#idle);
+      this.#faulty = false;
       this.#held.clear();
     });
     return client;
@@ -498,7 +510,10 @@ export class AgyConnection implements AgyLogins {
       const client = await this.#startServer();
       this.#greet(client).then(() => {
         opened.resolve(client);
-      }, opened.reject);
+      }, (error: unknown) => {
+        client.close();
+        opened.reject(error);
+      });
       await client.finished;
     }).catch(opened.reject);
     return opened.promise;
@@ -525,7 +540,6 @@ export class AgyConnection implements AgyLogins {
     const hello = await this.request<InitializeResult>(client, "initialize", INITIALIZE);
     const version = hello.agentInfo?.version ?? "0";
     if (versionAtLeast(version, AGY_MIN_VERSION)) return;
-    client.close();
     throw new AgyUnavailable(`agy ${version} is older than ${AGY_MIN_VERSION}, the oldest version Shore works with. Update agy`);
   }
 }

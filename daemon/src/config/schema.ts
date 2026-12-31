@@ -130,7 +130,7 @@ export function configSchema(live: LiveInstances): SchemaEntry[] {
   };
   for (const name of new Set(["<name>", ...live.instancesAt("providers")])) {
     const prefix = ["providers", name];
-    for (const field of ["enabled", "subscription", "discover", "no_auth"]) add([...prefix, field], { kind: "boolean" });
+    for (const field of ["enabled", "subscription", "discover", "no_auth", "shore_bash"]) add([...prefix, field], { kind: "boolean" });
     for (const field of ["sdk", "base_url", "api_key_env", "pin"]) add([...prefix, field], { kind: "string", optional: true });
     add([...prefix, "ignore_models"], { kind: "list", item: { kind: "string" } });
     add([...prefix, "keys"], { kind: "list", item: { kind: "table" } });
@@ -168,7 +168,7 @@ const PLAN_LIMIT_DESCRIPTIONS: Record<string, string> = {
 };
 
 const WAKE_DESCRIPTIONS: Record<string, string> = {
-  enabled: "Enable character reminders set via `shore self reminder add` (one-shot or recurring). Reminders with a `--check` command run the check first without calling the model and wake only on output, or on failure for one-shot reminders. One-shot reminders are kept until a wake succeeds, retried in the same thread after 1m and then at doubling intervals up to 1h. Disabled by default.",
+  enabled: "Enable character reminders set via `shore self reminder add` (one-shot or recurring). Reminders with a `--check` command run the check first without calling the model and wake only on output, or on failure for one-shot reminders. One-shot reminders are kept until a wake succeeds or five have failed, retried in the same thread after 1m, 2m, 4m, and 8m. Reminders that come due while a budget or plan limit pauses wakes wait until it no longer does. Disabled by default.",
   check_time_limit: "Maximum runtime for a reminder check command or pinned project command before termination. Defaults to 60s.",
   time_limit: "Maximum runtime for a wake turn before termination. Defaults to 30m.",
 };
@@ -205,9 +205,9 @@ const USER_DESCRIPTIONS: Record<string, string> = {
 
 const PROMPT_DESCRIPTIONS: Record<string, string> = {
   prompt: "Ordered list of system prompt sections (each specifies `file`, `workspace`, or `shore`). A character-level list replaces the global list.",
-  file: "Config-directory template file (`{{char}}`, `{{user}}`), unreadable by the character and loaded fresh on each request, except in a thread on a Claude model, which keeps the version it started with until refresh or compaction. Missing files fail the request.",
+  file: "Template file (`{{char}}`, `{{user}}`), relative to the config file that names it, unreadable by the character and loaded fresh on each request, except in a thread on a Claude model, which keeps the version it started with until refresh or compaction. Missing files fail the request.",
   workspace: "Workspace-relative file readable and editable by the character, sent verbatim. Snapshotted at thread start and refreshed on idle pause or compaction; on a Claude model, changes after an idle pause are sent as a note with the next message. Missing or empty files are skipped.",
-  shore: "Built-in Shore section: `overview` (active thread, pinned threads, projects, reminders) or `project` (project instructions and pinned files). Legacy names `thread` and `thread_pins` remain supported.",
+  shore: "Built-in Shore section: `current_thread`, `pinned_threads`, `recent_threads`, `project_list`, `reminders`, `project` (project instructions and pinned files), `shell` (reference for the chat logs database and `shore self`; only with bash) or `text_before_tools` (only with tools, on Claude models that summarize text written before a tool call). A section not listed is not sent. Legacy names `overview`, `thread` and `thread_pins` remain supported.",
   model: "Regex matched against `provider:model_id` to restrict which models receive this section (e.g. `claude-opus-5`, `gemini-4`, `^agy:`). A shorthand such as `claude_agent:sonnet` is also matched as the model it stands for, `claude_agent:claude-sonnet-5-5`. Unset sends to all models.",
 };
 
@@ -228,10 +228,6 @@ const SETTING_DESCRIPTIONS: Record<string, string> = {
   "daemon.web.max_connections": "Maximum concurrent WebSocket client connections and in-flight sign-ins (1-256). Defaults to 16.",
   "daemon.web.max_queued_bytes": "Maximum outbound buffer per browser connection (1 KiB to 128 MiB). Slow clients exceeding this limit are disconnected and resync on reconnect. Defaults to 32 MiB.",
   "daemon.web.session_lifetime": "Browser session TTL (1m to 365d), renewed automatically while open. Defaults to 30d.",
-  "notifications.min_generation_duration": "Minimum reply duration required to trigger a `message_complete` notification. Defaults to 0 (notify on all replies).",
-  "notifications.url": "ntfy server URL when `via` is `ntfy`. Defaults to `https://ntfy.sh`.",
-  "notifications.topic": "ntfy topic name on `notifications.url` (required when `via` is `ntfy`).",
-  "notifications.token_env": "Environment variable holding the ntfy access token.",
   "notifications.command": "Command and arguments executed for each notification when `via` is `command` (`{title}` and `{body}` placeholders are substituted).",
   "tools.max_result_chars": "Maximum tool result characters sent to the model (oversized results are truncated from the middle; 0 = unlimited). Defaults to 50,000. On `agy`, capped at 9,000 bytes.",
   "tools.timeout": "Maximum runtime per tool call before termination (0 = unlimited). Defaults to 5m.",
@@ -261,6 +257,7 @@ const INSTANCE_DESCRIPTIONS: Record<string, Record<string, string>> = {
     base_url: "Custom API base URL overriding the SDK default (e.g. a local server).",
     api_key_env: "Environment variable containing the API key. For multiple keys, use `[[providers.<name>.keys]]` instead.",
     subscription: "Mark calls to this provider as subscription-covered (excluded from API spend tracking and budgets). Defaults to true for subscription providers and `claude_agent`/`agy`.",
+    shore_bash: "`claude_agent` and `agy` only: run `bash` with Shore's own tool instead of the program's. Defaults to false.",
     ignore_models: "Glob patterns on model IDs to exclude from model discovery (prefix with `!` to re-include; later patterns take precedence).",
   },
   mcp: {
@@ -304,7 +301,7 @@ function describeOption(path: readonly string[]): string {
     enabled: "Enable this feature or list enabled names.",
     mcp: "Enabled MCP server names from `[mcp.<name>]` (grants all tools from each listed server).",
     bearer_token_env: "Environment variable containing the bearer token for the Authorization header (HTTP servers only).",
-    via: "Notification delivery backend (`off` disables notifications).",
+    via: "Notification delivery backend besides browser pushes (`off` for none).",
     events: "Notification event types to send (replaces inherited list).",
     discover: "Enable automatic model discovery for this provider. Defaults to false.",
     no_auth: "Skip API key authentication for this provider (e.g. local servers).",
@@ -315,7 +312,7 @@ function describeOption(path: readonly string[]): string {
     reasoning_budget_tokens: "Maximum reasoning token budget where supported by the SDK.",
     max_tool_rounds: "Maximum tool-call rounds per turn (positive integer; unset = unlimited).",
     max_inline_image_bytes: "Maximum total resized image bytes per tool result (defaults to 5 MiB; 0 disables inline images). On `agy`, images over 9,000 bytes also send an inline preview alongside the saved full file.",
-    pass_env: "Daemon environment variables forwarded to characters running with `tools.user` (only locale and timezone are forwarded by default).",
+    pass_env: "Daemon environment variables forwarded to a character's commands (by default only `PATH`, locale, timezone, and the user's name, home, and shell).",
     no_new_privs: "Run commands under `no_new_privs` when using `tools.user` (prevents setuid privilege escalation). Defaults to true.",
     image_cache_bytes: "Maximum shared image cache size across all characters (LRU eviction; images used in the last hour are retained). Defaults to 512 MiB.",
     shutdown_grace: "Maximum wait for in-flight replies, wakes, and compactions during daemon shutdown (second signal forces immediate exit). Defaults to 29m.",

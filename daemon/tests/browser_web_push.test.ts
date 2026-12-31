@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import type { WebPushTarget } from "../src/protocol/web.ts";
-import { openShore, pushMessage, showPush, type WorkerScope, type WorkerWindow } from "../src/browser/push_worker.ts";
+import { openPushed, pushMessage, showPush, type PushClick, type WorkerScope, type WorkerWindow } from "../src/browser/push_worker.ts";
 import type { ConnectionUpdate } from "../src/browser/connection.ts";
 import { BrowserPush, browserPushPlatform, pushTarget, type PushDaemon, type PushManagerLike, type PushPlatform, type PushScope, type PushSubscriptionLike } from "../src/browser/web_push.ts";
 
@@ -17,12 +17,13 @@ function subscription(endpoint: string, unsubscribed: string[]): PushSubscriptio
   };
 }
 
-function platform(options: { grant?: Grant; answer?: Grant; existing?: string } = {}) {
+function platform(options: { grant?: Grant; answer?: Grant; existing?: string; shown?: string[] } = {}) {
   let grant = options.grant ?? "granted";
   const asked: string[] = [];
   const unsubscribed: string[] = [];
   const keysUsed: Uint8Array[] = [];
   const visible: boolean[] = [];
+  const closed: string[] = [];
   let current: PushSubscriptionLike | null = options.existing === undefined ? null : subscription(options.existing, unsubscribed);
   let registered = options.existing !== undefined;
   const manager: PushManagerLike = {
@@ -39,8 +40,10 @@ function platform(options: { grant?: Grant; answer?: Grant; existing?: string } 
     register: async () => { asked.push("register"); registered = true; return manager; },
     permission: () => grant,
     requestPermission: async () => { asked.push("permission"); grant = options.answer ?? "granted"; return grant; },
+    shown: async () => (options.shown ?? []).map((tag) => ({ tag, close: () => { closed.push(tag); } })),
+    clicked: () => {},
   };
-  return { api, asked, unsubscribed, keysUsed, visible };
+  return { api, asked, unsubscribed, keysUsed, visible, closed };
 }
 
 function daemon(failing = false) {
@@ -83,7 +86,6 @@ describe("pushes to this browser", () => {
     const push = new BrowserPush(browser.api, shore.api);
     await push.load();
     expect(push.getSnapshot()).toEqual({ status: "on", busy: false });
-    expect(push.pushing()).toBe(true);
     expect(shore.subscribed.map((target) => target.endpoint)).toEqual(["https://push.example/old"]);
     expect(browser.asked, "loading never registers the worker or asks for permission").toEqual([]);
 
@@ -173,6 +175,13 @@ describe("pushes to this browser", () => {
     expect(push.getSnapshot()).toEqual({ status: "off", busy: false });
   });
 
+  test("a push goes once what it is about was seen, and the others stay", async () => {
+    const browser = platform({ shown: ["/workspace/ada/garden", "/workspace/ada/roof", "Shore usage warning"] });
+    await new BrowserPush(browser.api, daemon().api).close((tag) => tag === "/workspace/ada/roof");
+    expect(browser.closed).toEqual(["/workspace/ada/roof"]);
+    await new BrowserPush(null, daemon().api).close(() => true);
+  });
+
   test("the subscription's keys go to the daemon as unpadded base64url", () => {
     const target = pushTarget(subscription("https://push.example/x", []));
     expect(target.keys.auth).toMatch(/^[A-Za-z0-9_-]{22}$/);
@@ -191,54 +200,61 @@ function worker(windows: WorkerWindow[], uncontrolled: WorkerWindow[] = []) {
   return { scope, shown, opened };
 }
 
+function shoreWindow(url: string) {
+  const steps: (PushClick | "focus")[] = [];
+  const client: WorkerWindow = { url, focus: async () => { steps.push("focus"); }, postMessage: (click) => { steps.push(click); } };
+  return { client, steps };
+}
+
+const ROOF = "https://shore.example/workspace/ada/roof";
+const ROOF_TAG = "/workspace/ada/roof";
+
 describe("the service worker", () => {
-  test("shows a push as a notification with Shore's icon, one per title, unless a Shore window has focus", async () => {
-    const away = worker([{ focused: false }]);
-    await showPush(away.scope, JSON.stringify({ title: "Shore - ada", body: "Good morning" }), "/assets/icon.png");
-    expect(away.shown).toEqual([["Shore - ada", { body: "Good morning", icon: "/assets/icon.png", badge: "/assets/icon.png", tag: "Shore - ada", renotify: true }]]);
-
-    const here = worker([{ focused: false }, { focused: true }]);
-    await showPush(here.scope, JSON.stringify({ title: "Shore - ada", body: "Good morning" }), "/assets/icon.png");
-    expect(here.shown).toEqual([]);
-
-    const opened = worker([], [{ focused: true }]);
-    await showPush(opened.scope, JSON.stringify({ title: "Shore - ada", body: "Good morning" }), "/assets/icon.png");
-    expect(opened.shown, "a window opened before the worker took over counts too").toEqual([]);
+  test("shows every push as a notification with Shore's icon, in place of the one before it about the same, also while Shore is open", async () => {
+    const { scope, shown } = worker([shoreWindow("https://shore.example/workspace/ada/garden").client]);
+    await showPush(scope, JSON.stringify({ web_push: 8030, notification: { title: "Roof · ada", body: "Good morning", navigate: ROOF, tag: ROOF_TAG } }), "/assets/icon.png");
+    expect(shown).toEqual([["Roof · ada", { body: "Good morning", icon: "/assets/icon.png", badge: "/assets/icon.png", tag: ROOF_TAG, renotify: true, data: ROOF }]]);
   });
 
   test("a push it can't read still shows something, so the browser never has to make up a notice of its own", () => {
-    expect([pushMessage("not json"), pushMessage("null"), pushMessage('{"title":"","body":3}'), pushMessage('{"title":"T","body":"B"}')]).toEqual([
-      { title: "Shore", body: "" }, { title: "Shore", body: "" }, { title: "Shore", body: "" }, { title: "T", body: "B" },
-    ]);
+    for (const text of ["not json", "null", "{}", '{"notification":null}', '{"notification":{"title":"","body":3,"navigate":4,"tag":5}}', '{"notification":{"tag":""}}']) {
+      expect(pushMessage(text), text).toEqual({ title: "Shore", body: "", navigate: "/workspace", tag: "/workspace" });
+    }
+    expect(pushMessage(JSON.stringify({ notification: { title: "T", body: "B", navigate: ROOF } }))).toEqual({ title: "T", body: "B", navigate: ROOF, tag: ROOF });
+    expect(pushMessage(JSON.stringify({ notification: { title: "T", body: "B", navigate: ROOF, tag: ROOF_TAG } })).tag).toBe(ROOF_TAG);
   });
 
-  test("a click on a notification brings an open Shore window forward, or opens one", async () => {
-    let focused = 0;
-    const open = worker([{ focused: false, focus: async () => { focused += 1; } }]);
-    await openShore(open.scope);
-    expect([focused, open.opened]).toEqual([1, []]);
+  test("a click on a push tells an open Shore window what to open and brings it forward, or opens a new window there", async () => {
+    const picture = shoreWindow("https://shore.example/api/pictures/cat.png");
+    const shore = shoreWindow("https://shore.example/workspace/ada/garden");
+    const open = worker([picture.client], [shore.client]);
+    await openPushed(open.scope, ROOF);
+    expect([shore.steps, open.opened], "a window opened before the worker took over counts too").toEqual([[{ open: ROOF }, "focus"], []]);
 
-    const none = worker([]);
-    await openShore(none.scope);
-    expect(none.opened).toEqual(["/workspace"]);
+    const none = worker([picture.client]);
+    await openPushed(none.scope, ROOF);
+    expect([none.opened, picture.steps], "a picture in its own tab isn't Shore").toEqual([[ROOF], []]);
   });
 });
 
 describe("the browser's own push support", () => {
   function scope(overrides: Partial<Record<keyof PushScope, unknown>> = {}) {
     const calls: string[] = [];
+    const heard: ((event: { data: PushClick }) => void)[] = [];
     const manager = { getSubscription: async () => null, subscribe: async () => { throw new Error("unused"); } };
+    const registration = { pushManager: manager, getNotifications: async () => [{ tag: ROOF_TAG, close: () => { calls.push("close"); } }] };
     const full: PushScope = {
       isSecureContext: true,
       PushManager: class {},
       Notification: { permission: "default", requestPermission: async () => { calls.push("asked"); return "granted"; } },
       navigator: { serviceWorker: {
-        ready: Promise.resolve({ pushManager: manager }),
-        getRegistration: async (path: string) => { calls.push(`registration ${path}`); return path === "/" && calls.includes("register /sw.js") ? { pushManager: manager } : undefined; },
+        ready: Promise.resolve(registration),
+        getRegistration: async (path: string) => { calls.push(`registration ${path}`); return path === "/" && calls.includes("register /sw.js") ? registration : undefined; },
         register: async (url: string) => { calls.push(`register ${url}`); return null; },
+        addEventListener: (type, listener) => { calls.push(`listen for ${type}`); heard.push(listener); },
       } },
     };
-    return { scope: { ...full, ...overrides } as PushScope, calls, manager };
+    return { scope: { ...full, ...overrides } as PushScope, calls, heard, manager };
   }
 
   test("is there only on a secure page with service workers, PushManager and notifications", () => {
@@ -257,5 +273,22 @@ describe("the browser's own push support", () => {
     expect(await api?.registered()).toBe(manager);
     expect([api?.permission(), await api?.requestPermission()]).toEqual(["default", "granted"]);
     expect(calls).toEqual(["registration /", "register /sw.js", "registration /", "asked"]);
+  });
+
+  test("has the pushes that are showing from the worker, and none before it is registered", async () => {
+    const { scope: page, calls } = scope();
+    const api = browserPushPlatform(page);
+    expect(await api?.shown()).toEqual([]);
+    await api?.register();
+    for (const shown of await api?.shown() ?? []) shown.close();
+    expect(calls).toEqual(["registration /", "register /sw.js", "registration /", "close"]);
+  });
+
+  test("passes on what a click on a push should open", () => {
+    const { scope: page, calls, heard } = scope();
+    const opened: string[] = [];
+    browserPushPlatform(page)?.clicked((url) => { opened.push(url); });
+    for (const listener of heard) listener({ data: { open: ROOF } });
+    expect([calls, opened]).toEqual([["listen for message"], [ROOF]]);
   });
 });

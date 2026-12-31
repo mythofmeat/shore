@@ -32,7 +32,9 @@ const CAP_KILL = 5n;
 const CAP_SETGID = 6n;
 const CAP_SETUID = 7n;
 
-const PASSED_ENV = new Set(["LANG", "LANGUAGE", "TZ"]);
+const PASSED_ENV: readonly string[] = ["LANG", "LANGUAGE", "TZ"];
+
+const DAEMON_USER_ENV: readonly string[] = ["PATH", "HOME", "USER", "LOGNAME", "SHELL", "XDG_RUNTIME_DIR"];
 
 const USER_BIN_DIRS = [".local/bin", ".bun/bin", ".cargo/bin"];
 
@@ -236,19 +238,24 @@ export function characterRuntimeDir(user: Pick<CharacterUser, "uid">, root = RUN
   return stat?.isDirectory() === true && stat.uid === user.uid ? dir : undefined;
 }
 
+function passedOn(daemonEnv: NodeJS.ProcessEnv, named: readonly string[]): NodeJS.ProcessEnv {
+  const names = [...named, ...PASSED_ENV, ...Object.keys(daemonEnv).filter((name) => name.startsWith("LC_"))];
+  return Object.fromEntries(names.map((name) => [name, daemonEnv[name]] as const).filter(([, value]) => value !== undefined));
+}
+
+export function daemonUserEnv(daemonEnv: NodeJS.ProcessEnv, passEnv: readonly string[]): NodeJS.ProcessEnv {
+  return passedOn(daemonEnv, [...DAEMON_USER_ENV, ...passEnv]);
+}
+
 export function characterEnv(
   user: CharacterUser,
   daemonEnv: NodeJS.ProcessEnv,
   passEnv: readonly string[],
 ): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = {};
-  for (const [name, value] of Object.entries(daemonEnv)) {
-    if (value !== undefined && (PASSED_ENV.has(name) || name.startsWith("LC_") || passEnv.includes(name))) env[name] = value;
-  }
   const path = characterPath(user, daemonEnv.PATH);
   const runtime = characterRuntimeDir(user);
   return {
-    ...env,
+    ...passedOn(daemonEnv, passEnv),
     ...(path === undefined ? {} : { PATH: path }),
     ...(user.home === undefined ? {} : { HOME: user.home }),
     ...(runtime === undefined ? {} : { XDG_RUNTIME_DIR: runtime }),

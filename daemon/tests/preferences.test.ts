@@ -16,7 +16,6 @@ import {
   loadPreferences,
   pinnedModel,
   removeFavorite,
-  resolveActiveModelAndOverlay,
   resolveChatModelForCharacter,
   resolveSamplerScopes,
   resolveSamplerSettings,
@@ -252,6 +251,18 @@ describe("the settings a model runs with", () => {
     ]);
   });
 
+  test("are checked against the sdk that is saved for the model, when one is", async () => {
+    const toOpenai = await preferences('[models."anthropic:claude-x"]\nsdk = "openai"\ntemperature = 0.4\n');
+    const toAnthropic = await preferences('[models."openai:gpt-x"]\nsdk = "anthropic"\ntemperature = 0.4\n');
+    expect(quietly(() => [
+      resolveSamplerSettings(toOpenai, undefined, "anthropic", "claude-x", model("anthropic:claude-x")).temperature,
+      resolveSamplerSettings(toAnthropic, undefined, "openai", "gpt-x", model("openai:gpt-x")).temperature,
+    ])).toEqual([
+      [0.4, undefined],
+      ["shore: dropping `temperature` for model gpt-x (sdk anthropic): the provider reports that this model does not accept it"],
+    ]);
+  });
+
   test("set aside a saved sdk that isn't one and a cap of no rounds, which means no cap", async () => {
     const gpt = model("openai:gpt-x");
     const unusable = await preferences('[defaults.sampler]\nsdk = "pigeon"\nmax_tool_rounds = 0\n');
@@ -304,11 +315,15 @@ describe("the model a character runs", () => {
     '[chat."anthropic:claude-x"]',
   ];
 
-  test("is the one saved, even when ignore_models hides it, everyone's when the character's names no model, and none when the saved ones can't be read", async () => {
+  test("is the one saved, as its provider's list has it even when ignore_models hides it, everyone's when the character's names no model, and none when the saved ones can't be read", async () => {
     const view = await configured(HIDDEN);
+    await writeCache(cachePath(view.dirs.cache, "relay"), {
+      version: CACHE_VERSION, provider_key: "relay", fetched_at: "2026-11-12T10:00:00Z",
+      models: [{ provider_key: "relay", model_id: "m", sdk: "openai", discovered_at: "2026-11-12T10:00:00Z", context_length: 32_000 }],
+    });
     await prefer(view, "global", '[selected]\nprovider = "relay"\nmodel_id = "m"\n');
     await prefer(view, "character", '[selected]\nprovider = "anthropic"\n');
-    expect([savedModelForCharacter(view, CHARACTER, find)?.qualifiedName, savedModelForCharacter(view, CHARACTER, find)?.temperature]).toEqual(["relay:m", 0.3]);
+    expect(savedModelForCharacter(view, CHARACTER, find)).toMatchObject({ qualifiedName: "relay:m", temperature: 0.3, maxContextTokens: 32_000 });
     await prefer(view, "global", "x = [\n");
     expect(savedModelForCharacter(view, CHARACTER, find)).toBeUndefined();
   });
@@ -319,6 +334,28 @@ describe("the model a character runs", () => {
     expect([resolveChatModelForCharacter(hidden, CHARACTER, find)?.qualifiedName, resolveChatModelForCharacter(first, CHARACTER, find)?.qualifiedName]).toEqual(["relay:m", "anthropic:claude-x"]);
   });
 
+  test("is the next choice when the provider of the one chosen is off, whether that was chosen for the thread, saved, or named in the config, and whether or not the model has a table", async () => {
+    const lines = [
+      "[providers.off]", "enabled = false", 'sdk = "openai"', 'api_key_env = "K"', "discover = true",
+      "[providers.on]", 'sdk = "openai"', 'api_key_env = "K"', '[chat."off:written"]', '[chat."on:first"]', '[chat."on:second"]',
+    ];
+    const view = await configured([...lines, "[chat]", 'model = "on:second"']);
+    const offInConfig = await configured([...lines, "[chat]", 'model = "off:written"']);
+    await prefer(view, "global", '[selected]\nprovider = "on"\nmodel_id = "saved"\n');
+    const [names] = quietly(() => {
+      const chat = (from: LoadedConfigView, thread?: ThreadChoice) => resolveChatModelForCharacter(from, CHARACTER, find, thread)?.qualifiedName;
+      return ["off:written", "off:found"].map((chosen) => [chat(view, { model: chosen }), chat(offInConfig, { model: chosen })]);
+    });
+    expect(names).toEqual([["on:saved", "on:first"], ["on:saved", "on:first"]]);
+    for (const modelId of ["written", "found"]) {
+      await prefer(view, "character", `[selected]\nprovider = "off"\nmodel_id = "${modelId}"\n`);
+      expect(savedModelForCharacter(view, CHARACTER, find)?.qualifiedName).toBe("on:saved");
+      await prefer(view, "global", "");
+      expect([savedModelForCharacter(view, CHARACTER, find), resolveChatModelForCharacter(view, CHARACTER, find)?.qualifiedName]).toEqual([undefined, "on:second"]);
+      await prefer(view, "global", '[selected]\nprovider = "on"\nmodel_id = "saved"\n');
+    }
+  });
+
   test("in a thread is the thread's own model, with the thread's own effort over the character's", async () => {
     const view = await configured([...HIDDEN, "[chat]", 'model = "anthropic:claude-x"']);
     await prefer(view, "character", '[models."anthropic:claude-x"]\nreasoning_effort = "low"\n\n[models."relay:m"]\nreasoning_effort = "medium"\n');
@@ -326,13 +363,8 @@ describe("the model a character runs", () => {
       const resolved = resolveChatModelForCharacter(view, CHARACTER, find, thread);
       return [resolved?.qualifiedName, resolved?.reasoningEffort];
     };
-    const active = (thread?: ThreadChoice) => {
-      const { model: resolved, overlay } = resolveActiveModelAndOverlay(view, CHARACTER, find, thread);
-      return [resolved?.qualifiedName, overlay.reasoningEffort];
-    };
-    expect([chat(), chat({ effort: "high" }), chat({ model: "relay:m" }), chat({ model: "relay:m", effort: "max" }), active(), active({ effort: "high" }), active({ model: "relay:m", effort: "max" })]).toEqual([
+    expect([chat(), chat({ effort: "high" }), chat({ model: "relay:m" }), chat({ model: "relay:m", effort: "max" })]).toEqual([
       ["anthropic:claude-x", "low"], ["anthropic:claude-x", "high"], ["relay:m", "medium"], ["relay:m", "max"],
-      ["anthropic:claude-x", "low"], ["anthropic:claude-x", "high"], ["relay:m", "max"],
     ]);
   });
 
@@ -345,7 +377,7 @@ describe("the model a character runs", () => {
     recordContextSize(view.dirs.cache, "agy", "carbon", 1_048_576);
     recordContextSize(view.dirs.cache, "r", "m", 400_000);
     const sizes = [
-      resolveActiveModelAndOverlay(view, CHARACTER, find, { model: "agy:carbon" }).model,
+      resolveChatModelForCharacter(view, CHARACTER, find, { model: "agy:carbon" }),
       pinnedModel(view, "agy:carbon", find),
       resolveChatModelForCharacter(view, CHARACTER, find),
       pinnedModel(view, "r:m", find),
@@ -366,17 +398,21 @@ describe("the model a character runs", () => {
     expect(pinnedModel(view, "m", find)?.qualifiedName).toBe("relay:m");
   });
 
-  test("pinned by provider and id is made from that provider's settings when its found models can't be read, and only for a provider that is on", async () => {
+  test("pinned by provider and id, or first in the config, is made from its provider's settings and its own when its found models can't be read, and only for a provider that is on", async () => {
     const view = await configured([
-      "[providers.r]", 'sdk = "anthropic"', 'base_url = "https://relay.example"', 'api_key_env = "K"', "discover = true",
+      "[providers.r]", 'sdk = "anthropic"', 'base_url = "https://relay.example"', 'api_key_env = "K"', "discover = true", "max_output_tokens = 500",
       "[providers.off]", "enabled = false", 'api_key_env = "K"',
       '[providers.""]', 'api_key_env = "K"',
+      '[chat."r:claude-fable-5-2"]', "max_tool_rounds = 3",
     ]);
     await mkdir(cachePath(view.dirs.cache, "r"), { recursive: true });
     expect(pinnedModel(view, "r:m", find)).toEqual({
       name: "m", qualifiedName: "r:m", category: "chat", providerKey: "r", sdk: "anthropic", modelId: "m",
-      baseUrl: "https://relay.example", cacheTtl: "1h",
+      baseUrl: "https://relay.example", cacheTtl: "1h", maxOutputTokens: 500,
     });
+    expect([pinnedModel(view, "r:claude-fable-5-2[1m]", find), resolveChatModelForCharacter(view, CHARACTER, find)].map((made) => [made?.qualifiedName, made?.maxToolRounds, made?.maxOutputTokens])).toEqual([
+      ["r:claude-fable-5-2", 3, 500], ["r:claude-fable-5-2", 3, 500],
+    ]);
     expect([pinnedModel(view, "r:", find), pinnedModel(view, ":m", find), pinnedModel(view, "off:m", find)]).toEqual([undefined, undefined, undefined]);
   });
 });

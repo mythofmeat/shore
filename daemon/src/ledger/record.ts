@@ -25,7 +25,8 @@ import { CLAUDE_PLAN_REFRESH_MS, refreshClaudePlanLimits } from "./plan_limits.t
 import { AGY_PLAN_REFRESH_MS } from "./agy_plan_limits.ts";
 import { refreshAgyAccount } from "../llm/agy_account.ts";
 import { isBackgroundCall } from "./budget.ts";
-import type { CallContext, GenerateResponse, SidecarRequest, StreamEvent } from "../llm/types.ts";
+import type { CallContext, GenerateResponse, SidecarRequest, StopDetails, StreamEvent } from "../llm/types.ts";
+import { withStopDetails } from "../llm/types.ts";
 
 const ledgers = new Map<string, Ledger | null>();
 let nanoGptCacheDir: string | undefined;
@@ -147,6 +148,7 @@ interface Recorded {
   usage: Usage;
   timing: Timing;
   finish_reason: string;
+  stop_details?: StopDetails;
   call_type?: string;
   output_tokens_estimated?: boolean;
   error?: string;
@@ -200,6 +202,7 @@ function record(
     usage: call.usage,
     timing: call.timing,
     finish_reason: call.finish_reason,
+    ...withStopDetails(call.stop_details),
     thinking_enabled: req.sdk === "claude_agent" || req.sdk === "agy" || ctx.thinking_enabled,
     cache_ttl: ctx.cache_ttl,
     keepalive_window_secs: ctx.keepalive_window_secs,
@@ -208,6 +211,7 @@ function record(
     ...(call.output_tokens_estimated === true ? { output_tokens_estimated: true } : {}),
     ...(ctx.thinking_dropped === undefined ? {} : { thinking_dropped: ctx.thinking_dropped }),
     ...(ctx.attempt === undefined ? {} : { attempt: ctx.attempt }),
+    ...(ctx.trigger === undefined ? {} : { trigger: ctx.trigger }),
     ...(call.error === undefined ? {} : { error: call.error }),
   };
   const row = ledger.record(entry, () => new Date(), attempt?.id);
@@ -372,6 +376,7 @@ export async function* recordingStream(
           usage: event.usage,
           timing: event.timing,
           finish_reason: event.finish_reason,
+          ...withStopDetails(event.stop_details),
           call_type: event.continuation ? continuationOf(ctx.call_type) : ctx.call_type,
         }, attempt);
         attempt = undefined;
@@ -386,6 +391,7 @@ export async function* recordingStream(
             usage: event.usage,
             timing: event.timing,
             finish_reason: event.finish_reason,
+            ...withStopDetails(event.stop_details),
           }, attempt);
           attempt = undefined;
           recorded = true;
@@ -399,6 +405,7 @@ export async function* recordingStream(
           usage: useEstimate ? { ...seen, output_tokens: partial.usage.output_tokens } : seen,
           timing: event.timing,
           finish_reason: event.aborted === true ? "cancelled" : event.refused === true ? "refusal" : "error",
+          ...withStopDetails(event.stop_details),
           error: event.message,
           ...(useEstimate ? { output_tokens_estimated: true } : {}),
         }, attempt);
@@ -446,6 +453,7 @@ export function recordGenerate(
     usage: resp.usage,
     timing: resp.timing,
     finish_reason: resp.finish_reason,
+    ...withStopDetails(resp.stop_details),
   }, attempt);
 }
 

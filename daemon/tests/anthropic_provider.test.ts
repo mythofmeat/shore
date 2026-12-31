@@ -3,8 +3,10 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { AnthropicProvider } from "../src/llm/providers/anthropic.ts";
+import { genericToolLoopEvents } from "../src/llm/providers/generic_loop.ts";
 import { base64ImageDimensions } from "../src/llm/image_dimensions.ts";
 import type { SidecarRequest } from "../src/llm/types.ts";
+import type { ToolPhase } from "../src/tools/execute.ts";
 import { collect } from "./support/stream.ts";
 import { rejectionOf } from "./support/outcome.ts";
 import { sizedImage } from "./support/sized_image.ts";
@@ -135,6 +137,23 @@ describe("a streamed reply", () => {
     expect((refused as { status?: number }).status).toBe(529);
     expect(server.bodies).toHaveLength(1);
   });
+});
+
+test("why a reply was refused comes with it, streamed, fetched whole or in a tool loop, and a reply that wasn't refused has nothing to say", async () => {
+  const why = { type: "refusal", category: "cyber", explanation: "It could enable cyber harm.", recommended_model: null };
+  const refused = REPLY.flatMap((event) => event["type"] === "message_delta" ? [{ ...event, delta: { stop_reason: "refusal", stop_sequence: null, stop_details: why } }]
+    : String(event["type"]).startsWith("content_block") ? [] : [event]);
+  const server = fakeAnthropic(() => sse(refused));
+  const provider = new AnthropicProvider();
+  const phase: ToolPhase = { messages: [], recordTurn: () => {}, runTool: () => Promise.reject(new Error("no tool was called")) };
+  expect((await collect(provider.stream(request(server.url)))).at(-1)).toMatchObject({ type: "done", finish_reason: "refusal", stop_details: why });
+  expect(await provider.generate(request(server.url))).toMatchObject({ finish_reason: "refusal", stop_details: why });
+  expect((await collect(genericToolLoopEvents(provider, request(server.url), phase))).slice(-2)).toMatchObject([
+    { type: "call_complete", finish_reason: "refusal", stop_details: why }, { type: "done", finish_reason: "refusal", stop_details: why },
+  ]);
+  const plain = fakeAnthropic(() => sse(REPLY));
+  expect((await collect(provider.stream(request(plain.url)))).at(-1)).not.toHaveProperty("stop_details");
+  expect(await provider.generate(request(plain.url))).not.toHaveProperty("stop_details");
 });
 
 describe("a reply fetched whole", () => {

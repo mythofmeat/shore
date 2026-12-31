@@ -3,6 +3,7 @@ import { placed } from "./failure.ts";
 import { shoreLog } from "../log.ts";
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { resolve } from "node:path";
 
 import { compareByCodePoint } from "../util/sort.ts";
 import { webBinding } from "../web/policy.ts";
@@ -19,6 +20,7 @@ import {
   newUsageBudget,
 } from "./app.ts";
 import {
+  ENV_FILE,
   rustJoin,
   resolveShoreDirs,
   type Env,
@@ -109,7 +111,7 @@ function loadDotenv(
   target: Record<string, string | undefined>,
   onWarn: ConfigWarn,
 ): (() => void) | undefined {
-  const path = rustJoin(configDir, ".env");
+  const path = rustJoin(configDir, ENV_FILE);
   try {
     const candidate = prepareDotenv(path, target);
     return () => {
@@ -187,6 +189,7 @@ export function loadRawConfigTable(
     const includes = parsed.include;
     delete parsed.include;
     checkSource(parsed, path);
+    if (kind !== "parse_app") resolveFiles(parsed, path);
     if (includes !== undefined) parsed.include = includes;
     return parsed;
   };
@@ -289,6 +292,19 @@ export function mainConfigOnlySettings(overlay: TomlTable, providers: ProviderRe
   return found;
 }
 
+function resolveFiles(table: TomlTable, source: string): void {
+  const folder = resolve(parentOf(source));
+  const resolveIn = (section: TomlTable, keys: readonly string[]): void => {
+    for (const key of keys) {
+      const file = section[key];
+      if (typeof file === "string") section[key] = resolve(folder, file);
+    }
+  };
+  const texts = sectionTable(table.texts) ?? {};
+  resolveIn(texts, Object.keys(texts));
+  for (const part of (table.prompt ?? []) as TomlTable[]) resolveIn(part, ["file"]);
+}
+
 function checkSource(table: TomlTable, source: string): void {
   try {
     validateConfigSource(table, source);
@@ -376,6 +392,7 @@ export function loadCharacterConfig(
 
   const overlay = parseToml(readFileOrThrow(path), "parse_include", path);
   checkSource(overlay, path);
+  resolveFiles(overlay, path);
   const merged = structuredClone(global.rawTable ?? {});
   deepMerge(merged, overlay);
   const loaded = parseConfigTable(merged, global.dirs, onWarn, [...(global.files ?? []), path]);
@@ -602,16 +619,6 @@ function catalogHas(catalog: ModelCatalog, name: string): boolean {
     return false;
   }
   return true;
-}
-
-export function modelRefResolves(
-  catalog: ModelCatalog,
-  providers: ProviderRegistry,
-  name: string,
-): boolean {
-  if (catalogHas(catalog, name)) return true;
-  const providerKey = refProvider(name);
-  return providerKey === undefined ? false : providers.get(providerKey)?.enabled ?? false;
 }
 
 function warnOnUnresolvableModelRef(

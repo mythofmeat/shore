@@ -77,9 +77,11 @@ export function activitySection(screen: Screen, activity: unknown): string {
 
 export function remindersRow(reminders: readonly unknown[], now: Date): readonly [string, Tint] {
   if (reminders.length === 0) return ["none", "plain"];
-  const at = parseTimestamp(text(reminders[0], "at"));
+  const due = reminders.filter((reminder) => present(reminder, "wake_paused") === undefined);
+  const at = parseTimestamp(text(due[0], "at"));
   const next = at === undefined || at <= now ? "next due now" : `next in ${compactDuration(Math.trunc((at.getTime() - now.getTime()) / 1000))}`;
-  return [`${String(reminders.length)} ${DOT} ${next}`, "plain"];
+  const paused = reminders.length - due.length;
+  return [[String(reminders.length), ...(due.length === 0 ? [] : [next]), ...(paused === 0 ? [] : [`${String(paused)} paused`])].join(` ${DOT} `), "plain"];
 }
 
 export function remindersSection(screen: Screen, reminders: readonly unknown[], _character: string): string {
@@ -88,7 +90,7 @@ export function remindersSection(screen: Screen, reminders: readonly unknown[], 
   const rows = new Rows();
   for (const reminder of reminders) {
     const every = text(reminder, "every");
-    rows.add(`#${String(whole(reminder, "id"))}`, `${localTimestamp(text(reminder, "at"))}${every === "" ? "" : ` ${DOT} every ${every}`}`, { note: text(reminder, "note").split("\n")[0] ?? "" });
+    rows.add(`#${String(whole(reminder, "id"))}`, `${localTimestamp(text(reminder, "at"))}${every === "" ? "" : ` ${DOT} every ${every}`}${present(reminder, "wake_paused") === undefined ? "" : ` ${DOT} paused`}`, { note: text(reminder, "note").split("\n")[0] ?? "" });
   }
   return drawn + rows.drawn(screen);
 }
@@ -177,11 +179,13 @@ function halted(halt: unknown): string {
   return `keepalive halted for ${who}${reason === "" ? "" : `: ${reason}`}`;
 }
 
+const UNTIL_RESUMED = "model calls and reminders won’t run until `shore resume`";
+
 export function statusView(screen: Screen, data: unknown, character: string, now: Date): string {
   const name = character === "" ? text(data, "character") : character;
   const rows = new Rows();
   const since = field(data, "halted_since");
-  if (typeof since === "string") rows.add("stopped", `since ${localTimestamp(since)}: model calls and reminders paused until \`shore resume\``, { tone: "bad" });
+  if (typeof since === "string") rows.add("paused", `since ${localTimestamp(since)}: ${UNTIL_RESUMED}`, { tone: "bad" });
   const model = text(data, "active_model");
   rows.add("model", model === "" ? "(none set)" : model, { tone: model === "" ? "warn" : "plain" });
   rows.add("session", sessionLine(data));
@@ -244,7 +248,7 @@ export function statusSection(screen: Screen, data: unknown, name: string): stri
 export function haltText(data: unknown): string {
   if (field(data, "halted") !== true) return "Running: model calls and reminders enabled";
   const at = field(data, "since");
-  return `Stopped${typeof at === "string" ? ` since ${localTimestamp(at)}` : ""}: model calls and reminders paused until \`shore resume\``;
+  return `Paused${typeof at === "string" ? ` since ${localTimestamp(at)}` : ""}: ${UNTIL_RESUMED}`;
 }
 
 async function showStatus(invocation: Invocation): Promise<void> {

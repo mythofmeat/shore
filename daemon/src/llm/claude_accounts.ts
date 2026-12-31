@@ -1,7 +1,8 @@
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
+import { atomicWriteSync } from "../engine/atomic.ts";
 import type { ClaudePlanReading } from "../ledger/plan_limits.ts";
 import { shoreLog } from "../log.ts";
 
@@ -25,21 +26,35 @@ export interface ClaudeLoginSettings {
   logins: readonly ClaudeLoginEntry[];
 }
 
+const ACCOUNT_FILE = ".claude.json";
+export const CREDENTIALS = ".credentials.json";
+const PRIVATE = 0o600;
+
 export function claudeAccountsRoot(home: string = process.env.HOME ?? homedir()): string {
   return join(home, ".claude-accounts");
 }
 
-function signedInEmail(configDir: string): string | undefined {
+function claudeConfigIn(configDir: string): { oauthAccount?: { emailAddress?: unknown } } {
   try {
-    const config = JSON.parse(readFileSync(join(configDir, ".claude.json"), "utf8")) as { oauthAccount?: { emailAddress?: unknown } };
-    const email = config.oauthAccount?.emailAddress;
-    return typeof email === "string" && email !== "" ? email : undefined;
+    const config = JSON.parse(readFileSync(join(configDir, ACCOUNT_FILE), "utf8")) as unknown;
+    return typeof config === "object" && config !== null ? config : {};
   } catch {
-    return undefined;
+    return {};
   }
 }
 
-function isDirectory(path: string): boolean {
+function signedInEmail(configDir: string): string | undefined {
+  const email = claudeConfigIn(configDir).oauthAccount?.emailAddress;
+  return typeof email === "string" && email !== "" ? email : undefined;
+}
+
+export function renewClaudeSignIn(from: string, to: string): void {
+  const { oauthAccount } = claudeConfigIn(from);
+  atomicWriteSync(join(to, CREDENTIALS), readFileSync(join(from, CREDENTIALS), "utf8"), PRIVATE);
+  atomicWriteSync(join(to, ACCOUNT_FILE), JSON.stringify({ ...claudeConfigIn(to), oauthAccount }, null, 2), PRIVATE);
+}
+
+export function isDirectory(path: string): boolean {
   try {
     return statSync(path).isDirectory();
   } catch {
@@ -83,16 +98,16 @@ export function discoverClaudeAccounts(
       shoreLog.warn(`shore: ${configDir} and ${String(twin.configDir)} are both signed in as ${name}; using the first`);
       continue;
     }
-    found.set(name, { name, configDir, folder, ...(email === undefined ? {} : { email }) });
+    const missing = email === undefined && !existsSync(join(configDir, CREDENTIALS));
+    found.set(name, { name, configDir, folder, ...(email === undefined ? {} : { email }), ...(missing ? { missing } : {}) });
   }
-  const signedIn = found.size;
   for (const entry of entries) {
     const folder = loginFolderOf(entry);
     if (folder === undefined || found.has(entry.name) || [...found.values()].some((account) => account.folder === folder)) continue;
     found.set(entry.name, { name: entry.name, configDir: join(root, folder), folder, missing: true });
   }
   const accounts = [...found.values()];
-  if (signedIn === 0) accounts.push({ name: DEFAULT_CLAUDE_ACCOUNT });
+  if (accounts.every((account) => account.missing === true)) accounts.push({ name: DEFAULT_CLAUDE_ACCOUNT });
   return accounts.sort(byName);
 }
 

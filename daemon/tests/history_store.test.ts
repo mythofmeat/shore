@@ -258,11 +258,13 @@ test("chat logs show pictures in the user's wording of picture, embed_sent and e
   await archiveMain(dirs, [
     { ...message("u1", "the lamp"), images: [{ path: kept, name: "lamp.jpeg" }, { path: join(dirs.dataDir, "gone.png"), name: "gone.png" }] },
     {
-      ...message("a1", "mine ![[cat.png]] and ![[walk.mp4]] but not ![[lost.png]] or ![[lost.webm]]"),
+      ...message("a1", "mine ![[cat.png]], ![[purr.mp3]] and ![[walk.mp4]] but not ![[lost.png]], ![[lost.ogg]] or ![[lost.webm]]"),
       images: [
         { path: "/cache/cat.png", embed: "![[cat.png]]", name: "cat.png" },
+        { path: "/cache/purr.mp3", embed: "![[purr.mp3]]", name: "purr.mp3" },
         { path: "/cache/walk.mp4", embed: "![[walk.mp4]]", name: "walk.mp4" },
         { path: "", embed: "![[lost.png]]", problem: "no picture matches" },
+        { path: "", embed: "![[lost.ogg]]", problem: "no audio matches" },
         { path: "", embed: "![[lost.webm]]", problem: "no video matches" },
       ],
     },
@@ -270,8 +272,8 @@ test("chat logs show pictures in the user's wording of picture, embed_sent and e
   const config = join(dirs.dataDir, "config");
   await mkdir(config);
   await writeFile(join(config, "picture.md"), "(photo {{path}})\n");
-  await writeFile(join(config, "sent.md"), "(sent {{#if video}}clip{{else}}photo{{/if}} {{name}})\n");
-  await writeFile(join(config, "unsent.md"), "(missing {{#if video}}clip{{else}}photo{{/if}} {{name}})\n");
+  await writeFile(join(config, "sent.md"), "(sent {{#if audio}}song{{else}}{{#if video}}clip{{else}}photo{{/if}}{{/if}} {{name}})\n");
+  await writeFile(join(config, "unsent.md"), "(missing {{#if audio}}song{{else}}{{#if video}}clip{{else}}photo{{/if}}{{/if}} {{name}})\n");
   const using = (texts: Texts): Texts => {
     useCharacterTexts((character) => character === "ada" ? texts : new Texts());
     return texts;
@@ -279,12 +281,12 @@ test("chat logs show pictures in the user's wording of picture, embed_sent and e
   try {
     const theirs = using(new Texts({ picture: "picture.md", embed_sent: "sent.md", embed_not_sent: "unsent.md" }, config));
     const read = async (_texts: Texts) => (await chatLogRows<{ text: string }>(dirs.dataDir, "ada", "SELECT text FROM messages")).flatMap((row) => row.text.split("\n"));
-    expect(await read(theirs)).toEqual([`(photo ${kept})`, "(photo gone.png)", "the lamp", "mine (sent photo cat.png) and (sent clip walk.mp4) but not (missing photo lost.png) or (missing clip lost.webm)"]);
+    expect(await read(theirs)).toEqual([`(photo ${kept})`, "(photo gone.png)", "the lamp", "mine (sent photo cat.png), (sent song purr.mp3) and (sent clip walk.mp4) but not (missing photo lost.png), (missing song lost.ogg) or (missing clip lost.webm)"]);
 
     await writeFile(join(config, "picture.md"), "(snap {{path}})\n");
     const changed = using(new Texts({ picture: "picture.md", embed_sent: false, embed_not_sent: false }, config));
-    expect(await read(changed)).toEqual([`(snap ${kept})`, "(snap gone.png)", "the lamp", "mine  and  but not  or "]);
-    expect(await read(using(new Texts({ picture: false }, config)))).toEqual(["the lamp", "mine [picture: cat.png] and [video: walk.mp4] but not [picture not sent: lost.png] or [video not sent: lost.webm]"]);
+    expect(await read(changed)).toEqual([`(snap ${kept})`, "(snap gone.png)", "the lamp", "mine ,  and  but not ,  or "]);
+    expect(await read(using(new Texts({ picture: false }, config)))).toEqual(["the lamp", "mine [picture: cat.png], [audio: purr.mp3] and [video: walk.mp4] but not [picture not sent: lost.png], [audio not sent: lost.ogg] or [video not sent: lost.webm]"]);
   } finally {
     useCharacterTexts(() => new Texts());
   }
@@ -380,8 +382,9 @@ test("a sent picture is still shown while any archived message or response of th
   const reply = { ...message("a1", "look"), images: [picture("one.png")], alt_index: 0, alt_count: 2, alternatives: [{ content: "look", images: [picture("two.png")], content_blocks: [], timestamp: "2026-08-13T10:00:00+10:00" }, { content: "or", images: [], content_blocks: [], timestamp: "2026-08-13T10:00:00+10:00" }] };
   store.putSegment("ada/garden", 0, { file: HISTORY_DB_FILE, compacted_at: "2026-08-13T11:00:00+10:00" }, [reply]);
   store.putSegment("bo", 0, { file: HISTORY_DB_FILE, compacted_at: "2026-08-13T11:00:00+10:00" }, [{ ...message("a9", "mine"), images: [picture("three.png")] }]);
-  expect(["one.png", "two.png", "three.png", "four.png"].map((name) => store.imagesNamed("ada", name))).toEqual([true, true, false, false]);
-  expect(store.imagesNamed("bo", "three.png")).toBe(true);
+  const shown = { archiveKey: "ada/garden", segment: 0, msg_id: "a1" };
+  expect(["one.png", "two.png", "three.png", "four.png"].map((name) => store.messagesWithImage("ada", name))).toEqual([[shown], [shown], [], []]);
+  expect(store.messagesWithImage("bo", "three.png")).toEqual([{ archiveKey: "bo", segment: 0, msg_id: "a9" }]);
 });
 
 test("a database made before handovers gains a place for them, and keeps what it holds", () => {

@@ -2,6 +2,11 @@
   display: contents;
 }
 
+.kv-row:has(> dd > .switch) > * {
+  display: flex;
+  align-items: center;
+}
+
 .kv.tree {
   grid-template-columns: minmax(120px, max-content) 1fr;
   font-size: var(--text-sm);
@@ -307,9 +312,20 @@
 }
 
 .login-group + .login-group,
-.login-group + .login,
-.login + .login:not(li) {
+.login-group + .rows,
+.login + .login:not(li),
+.login + .wake-pause,
+.wake-pause + .login {
   margin-top: 18px;
+}
+
+.wake-pause .setting-control {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.shell[data-layout="mobile"] .wake-pause .setting-row {
+  padding: 14px 18px;
 }
 
 .login-group > .rows {
@@ -534,10 +550,16 @@ li.login + li.login {
   grid-column: 1 / -1;
 }
 
+.shell[data-layout="mobile"] .stacking td.wide {
+  grid-column: span 2;
+  overflow-wrap: anywhere;
+}
+
 .shell[data-layout="mobile"] .stacking td:not(:first-child)::before {
   content: attr(data-label);
   display: block;
   color: var(--text-3);
+  font-family: var(--font-ui);
   font-size: var(--text-xs);
 }
 

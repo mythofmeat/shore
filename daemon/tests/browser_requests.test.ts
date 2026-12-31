@@ -36,17 +36,17 @@ describe("attachments", () => {
     expect(() => checkAttachments([{ ...image(), mime_type: "x".repeat(MAX_MIME_TYPE_BYTES + 1) }])).toThrow("Attachment filename or media type is too long");
   });
 
-  test("of a message put back join the draft's own, as many as fit, sent ones first", () => {
+  test("of a message put back join the draft's own, sent ones first, and none is dropped even when they are more than a message can have", () => {
     const half = (kind: string, count: number) => Array.from({ length: count }, (_, index) => image(`${kind}${String(index)}`));
     const sent = { text: "sent words", images: half("s", MAX_ATTACHMENTS - 2) };
     const current = { text: "draft words", images: half("d", 3), extra: 7 };
     const restored = restoredDraft(sent, current);
-    expect(restored.content.text).toBe("sent words\n\ndraft words");
-    expect(restored.content.images.map((item) => item.filename)).toEqual([...sent.images.map((item) => item.filename), "d0", "d1"]);
-    expect(restored.dropped).toBe(1);
-    expect(restored.content.extra).toBe(7);
-    expect(restoredDraft({ text: "", images: [] }, { text: "draft", images: [] })).toEqual({ content: { text: "draft", images: [] }, dropped: 0 });
-    expect(restoredDraft({ text: "sent", images: [] }, { text: "", images: [] }).content.text).toBe("sent");
+    expect(restored.text).toBe("sent words\n\ndraft words");
+    expect(restored.images.map((item) => item.filename)).toEqual([...sent.images.map((item) => item.filename), "d0", "d1", "d2"]);
+    expect(restored.extra).toBe(7);
+    expect(() => checkAttachments(restored.images)).toThrow("Maximum 16 attachments allowed");
+    expect(restoredDraft({ text: "", images: [] }, { text: "draft", images: [] })).toEqual({ text: "draft", images: [] });
+    expect(restoredDraft({ text: "sent", images: [] }, { text: "", images: [] }).text).toBe("sent");
   });
 });
 

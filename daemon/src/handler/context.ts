@@ -6,7 +6,7 @@ import { shoreLog } from "../log.ts";
 import { MAIN_THREAD } from "../config/dirs.ts";
 import type { LoadedConfig } from "../config/loader.ts";
 import { resolveDisplayName } from "../config/app.ts";
-import { anyToolEnabled, promptPartsFor } from "../config/app.ts";
+import { anyToolEnabled, promptPartsFor, SHORE_PROMPT_PARTS, type PromptPart, type ShorePromptPart } from "../config/app.ts";
 import {
   modelNames,
   resolvedReasoningReplay,
@@ -35,11 +35,11 @@ import { buildRequestWithProviderKeys, type BuiltRequest } from "../llm/request.
 import { summarizesTextBeforeTools } from "../llm/claude_version.ts";
 import { imageTierForModel } from "../llm/image_tokens.ts";
 import { isHarness } from "../llm/harness.ts";
-import type { Sdk, SystemBlock, ToolDefinition, WireMessage } from "../llm/types.ts";
+import type { SystemBlock, ToolDefinition, WireMessage } from "../llm/types.ts";
 import { resultCharsFor, timeoutFor, toolLimitsFrom, type ToolLimitsView } from "../tools/dispatch.ts";
 import { toCredentialsEntry } from "../config/providers.ts";
 import { characterWorkspace } from "../tools/character_workspace.ts";
-import { assembleToolSurface, renderToolDefs, shellText, toolEnabled } from "../tools/registry.ts";
+import { assembleToolSurface, renderToolDefs, toolEnabled } from "../tools/registry.ts";
 import { buildLlmMessages, type SentMessage } from "./wire_messages.ts";
 import { Texts } from "../texts/texts.ts";
 import { lineChanges } from "../util/line_changes.ts";
@@ -74,6 +74,11 @@ async function configFile(config: LoadedConfig, file: string, setting: string): 
   }
 }
 
+function applies(part: ShorePromptPart, config: LoadedConfig, resolved: ResolvedModel): boolean {
+  if (part === "shell") return toolEnabled(config.app.tools, "bash");
+  return part !== "text_before_tools" || (anyToolEnabled(config.app) && summarizesTextBeforeTools(resolved.modelId));
+}
+
 async function promptSections(
   config: LoadedConfig,
   resolved: ResolvedModel,
@@ -82,7 +87,7 @@ async function promptSections(
   if (config.app.prompt.length === 0) {
     throw new Error("the config has no [[prompt]] list, so there is no system prompt: add [[prompt]] parts to config.toml");
   }
-  return await Promise.all(promptPartsFor(config.app.prompt, modelNames(resolved)).map(async (part): Promise<PromptSection> => {
+  return await Promise.all(promptPartsFor(config.app.prompt, modelNames(resolved)).filter((part) => !("shore" in part) || applies(part.shore, config, resolved)).map(async (part): Promise<PromptSection> => {
     if ("file" in part) return { label: part.file, text: await configFile(config, part.file, `prompt file "${part.file}"`), template: true };
     if ("workspace" in part) return { label: part.workspace, text: await workspaceFile(part.workspace), template: false };
     return { shore: part.shore };
@@ -118,7 +123,7 @@ export async function loadThreadSystem(params: ThreadSystemParams): Promise<Asse
   return keptPromptIn(snapshot, params.resolved)?.parts ?? await snapshotSystem(params, snapshot);
 }
 
-async function snapshotSystem(params: ThreadSystemParams, snapshot: ReadonlyMap<string, string>, written?: string): Promise<AssembledPrompt["system"]> {
+async function snapshotSystem(params: ThreadSystemParams, snapshot: ReadonlyMap<string, string>): Promise<AssembledPrompt["system"]> {
   const { character, characterDataDir, config, resolved, thread } = params;
   const workspace = characterWorkspace(config, character);
   const texts = Texts.of(config);
@@ -126,13 +131,16 @@ async function snapshotSystem(params: ThreadSystemParams, snapshot: ReadonlyMap<
   const sections = await promptSections(config, resolved, async (path) => hasSnapshot
     ? nonBlank(snapshot.get(path))
     : await loadPromptFile(characterDataDir, workspace, path, thread));
-  const prompt = await threadPrompt(characterDataDir, thread, snapshot, async (pins) => await loadThreadPins(texts, characterDataDir, workspace, pins, snapshot, false), written);
-  return buildSystemBlocks({ thread: prompt, character_name: character, display_name: resolveDisplayName(config.app.chat), sections, has_bash: toolEnabled(config.app.tools, "bash"), texts });
+  const prompt = await threadPrompt(characterDataDir, thread, snapshot, async (pins) => await loadThreadPins(texts, characterDataDir, workspace, pins, snapshot, false));
+  return buildSystemBlocks({ thread: prompt, character_name: character, display_name: resolveDisplayName(config.app.chat), sections, texts });
+}
+
+function contentsOf(parts: readonly PromptPartText[]): Map<string, string> {
+  return new Map(parts.map(({ label, content }) => [label, content]));
 }
 
 function changesBetween(before: readonly PromptPartText[], after: readonly PromptPartText[], labels: ReadonlySet<string>): string {
-  const old = new Map(before.map(({ label, content }) => [label, content]));
-  const now = new Map(after.map(({ label, content }) => [label, content]));
+  const [old, now] = [contentsOf(before), contentsOf(after)];
   return [...labels].flatMap((label) => {
     const changes = lineChanges(old.get(label) ?? "", now.get(label) ?? "");
     return changes === undefined ? [] : [`${label}:\n${changes}`];
@@ -146,9 +154,9 @@ export async function tellPromptChanges(params: ThreadSystemParams & { messages:
   const lastNote = messages.findLast((message) => message.prompt_changes !== undefined)?.prompt_changes;
   const before = kept.told !== undefined && kept.told.note === lastNote ? kept.told.parts : kept.parts;
   await applyDeferredEdits(characterDataDir, characterWorkspace(config, character), thread, true);
-  const parts = await snapshotSystem(params, readPromptSnapshot(characterDataDir, thread), kept.written);
-  const refreshed = new Set(config.app.prompt.flatMap((part) => "file" in part ? [] : ["workspace" in part ? part.workspace : part.shore]));
-  const changes = changesBetween(before, parts, refreshed);
+  const parts = await snapshotSystem(params, readPromptSnapshot(characterDataDir, thread));
+  const told = new Set(config.app.prompt.flatMap((part) => "workspace" in part ? [part.workspace] : "shore" in part && part.shore === "project" ? [part.shore] : []));
+  const changes = changesBetween(before, parts, told);
   const note = changes === "" ? undefined : Texts.of(config).render("prompt_changes", { changes });
   if (note === undefined) return { kept: true };
   keepPrompt(characterDataDir, thread, resolved, { ...kept, told: { note, parts } });
@@ -159,7 +167,16 @@ export interface ThreadPromptPreview {
   kept: boolean;
   system: AssembledPrompt["system"];
   changed: ReadonlySet<string>;
+  editedFiles: readonly string[];
   pins: PinPreview[];
+}
+
+function editedFiles(before: ReadonlyMap<string, string>, now: ReadonlyMap<string, string>, parts: readonly PromptPart[]): string[] {
+  const forSomeModels = new Set(parts.filter((part) => part.model !== undefined).map((part) => "file" in part ? part.file : "workspace" in part ? part.workspace : part.shore));
+  return [...new Set([...before.keys(), ...now.keys()])].filter((label) =>
+    before.get(label) !== now.get(label)
+    && !(SHORE_PROMPT_PARTS as readonly string[]).includes(label)
+    && ((before.has(label) && now.has(label)) || !forSomeModels.has(label)));
 }
 
 export async function previewThreadPrompt(params: {
@@ -189,14 +206,26 @@ export async function previewThreadPrompt(params: {
     async (pins) => await previewThreadPins(texts, characterDataDir, workspace, thread, pins, refreshing),
     kept?.written,
   );
-  const system = buildSystemBlocks({ thread: prompt, character_name: character, display_name: resolveDisplayName(config.app.chat), sections, has_bash: toolEnabled(config.app.tools, "bash"), texts });
-  if (kept === undefined) return { kept: keepsItsPrompt(params.resolved), system, changed, pins: prompt.pins };
-  const now = new Map(system.map(({ label, content }) => [label, content]));
-  return { kept: true, system: kept.parts, changed: new Set(kept.parts.flatMap(({ label, content }) => now.get(label) === content ? [] : [label])), pins: prompt.pins };
+  const system = buildSystemBlocks({ thread: prompt, character_name: character, display_name: resolveDisplayName(config.app.chat), sections, texts });
+  if (kept === undefined) {
+    const labels = new Set(sections.flatMap((section) => "label" in section ? section.label : []));
+    return { kept: keepsItsPrompt(params.resolved), system, changed, editedFiles: [...labels].filter((label) => changed.has(label)), pins: prompt.pins };
+  }
+  const [before, now] = [contentsOf(kept.parts), contentsOf(system)];
+  return {
+    kept: true, system: kept.parts,
+    changed: new Set([...before].flatMap(([label, content]) => now.get(label) === content ? [] : [label])),
+    editedFiles: editedFiles(before, now, config.app.prompt),
+    pins: prompt.pins,
+  };
 }
 
-function withShellLimits(sdk: Sdk, defs: ToolDefinition[], limits: ToolLimitsView): ToolDefinition[] {
-  if (!isHarness(sdk)) return defs;
+function harnessRunsBash(config: LoadedConfig, resolved: Pick<ResolvedModel, "sdk" | "providerKey">): boolean {
+  return isHarness(resolved.sdk) && config.providers.get(resolved.providerKey)?.shoreBash !== true;
+}
+
+function withBashRunner(defs: ToolDefinition[], harnessRuns: boolean, limits: ToolLimitsView): ToolDefinition[] {
+  if (!harnessRuns) return defs.map((def) => def.name === "bash" ? { ...def, shore_runs: true } : def);
   const timeout = timeoutFor(limits, "bash");
   const chars = resultCharsFor(limits, "bash");
   return defs.map((def) => def.name !== "bash" ? def : {
@@ -262,7 +291,6 @@ export async function prepareChatContext(
     max_output_tokens: resolved.maxOutputTokens,
     user_timestamp_mode: config.app.chat.user_timestamps,
     image_tier: imageTierForModel(resolved.modelId),
-    has_bash: toolEnabled(config.app.tools, "bash"),
     texts,
   };
   const prompt =
@@ -272,29 +300,20 @@ export async function prepareChatContext(
 
   const toolsAvailable = anyToolEnabled(config.app) || mcpToolDefs.length > 0;
 
-  const { messages: llmMessages, system: built, sent } = await buildLlmMessages(prompt, texts);
-  const shell = isHarness(resolved.sdk) && toolEnabled(config.app.tools, "bash")
-    ? shellText(texts, { user: displayName, char: character })
-    : undefined;
-  const beforeTools = toolsAvailable && summarizesTextBeforeTools(resolved.modelId)
-    ? texts.render("text_before_tools", { user: displayName })
-    : undefined;
-  const extra = kept?.extra ?? [
-    ...(shell === undefined ? [] : [{ text: shell, label: "shell" }]),
-    ...(beforeTools === undefined ? [] : [{ text: beforeTools, label: "text_before_tools" }]),
-  ];
-  const system = [...built, ...extra];
+  const { messages: llmMessages, system, sent } = await buildLlmMessages(prompt, texts);
+  const harnessRuns = harnessRunsBash(config, resolved);
   if (shown !== undefined && hasSnapshot && keepsItsPrompt(resolved)) {
     try {
-      keepPrompt(characterDataDir, thread, resolved, { written: shown.overview.written, parts: prompt.system, extra });
+      keepPrompt(characterDataDir, thread, resolved, { written: shown.overview.written, parts: prompt.system });
     } catch (e) {
       shoreLog.warn(`shore: could not keep the prompt of ${character}/${thread}: ${String(e)}`);
     }
   }
 
+  const ownDefs = renderToolDefs(texts, config.app.tools, character, displayName);
   const toolDefs = toolsAvailable
     ? assembleToolSurface(
-        withShellLimits(resolved.sdk, renderToolDefs(texts, config.app.tools, character, displayName), toolLimitsFrom(config.app.tools)),
+        isHarness(resolved.sdk) ? withBashRunner(ownDefs, harnessRuns, toolLimitsFrom(config.app.tools)) : ownDefs,
         mcpToolDefs,
       )
     : undefined;

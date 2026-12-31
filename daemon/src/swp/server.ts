@@ -2,6 +2,7 @@ import { OutboundQueue, type QueueLimits } from "./outbound.ts";
 import { contentForClient } from "./content_projection.ts";
 import { HistoryMediaDelivery } from "./history_media.ts";
 import { abortRejection } from "../llm/abort.ts";
+import { describeError } from "../llm/errors.ts";
 
 import type { ClientMessage } from "../protocol/client";
 import type { ServerMessage } from "../protocol/server";
@@ -170,8 +171,8 @@ export class Server {
 
   async selection(character: string | null | undefined, thread: string | undefined): Promise<Selection & { readonly characters: readonly CharacterInfo[] }> {
     const provider = this.#handshake ?? DEFAULT_HANDSHAKE;
-    const { characters } = await provider.hello();
-    const resolved = character === null ? null : resolveHandshakeCharacter(character ?? null, characters);
+    const { characters, selected } = await provider.hello();
+    const resolved = character === null ? null : resolveHandshakeCharacter(character ?? selected ?? null, characters);
     return { characters, ...await provider.select(resolved, thread ?? null) };
   }
 
@@ -193,7 +194,11 @@ export class Server {
     const provider = this.#handshake ?? DEFAULT_HANDSHAKE;
     const hello = await whileAttached(provider.hello(), signal);
     const character = options.character === null ? null : resolveHandshakeCharacter(options.character ?? null, hello.characters);
-    const history = options.history === false ? undefined : await whileAttached(provider.history(character, options.thread ?? null), signal);
+    let unopened: string | undefined;
+    const history = options.history === false ? undefined : await whileAttached(provider.history(character, options.thread ?? null).catch(async (error: unknown) => {
+      unopened = describeError(error);
+      return await provider.history(null, null);
+    }), signal);
     const selection = history === undefined
       ? await whileAttached(provider.select(character, options.thread ?? null), signal)
       : { character: history.selectedCharacter, thread: history.selectedThread };
@@ -209,7 +214,7 @@ export class Server {
       clientName: options.clientName,
       capabilities,
       ...(options.owner === undefined ? {} : { owner: options.owner }),
-      character: selection.character,
+      character: selection.character ?? (history === undefined ? options.character ?? null : null),
       thread: selection.thread,
     };
 
@@ -246,6 +251,7 @@ export class Server {
     });
     signal.addEventListener("abort", aborted);
     if (history !== undefined) deliver(historyMessage(history), true);
+    if (unopened !== undefined) deliver({ type: "error", code: "invalid_request", message: unopened });
 
     if (subscription !== undefined) void (async () => {
       for (let result = await subscription.recv(); result.kind !== "closed"; result = await subscription.recv()) {

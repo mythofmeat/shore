@@ -3,19 +3,22 @@ import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 import { configCheck, type ConfigRuntime } from "../src/commands/config.ts";
-import { loadCharacterConfig, loadConfig } from "../src/config/loader.ts";
+import { DEFAULT_CONFIG_TOML, loadCharacterConfig, loadConfig } from "../src/config/loader.ts";
+import { cachePath } from "../src/llm/discovery.ts";
+import { outcomeOf } from "./support/outcome.ts";
 import { testTmp } from "./support/tmp.ts";
 
 const NO_MODELS = "No chat models configured. Add a [providers.*] entry and set chat.model to a provider:model_id.";
 const NO_DEFAULT = "No default model set. First chat model will be used.";
 
-async function checked(toml: string, env: Record<string, string> = {}) {
+async function checked(toml: string, env: Record<string, string> = {}, prepare?: (cache: string) => Promise<unknown>) {
   const root = await mkdtemp(testTmp("shore-config-check-"));
   const configPath = join(root, "config", "config.toml");
   await mkdir(dirname(configPath), { recursive: true });
   await writeFile(configPath, toml);
   const dirs = { XDG_CONFIG_HOME: root, XDG_DATA_HOME: join(root, "data"), XDG_CACHE_HOME: join(root, "cache"), XDG_RUNTIME_DIR: join(root, "run") };
   const config = loadConfig(configPath, { env: dirs, onWarn: () => {} });
+  await prepare?.(config.dirs.cache);
   const runtime: ConfigRuntime = { adoptGlobalConfig: () => {}, notifyPromptSnapshotRefreshed: () => {} };
   const report = configCheck({ config, configPath, characterName: undefined, activeModel: undefined, runtime }, env);
   expect([report.config_dir, report.data_dir, report.cache_dir]).toEqual([config.dirs.config, config.dirs.data, config.dirs.cache]);
@@ -33,7 +36,7 @@ test("a config with no models and no providers is not valid, and says so", async
 
 test("a provider with no models listed gets its models from discovery, and a default model on it is found", async () => {
   expect(await checked(ANTHROPIC)).toEqual({ valid: true, warnings: [], info: ["1 provider(s) configured; models come from discovery"], chat_models: 0, providers: 1 });
-  expect(await checked(`${DEFAULT}${ANTHROPIC}`)).toEqual({
+  expect(await checked(`${DEFAULT}${ANTHROPIC}`, { K: "key" })).toEqual({
     valid: true, warnings: [], info: ["1 provider(s) configured; models come from discovery", "Default model: anthropic:claude-x"], chat_models: 0, providers: 1,
   });
 });
@@ -49,7 +52,23 @@ test("a model whose key isn't set is named with the keys it could use, stored or
   expect((await checked(`${DEFAULT}${ANTHROPIC}${MODEL}`)).warnings).toEqual(["API key $K not set (needed by model anthropic:claude-x)"]);
   const keys = '[providers.anthropic]\n[[providers.anthropic.keys]]\nname = "work"\n[[providers.anthropic.keys]]\nname = "home"\napi_key_env = "H"\n';
   expect((await checked(`${DEFAULT}${keys}${MODEL}`)).warnings).toEqual(['API key stored key "work", $H not set (needed by model anthropic:claude-x)']);
-  expect((await checked(`${DEFAULT}[providers.anthropic]\nenabled = false\n${MODEL}`)).warnings).toEqual(["Provider 'anthropic' has no enabled keys (needed by model anthropic:claude-x)"]);
+  expect((await checked(`${DEFAULT}[providers.anthropic]\nenabled = false\n${MODEL}`)).warnings).toEqual([
+    'Default model "anthropic:claude-x" not found in catalog', "Provider 'anthropic' has no enabled keys (needed by model anthropic:claude-x)",
+  ]);
+});
+
+test("the default model's key is looked for whether or not the model has a table, and is named once", async () => {
+  const NOT_SET = "API key $ANTHROPIC_API_KEY not set (needed by model anthropic:claude-opus-4-8)";
+  expect(await checked(DEFAULT_CONFIG_TOML)).toMatchObject({ valid: false, warnings: [NOT_SET] });
+  expect(await checked(DEFAULT_CONFIG_TOML, { ANTHROPIC_API_KEY: "key" })).toMatchObject({ valid: true, warnings: [] });
+  expect((await checked(`${DEFAULT_CONFIG_TOML}[chat."anthropic:claude-opus-4-8"]\nmax_output_tokens = 4000\n`)).warnings).toEqual([NOT_SET]);
+  expect((await checked('[chat]\nmodel = "sub:opus"\n[providers.sub]\nsdk = "claude_agent"\n')).warnings).toEqual([]);
+  expect(await checked('[chat]\nmodel = "sub:opus"\n[providers.sub]\nsdk = "claude_agent"\ndiscover = true\nignore_models = ["*"]\n')).toMatchObject({ warnings: [], info: [expect.anything(), "Default model: sub:opus"] });
+});
+
+test("a provider's model list that can't be read is what is wrong, and not that the default model isn't there", async () => {
+  const unreadable = async (cache: string) => await mkdir(cachePath(cache, "anthropic"), { recursive: true });
+  expect(await outcomeOf(checked(`${DEFAULT}${ANTHROPIC}discover = true\n`, { K: "key" }, unreadable))).toThrow("EISDIR");
 });
 
 test("a model on a subscription needs no key", async () => {
@@ -77,18 +96,25 @@ test("a default model the catalog lacks is found by the provider named before it
     .toEqual(["Default model: x:claude-x", DISCOVERY, DISCOVERY, DISCOVERY, DISCOVERY]);
 });
 
-test("a character's config that sets what only the main config can is named, with each such setting", async () => {
+test("every character's own config is looked at, whichever character is asked for: one that sets what only the main config can is named with each such setting, and one that can't be read with why", async () => {
   const root = await mkdtemp(testTmp("shore-config-check-"));
   const configPath = join(root, "config", "config.toml");
-  await mkdir(join(root, "config", "characters", "ada"), { recursive: true });
+  const own = (name: string) => join(root, "config", "characters", name, "config.toml");
+  for (const [name, toml] of [["ada", '[daemon.web]\nbind_addr = "127.0.0.1:1"\n[mcp.notes]\ncommand = "notes"\n'], ["bo", '[chat]\nmodle = "x"\n'], ["cy", '[chat]\nmax_retries = 1\n']] as const) {
+    await mkdir(dirname(own(name)), { recursive: true });
+    await writeFile(own(name), toml);
+  }
+  await mkdir(join(root, "config", "characters", "dee"));
   await writeFile(configPath, ANTHROPIC);
-  await writeFile(join(root, "config", "characters", "ada", "config.toml"), '[daemon.web]\nbind_addr = "127.0.0.1:1"\n[mcp.notes]\ncommand = "notes"\n');
   const dirs = { XDG_CONFIG_HOME: root, XDG_DATA_HOME: join(root, "data"), XDG_CACHE_HOME: join(root, "cache"), XDG_RUNTIME_DIR: join(root, "run") };
   const global = loadConfig(configPath, { env: dirs, onWarn: () => {} });
-  const config = loadCharacterConfig(global, "ada", () => {}) ?? global;
-  const runtime: ConfigRuntime = { adoptGlobalConfig: () => {}, notifyPromptSnapshotRefreshed: () => {} };
-  const report = configCheck({ config, configPath, characterName: "ada", activeModel: undefined, runtime }, {});
-  expect([report.valid, report.warnings]).toEqual([false, [
-    `${join(root, "config", "characters", "ada", "config.toml")} sets daemon.web.bind_addr, which only the main config.toml can set, so there it does nothing`,
-  ]]);
+  const runtime: ConfigRuntime = { adoptGlobalConfig: () => {}, notifyPromptSnapshotRefreshed: () => {}, globalConfig: () => global };
+  for (const characterName of ["ada", "cy", undefined]) {
+    const config = characterName === undefined ? global : loadCharacterConfig(global, characterName, () => {}) ?? global;
+    const report = configCheck({ config, configPath, characterName, activeModel: undefined, runtime }, {});
+    expect([report.valid, report.warnings.length]).toEqual([false, 2]);
+    expect(report.warnings[0]).toBe(`${own("ada")} sets daemon.web.bind_addr, which only the main config.toml can set, so there it does nothing`);
+    expect(report.warnings[1]).toStartWith(`invalid config for character "bo": `);
+    expect(report.warnings[1]).toContain("unknown field `chat.modle`");
+  }
 });

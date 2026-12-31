@@ -21,7 +21,7 @@ import type { KeepalivePingContext } from "./keepalive.ts";
 import type { RunToolContext } from "./run_tool.ts";
 
 import type { ThreadNamer, ThreadReads, ThreadRegistry } from "./threads.ts";
-import { commandOperations, isRegisteredOperation, runRegisteredOperation } from "./registry.ts";
+import { commandOperations, isRegisteredOperation, needsCharacter, runRegisteredOperation } from "./registry.ts";
 import type { HistoryIndexSource } from "./history_index.ts";
 import type { McpServerStatus } from "../tools/mcp_registry.ts";
 import type { ArchiveContext } from "./archive.ts";
@@ -86,13 +86,8 @@ export function runCharacterlessCommand(
   deps: CommandDeps,
   cmd: Command,
 ): unknown {
-  if (isRegisteredOperation(cmd.name)) {
-    if (!["global", "optional_character"].includes(commandOperations[cmd.name].presentation.scope)) {
-      throw invalidRequest(`Command '${cmd.name}' requires a character`);
-    }
-    return runRegisteredOperation(cmd.name, { session, deps }, cmd.args);
-  }
-  throw invalidRequest(`Command '${cmd.name}' requires a character`);
+  if (!isRegisteredOperation(cmd.name) || needsCharacter(cmd.name, cmd.args)) throw invalidRequest(`Command '${cmd.name}' requires a character`);
+  return runRegisteredOperation(cmd.name, { session, deps }, cmd.args);
 }
 
 export function isCharacterless(name: string): boolean {

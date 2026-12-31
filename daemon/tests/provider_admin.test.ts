@@ -10,6 +10,7 @@ import {
 } from "../src/commands/provider_admin.ts";
 import { loadConfig } from "../src/config/loader.ts";
 import { characterPreferencesPath, emptyPreferences, globalPreferencesPath, saveCharacterPreferences, saveGlobalPreferences } from "../src/config/preferences.ts";
+import { writeProjects, type ProjectRecord } from "../src/engine/projects.ts";
 import { closeLedgers } from "../src/ledger/record.ts";
 import { Ledger } from "../src/ledger/store.ts";
 import { toCredentialsEntry } from "../src/config/providers.ts";
@@ -363,6 +364,19 @@ describe("keys", () => {
     expect(secretStoreFor(rejecting.session.config.dirs.data).get("openrouter", "work")).toBe(SECRET);
   });
 
+  test("a key isn't added or replaced while its provider can't be reached to check it, unless the check is skipped", async () => {
+    const w = await world("[providers.openrouter]\n", { answer: () => { throw new Error("connection reset"); } });
+    const add = async (more: { no_check?: boolean } = {}) => (await addCredential(w.ctx, { provider: "openrouter", name: "work", secret: SECRET, ...more })).message;
+    const replace = async (more: { no_check?: boolean } = {}) => (await updateCredential(w.ctx, { provider: "openrouter", credential: "work", secret: `${SECRET}2`, ...more })).message;
+    const stored = () => secretStoreFor(w.session.config.dirs.data).get("openrouter", "work");
+    expect(await outcomeOf(add())).toThrow("check failed: connection reset; key not saved. Pass --no-check to save without validating.");
+    expect(stored()).toBeUndefined();
+    await add({ no_check: true });
+    expect(await outcomeOf(replace())).toThrow("check failed: connection reset; key not replaced. Pass --no-check to replace without validating.");
+    expect(stored()).toBe(SECRET);
+    expect([await replace({ no_check: true }), stored()]).toEqual(['openrouter key "work": key replaced (…XYZ2) · not checked', `${SECRET}2`]);
+  });
+
   test("a spend limit is a budget for that key alone, and stays out of the reported budgets", async () => {
     const w = await world("[providers.openrouter]\ndiscover = true\n");
     await addCredential(w.ctx, { provider: "openrouter", name: "work", secret: SECRET, no_check: true });
@@ -492,7 +506,7 @@ describe("removing providers", () => {
     expect(() => removeProvider(w.ctx, { provider: "openrouter" })).toThrow("chat.model (openrouter:anthropic/claude)");
   });
 
-  test("what uses a provider is every config, character overlay, character's pick, live thread and default pick that names it, each once, and anything that can't be read", async () => {
+  test("what uses a provider is every config, character overlay, character's pick, live project or thread and default pick that names it, each once, and anything that can't be read", async () => {
     const w = await world('[chat]\nmodel = "x:y"\n\n[wakes]\nmodel = "openrouter:t"\n\n[providers.openrouter]\ndiscover = true\n');
     const configDir = w.session.config.dirs.config;
     const data = w.session.config.dirs.data;
@@ -515,10 +529,16 @@ describe("removing providers", () => {
       dee: [{ id: "ring", chat_model: "openrouter:r" }],
     };
     const ctx = { ...w.ctx, threads: { listThreads: (character: string) => threads[character] ?? [] } };
+    const project = (name: string, more: Partial<ProjectRecord> = {}): ProjectRecord => ({ id: name.toLowerCase(), name, created_at: "2026-11-27T10:00:00Z", created_by: "user", history: [], ...more });
+    writeProjects(data, "ada", { version: 1, projects: [
+      project("House", { chat_model: "openrouter:h" }), project("Roof", { chat_model: "deepseek:chat" }), project("Garden"),
+      project("Shed", { chat_model: "openrouter:s", archived: "2026-11-27T10:00:00Z" }),
+    ] });
 
     expect(providerUsers(ctx, "openrouter")).toEqual([
       "ada's chat.model (openrouter:a)",
       "ada's model (openrouter:m)",
+      "ada's project House (openrouter:h)",
       "ada's thread story (openrouter:s)",
       "cy's config (unreadable)",
       "cy's thread lamp (openrouter:c)",
@@ -647,14 +667,14 @@ describe("adding and changing providers", () => {
     expect(providerDetail(w.ctx, { provider: "agy" }).credentials).toEqual([{ ...row, standing: "not_checked", detail: null, checked_at: null, windows: [] }]);
     expect(await shown(account)).toEqual([{
       ...row, standing: "works", detail: null, checked_at: "2026-12-07T09:00:00+00:00",
-      windows: [{ window: "Gemini Models weekly limit", label: "Gemini Models weekly limit", percent_used: 0.23, resets_at: "2026-12-14T04:39:11Z" }],
+      windows: [{ window: "agy Gemini Models weekly limit", label: "Gemini Models weekly limit", percent_used: 0.23, resets_at: "2026-12-14T04:39:11Z" }],
     }]);
     expect(await shown({ signedIn: false, detail: AGY_SIGNED_OUT, limits: [] })).toStrictEqual([{ ...row, standing: "signed_out", detail: AGY_SIGNED_OUT, checked_at: "2026-12-07T09:00:00+00:00", windows: [], login_command: "shore provider auth login agy" }]);
     expect(await shown({ signedIn: undefined, detail: "`agy usage` failed: exit code 2", limits: [] })).toEqual([{ ...row, standing: "not_checked", detail: "`agy usage` failed: exit code 2", checked_at: "2026-12-07T09:00:00+00:00", windows: [] }]);
     const spent = await shown({ signedIn: true, detail: "", limits: [{ group: "Gemini Models", label: "5-Hour Limit", percentLeft: 1, resetsAt: undefined }, { group: "", label: "Weekly REMAINING", percentLeft: 0, resetsAt: undefined }] });
     expect(spent.map((credential) => [credential.standing, credential.windows])).toEqual([["over_quota", [
-      { window: "Gemini Models 5-hour limit", label: "Gemini Models 5-hour limit", percent_used: 0.99, resets_at: null },
-      { window: "weekly", label: "weekly", percent_used: 1, resets_at: null },
+      { window: "agy Gemini Models 5-hour limit", label: "Gemini Models 5-hour limit", percent_used: 0.99, resets_at: null },
+      { window: "agy  weekly limit", label: "weekly", percent_used: 1, resets_at: null },
     ]]]);
     expect((await shown({ signedIn: true, detail: "", limits: [{ group: "Gemini Models", label: "Weekly Limit Remaining", percentLeft: 1, resetsAt: undefined }] }))[0]?.standing).toBe("works");
     expect(providerDetail(w.ctx, { provider: "local" }).credentials.map((credential) => [credential.name, credential.kind, credential.standing, credential.windows])).toEqual([["none", "none", "not_checked", []]]);
@@ -750,6 +770,23 @@ describe("adding and changing providers", () => {
     expect(await written()).toContain("max_output_tokens = 4096");
     expect(change({ setting: "max-output-tokens", value: null })).toBe("local: max-output-tokens cleared");
     expect(await written()).not.toContain("max_output_tokens");
+  });
+
+  test("a provider on Claude Code or agy says whose bash it uses and can be told to use Shore's, each on its own, and any other provider refuses the setting", async () => {
+    const w = await world('[providers.agy]\n[providers.claude_agent]\n[providers.local]\nsdk = "openai"\nbase_url = "http://127.0.0.1:9/v1"\n');
+    const said = (named: string, shore_bash: boolean) => {
+      const { message, provider: status } = updateProvider(w.ctx, { provider: named, shore_bash });
+      return [message, status.shore_bash];
+    };
+    const before = await readFile(w.configPath, "utf8");
+    expect(() => said("local", true)).toThrow("local always uses Shore's bash; shore_bash is not applicable");
+    expect(await readFile(w.configPath, "utf8")).toBe(before);
+    expect(updateProvider(w.ctx, { provider: "local", discover: false }).provider).not.toHaveProperty("shore_bash");
+    expect(updateProvider(w.ctx, { provider: "claude_agent", discover: false }).provider.shore_bash).toBe(false);
+    expect(said("agy", true)).toEqual(["agy: using Shore's bash", true]);
+    expect(await readFile(w.configPath, "utf8")).toContain("[providers.agy]\nshore_bash = true");
+    expect(updateProvider(w.ctx, { provider: "claude_agent", discover: false }).provider.shore_bash).toBe(false);
+    expect(said("agy", false)).toEqual(["agy: using its own bash", false]);
   });
 
   test("a provider's sdk and address go back to their defaults when cleared", async () => {

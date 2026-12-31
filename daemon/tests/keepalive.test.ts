@@ -14,16 +14,20 @@ import {
   pingLandedCold,
   prefixFingerprint,
   prefixIsStale,
+  promptFingerprint,
   startKeepaliveTimer,
   takesPings,
   type KeepaliveEvent,
   type KeepalivePrefix,
+  type KeepaliveServiceOptions,
   type PingNowOutcome,
 } from "../src/cache/keepalive.ts";
 import { CacheKeepalive } from "../src/cache/schedule.ts";
 import type { PlanLimitsConfig } from "../src/config/app.ts";
 import { configureClaudePlanLimits } from "../src/ledger/plan_limits.ts";
 import { closeLedgers, setCallObserver } from "../src/ledger/record.ts";
+import { ASIDE_CALL_TYPE } from "../src/llm/aside.ts";
+import { shoreLog } from "../src/log.ts";
 import { freshLedger, openLedger } from "./support/ledger_fixture.ts";
 import { until } from "./support/until.ts";
 import type { GenerateResponse, SidecarRequest } from "../src/llm/types.ts";
@@ -40,6 +44,7 @@ const PINGS = 12;
 const WINDOW_SECS = (PINGS * INTERVAL_MS) / 1000;
 
 const T0 = Date.UTC(2026, 6, 30, 12, 0, 0);
+const KEPT = { thread: "main", prompt: "as it was sent" };
 
 function fakeClock(start = T0) {
   let t = start;
@@ -98,7 +103,7 @@ function prefix(overrides: Partial<KeepalivePrefix> = {}): KeepalivePrefix {
   };
 }
 
-function harness(replies: Array<GenerateResponse | Error> = [], otherwise = response(2200, 0), paused?: () => boolean) {
+function harness(replies: Array<GenerateResponse | Error> = [], otherwise = response(2200, 0), opts: KeepaliveServiceOptions = {}) {
   const clock = fakeClock();
   const sent: SidecarRequest[] = [];
   let n = 0;
@@ -107,7 +112,7 @@ function harness(replies: Array<GenerateResponse | Error> = [], otherwise = resp
     const reply = replies[n++] ?? otherwise;
     if (reply instanceof Error) throw reply;
     return reply;
-  }, clock.now, paused === undefined ? {} : { paused });
+  }, clock.now, opts);
   const events: KeepaliveEvent[] = [];
   service.onEvent((e) => events.push(e));
   return { service, sent, clock, events };
@@ -177,9 +182,9 @@ describe("firing", () => {
     expect(required(h.sent[0]).max_tokens).toBe(1);
   });
 
-  test("sends nothing while Shore is stopped, and after a stop waits for a new reply to arm it again", async () => {
+  test("sends nothing while Shore is paused, and after a stop waits for a new reply to arm it again", async () => {
     let stopped = true;
-    const h = harness([], response(2200, 0), () => stopped);
+    const h = harness([], response(2200, 0), { paused: () => stopped });
     armWarm(h);
     h.clock.advance(minutes(56));
     await h.service.tick();
@@ -384,6 +389,20 @@ describe("what counts as a warm", () => {
     expect(h.sent).toHaveLength(sentByCeiling);
   });
 
+  test("a call on the chat model that isn't a reply, such as the one that names a new thread, leaves the ping where it was", async () => {
+    const h = harness();
+    h.service.arm(prefix());
+    h.service.observe(CHARACTER, MODEL, "message", prefixFingerprint(prefix()), usage(0, 2200), prefix());
+    const due = h.service.nextPingAt(CHARACTER);
+    h.clock.advance(minutes(1));
+    const naming = prefix({ system: [], messages: [{ role: "user", content: [{ type: "text", text: "Name this thread." }] }] });
+    h.service.observe(CHARACTER, MODEL, ASIDE_CALL_TYPE, prefixFingerprint(naming), usage(0, 0), naming);
+    expect(h.service.nextPingAt(CHARACTER)).toBe(due);
+    h.clock.advance(minutes(55));
+    await h.service.tick();
+    expect(h.events.map((event) => event.outcome)).toEqual(["sent"]);
+  });
+
   test("a compaction on the chat model does not hand out a fresh ping allowance", async () => {
     const h = harness();
     h.service.arm(prefix({ keepalive_pings: 1 }));
@@ -501,19 +520,19 @@ describe("a ping that would miss is not sent", () => {
     const moved = rhia();
     moved.messages = [
       ...moved.messages,
-      { role: "assistant", content: [{ type: "text", text: "a compacted summary" }] },
+      { role: "assistant", content: [{ type: "text", text: "the first half of a reply" }] },
     ];
     return moved;
   }
 
-  test("a prefix left behind by a compaction is skipped, not paid for", async () => {
+  test("a prefix left behind by a reply that failed partway is skipped, not paid for", async () => {
     const h = harness([], response(0, 12_000, "claude-opus-5"));
     h.service.arm(rhia(), true);
     h.clock.advance(1);
     h.service.observe(
       "Rhia",
       "claude-opus-5",
-      "compaction",
+      "tool_loop",
       prefixFingerprint(movedPrefix()),
     );
 
@@ -768,9 +787,7 @@ describe("the keepalive schedule", () => {
     expect(schedule.nextPingAt).toBe(10 * MIN);
     expect(schedule.epoch).toBe(epoch);
     schedule.onPingSucceeded(10 * MIN);
-    schedule.onCacheWarmed("chat.m", 12 * MIN, false);
     expect(schedule.pingsSent).toBe(1);
-    expect(schedule.epoch).toBe(epoch);
     schedule.onCacheWarmed("chat.m", 13 * MIN);
     expect(schedule.pingsSent).toBe(0);
     expect(schedule.epoch).toBe(epoch + 1);
@@ -787,7 +804,7 @@ describe("the keepalive schedule", () => {
     expect(schedule.pingsSent).toBe(0);
     expect(schedule.nextPingAt).toBeUndefined();
     expect(schedule.snapshot()).toBeUndefined();
-    schedule.onCacheWarmed("chat.m", 20 * MIN, false);
+    schedule.onCacheWarmed("chat.m", 20 * MIN);
     schedule.onPingFailed(21 * MIN);
     expect((schedule.nextPingAt ?? 0) - 21 * MIN).toBe(30_000);
   });
@@ -931,16 +948,6 @@ describe("keepalive edges", () => {
     }
   });
 
-  test("a restored schedule with no cached request yet skips its ping and backs off", async () => {
-    const h = harness();
-    expect(h.service.restore("Rhia", { model: OPUS, interval: 60_000, last_warm_at: T0, last_active_at: T0 })).toBe(true);
-    h.clock.advance(61_000);
-    await h.service.tick();
-    expect(h.sent).toHaveLength(0);
-    expect(h.events).toEqual([{ character: "Rhia", outcome: "skipped", detail: "Cache keepalive ping skipped: no cached request", at: T0 + 61_000 }]);
-    expect(h.service.nextPingAt("Rhia")).toBe(T0 + 61_000 + 30_000);
-  });
-
   test("a schedule restored for a halted model is cleared when it comes due, without a ping", async () => {
     let at = T0;
     const sent: string[] = [];
@@ -954,7 +961,7 @@ describe("keepalive edges", () => {
       await service.tick();
     }
     service.arm(named("Bea"), true);
-    expect(service.restore("Bea", { model: OPUS, interval: 60_000, last_warm_at: at, last_active_at: at })).toBe(true);
+    expect(service.restore("Bea", { ...KEPT, model: OPUS, interval: 60_000, last_warm_at: at, last_active_at: at })).toBe(true);
     at += 61_000;
     await service.tick();
     expect(sent.filter((character) => character === "Bea")).toEqual([]);
@@ -1107,6 +1114,133 @@ describe("a ping's cost", () => {
   });
 });
 
+describe("a schedule restored after a restart", () => {
+  const side = (over: Partial<KeepalivePrefix> = {}): KeepalivePrefix => prefix({ context: { character: CHARACTER, call_type: "message", thinking_enabled: false, thread: "side" }, ...over });
+
+  function restarted(rebuild: (service: KeepaliveService) => void): ReturnType<typeof harness> & { asked: [string, string][] } {
+    const before = harness();
+    before.service.arm(side(), true);
+    before.service.observe(CHARACTER, MODEL, "message");
+    const saved = required(before.service.scheduleFor(CHARACTER));
+    expect(saved).toMatchObject({ thread: "side", prompt: promptFingerprint(side()) });
+    const asked: [string, string][] = [];
+    const h: ReturnType<typeof harness> = harness([], response(2200, 0), {
+      rebuild: async (character, thread) => {
+        asked.push([character, thread]);
+        rebuild(h.service);
+      },
+    });
+    expect(h.service.restore(CHARACTER, saved)).toBe(true);
+    return { ...h, asked };
+  }
+
+  test("is for the thread it was, and its ping is sent when due with that thread's request, rebuilt only then", async () => {
+    const h = restarted((service) => { service.arm(side({ messages: [{ role: "user", content: [{ type: "text", text: "the thread as it is on disk" }] }] })); });
+    expect([h.service.warmThread(CHARACTER), h.service.warmedAt(CHARACTER, "side"), h.service.nextPingAt(CHARACTER)]).toEqual(["side", T0, T0 + INTERVAL_MS]);
+    await h.service.tick();
+    expect(h.asked).toEqual([]);
+    for (const pings of [1, 2]) {
+      h.clock.advance(INTERVAL_MS);
+      await h.service.tick();
+      expect([h.asked, h.sent.length]).toEqual([[[CHARACTER, "side"]], pings]);
+    }
+    expect(h.sent[0]).toMatchObject({ context: { call_type: "keepalive", thread: "side" }, messages: [{ content: [{ text: "the thread as it is on disk" }] }, { content: [{ text: "." }] }] });
+    expect(h.service.scheduleFor(CHARACTER)).toMatchObject({ thread: "side", pings_sent: 2, last_active_at: T0 });
+  });
+
+  test("sends no ping when the prompt or the tools have changed since, or the thread can't be sent as it is", async () => {
+    const log = spyOn(shoreLog, "info");
+    try {
+      const changes: [string, (service: KeepaliveService) => void, number][] = [
+        ["prompt", (service) => { service.arm(side({ system: [{ text: "You are someone else.", label: "character" }] })); }, 1],
+        ["tools", (service) => { service.arm(side({ tools: [] })); }, 1],
+        ["disarmed", (service) => { service.disarm(CHARACTER); }, 0],
+      ];
+      for (const [change, rebuild, said] of changes) {
+        log.mockClear();
+        const h = restarted(rebuild);
+        h.clock.advance(INTERVAL_MS);
+        await h.service.tick();
+        expect([h.asked.length, h.sent, h.events, h.service.nextPingAt(CHARACTER)], change).toEqual([1, [], [], undefined]);
+        expect(log.mock.calls.flat(), change).toEqual(Array.from({ length: said }, () => `shore: no keepalive ping for ${CHARACTER} until the next reply, because the prompt or tools have changed since the last one`));
+      }
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  test("keeps to the schedule of a reply that ended while the request was being rebuilt, though the prompt changed with it", async () => {
+    const h = restarted((service) => {
+      service.observe(CHARACTER, MODEL, "message");
+      service.arm(side({ system: [] }), true);
+    });
+    h.clock.advance(INTERVAL_MS);
+    await h.service.tick();
+    expect([h.sent, h.service.nextPingAt(CHARACTER)]).toEqual([[], T0 + 2 * INTERVAL_MS]);
+  });
+
+  test("tries again later when its request can't be rebuilt, and logs why", async () => {
+    const log = spyOn(shoreLog, "warn").mockImplementation(() => {});
+    try {
+      const h = restarted(() => { throw new Error("the config is broken"); });
+      h.clock.advance(INTERVAL_MS);
+      await h.service.tick();
+      expect(h.sent).toEqual([]);
+      expect(h.events).toEqual([{ character: CHARACTER, outcome: "skipped", detail: "Cache keepalive ping skipped: no cached request", at: T0 + INTERVAL_MS }]);
+      expect(h.service.nextPingAt(CHARACTER)).toBe(T0 + INTERVAL_MS + 30_000);
+      expect(log.mock.calls).toEqual([[`shore: could not rebuild the cached request for ${CHARACTER}: Error: the config is broken`]]);
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  test("is refused while Shore is paused, and lets go of its thread when it is dropped", () => {
+    const saved = { ...KEPT, model: MODEL, interval: INTERVAL_MS, last_warm_at: T0, last_active_at: T0 };
+    const stopped = harness([], response(2200, 0), { paused: () => true });
+    expect([stopped.service.restore(CHARACTER, saved), stopped.service.nextPingAt(CHARACTER), stopped.service.warmThread(CHARACTER)]).toEqual([false, undefined, undefined]);
+    const h = harness();
+    expect([h.service.restore(CHARACTER, { ...saved, last_warm_at: T0 - INTERVAL_MS }), h.service.warmThread(CHARACTER)]).toEqual([false, undefined]);
+    expect([h.service.restore(CHARACTER, saved), h.service.warmThread(CHARACTER)]).toEqual([true, "main"]);
+    h.service.disarm(CHARACTER);
+    expect([h.service.warmThread(CHARACTER), h.service.scheduleFor(CHARACTER)]).toEqual([undefined, undefined]);
+  });
+
+  test("there is none to save while a reply is written after the last one was dropped, until the reply ends", () => {
+    const h = harness();
+    armWarm(h);
+    h.service.disarm(CHARACTER);
+    h.service.observe(CHARACTER, MODEL, "message");
+    expect([h.service.nextPingAt(CHARACTER), h.service.scheduleFor(CHARACTER)]).toEqual([T0 + INTERVAL_MS, undefined]);
+    h.service.arm(side(), true);
+    expect(h.service.scheduleFor(CHARACTER)).toMatchObject({ thread: "side", last_warm_at: T0 });
+  });
+
+  test("a ping that waited while its schedule was dropped or moved on is not sent, and nothing is rebuilt or said", async () => {
+    const warned = spyOn(shoreLog, "warn");
+    try {
+      const saved = { ...KEPT, model: MODEL, interval: INTERVAL_MS, last_warm_at: T0, last_active_at: T0 };
+      const meanwhile: ((service: KeepaliveService) => void)[] = [
+        (service) => { service.disarm(CHARACTER); },
+        (service) => { service.arm(prefix(), true); service.observe(CHARACTER, MODEL, "message"); },
+      ];
+      for (const change of meanwhile) {
+        const rebuilt: string[] = [];
+        const h: ReturnType<typeof harness> = harness([], response(2200, 0), {
+          runActivity: async (run) => { change(h.service); return await run(); },
+          rebuild: async (character) => { rebuilt.push(character); },
+        });
+        h.service.restore(CHARACTER, saved);
+        h.clock.advance(INTERVAL_MS);
+        await h.service.tick();
+        expect([rebuilt, h.sent, h.events]).toEqual([[], [], []]);
+      }
+      expect(warned.mock.calls).toEqual([]);
+    } finally {
+      warned.mockRestore();
+    }
+  });
+});
+
 describe("a schedule's snapshot", () => {
   const MIN = 60_000;
   const snapshot = { model: "chat.m", identity: "key-a", interval: 10 * MIN, last_warm_at: 2 * MIN, last_active_at: MIN, pings_sent: 1, max_pings: 3 };
@@ -1138,7 +1272,7 @@ describe("a schedule's snapshot", () => {
     schedule.restore(snapshot, 3 * MIN);
     schedule.onPingFailed(4 * MIN);
     expect(schedule.nextPingAt).toBe(4 * MIN + 30_000);
-    schedule.onCacheWarmed("chat.m", 5 * MIN, false);
+    schedule.onCacheWarmed("chat.m", 5 * MIN);
     expect(schedule.nextPingAt).toBe(12 * MIN);
     schedule.onCacheWarmed("chat.other", 6 * MIN);
     expect(schedule.nextPingAt).toBe(12 * MIN);
@@ -1228,7 +1362,7 @@ describe("the schedule's resets", () => {
     schedule.onPingFailed(minutes(1));
     schedule.onPingFailed(minutes(2));
     schedule.onCacheInvalidated();
-    schedule.onCacheWarmed(MODEL, minutes(3), false);
+    schedule.onCacheWarmed(MODEL, minutes(3));
     expect(schedule.nextPingAt).toBe(minutes(8));
     schedule.onCacheInvalidated();
     schedule.onPrefixWarmed(minutes(10));
@@ -1450,7 +1584,7 @@ describe("pinging on demand", () => {
 
   test("a wake with no cached request, usage or identity to go on leaves the schedule alone", () => {
     const h = harness();
-    h.service.restore("Rhia", { model: OPUS, interval: 60_000, last_warm_at: T0, last_active_at: T0 });
+    h.service.restore("Rhia", { ...KEPT, model: OPUS, interval: 60_000, last_warm_at: T0, last_active_at: T0 });
     h.service.observe("Rhia", OPUS, "wake", undefined, usage(5000, 0), ANTHROPIC);
     expect(h.service.nextPingAt("Rhia")).toBe(T0 + 60_000);
     h.service.arm({ ...rhia(), keepalive_interval_ms: 60_000, keepalive_cached_tokens: 1000 }, true);
@@ -1517,7 +1651,7 @@ describe("a model whose provider holds the conversation itself", () => {
   test("a schedule restored for it is cleared when it comes due, without a ping, an event or a halt", async () => {
     const h = harness([response(0, 0, GEMINI), response(0, 0, GEMINI)]);
     h.service.arm(onAgy(), true);
-    expect(h.service.restore(CHARACTER, { model: GEMINI, interval: 60_000, last_warm_at: T0, last_active_at: T0 })).toBe(true);
+    expect(h.service.restore(CHARACTER, { ...KEPT, model: GEMINI, interval: 60_000, last_warm_at: T0, last_active_at: T0 })).toBe(true);
     expect(h.service.nextPingAt(CHARACTER)).toBe(T0 + 60_000);
     h.clock.advance(61_000);
     await h.service.tick();
@@ -1539,7 +1673,7 @@ describe("a model whose provider holds the conversation itself", () => {
       h.service.arm(onAgy({ sdk: "openai", keepalive_cached_tokens: 1000 }), true);
       h.service.observe(CHARACTER, GEMINI, "message");
       h.service.arm(onAgy({ sdk, keepalive_cached_tokens: 1000 }), true);
-      h.service.restore(CHARACTER, { model: GEMINI, interval: 60_000, last_warm_at: T0, last_active_at: T0 });
+      h.service.restore(CHARACTER, { ...KEPT, model: GEMINI, interval: 60_000, last_warm_at: T0, last_active_at: T0 });
       h.clock.advance(30_000);
       h.service.observe(CHARACTER, GEMINI, "wake", undefined, usage(1000, 0), { sdk, model: GEMINI, provider_key: "google" });
       expect(h.service.nextPingAt(CHARACTER), sdk).toBe(moves ? T0 + 90_000 : T0 + 60_000);

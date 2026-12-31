@@ -133,8 +133,12 @@ export async function pendingDeferredEditPaths(
   characterDataDir: string,
   thread = MAIN_THREAD,
 ): Promise<string[]> {
+  return await pendingDeferredEditsIn(characterDataDir, [thread]);
+}
+
+export async function pendingDeferredEditsIn(characterDataDir: string, threads: readonly string[]): Promise<string[]> {
   const { data, character } = characterScope(characterDataDir);
-  return withStorage(data, (db) => (db.query("SELECT path FROM deferred_edits WHERE character = ?1 AND thread = ?2 ORDER BY path").all(character, thread) as { path: string }[]).map((row) => row.path));
+  return withStorage(data, (db) => (db.query("SELECT DISTINCT path FROM deferred_edits WHERE character = ?1 AND thread IN (SELECT value FROM json_each(?2)) ORDER BY path").all(character, JSON.stringify(threads)) as { path: string }[]).map((row) => row.path));
 }
 
 export async function queueDeferredEdit(
@@ -144,21 +148,6 @@ export async function queueDeferredEdit(
 ): Promise<void> {
   const { data, character } = characterScope(characterDataDir);
   withStorage(data, (db) => db.query("INSERT OR IGNORE INTO deferred_edits(character, thread, path) VALUES (?1, ?2, ?3)").run(character, thread, path));
-}
-
-export async function changedPromptFiles(
-  characterDataDir: string,
-  workspace: CharacterWorkspace,
-  thread = MAIN_THREAD,
-): Promise<string[]> {
-  if (!(await activePromptSnapshotExists(characterDataDir, thread))) return [];
-  const changed: string[] = [];
-  for (const path of workspace.promptFiles) {
-    const canonical = await effectiveContent(workspace, path);
-    const active = activeContent(characterDataDir, path, thread);
-    if (canonical !== active) changed.push(path);
-  }
-  return changed;
 }
 
 async function liveOverview(characterDataDir: string, thread: string): Promise<Overview> {

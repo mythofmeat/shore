@@ -2,6 +2,7 @@ import { shoreLog } from "../log.ts";
 
 import type { ServerMessage } from "../protocol/server.ts";
 import type { ContentBlock, Message, MessageOrigin, Role, UnfinishedCall } from "../engine/types.ts";
+import { MAIN_THREAD } from "../config/dirs.ts";
 import { pictureText } from "../engine/embeds.ts";
 import { deriveContentFromBlocks, MessageStore } from "../engine/message_store.ts";
 import type { PendingAlt } from "../engine/message_store.ts";
@@ -26,6 +27,7 @@ export interface PersistEngine {
   readonly thread?: string;
   appendMessage(msg: Message): Promise<void>;
   replaceAfterLastUserTurn(newMessages: Message[]): Promise<number>;
+  replaceFrom(msgId: string, newMessages: Message[]): Promise<void>;
   currentRevision(): number;
 }
 
@@ -60,8 +62,7 @@ export interface PersistParams {
   keepaliveIntervalMs: number | undefined;
   keepalivePings?: number | undefined;
   toolIntermediateMessages: Message[];
-  replaceGeneratedTail?: boolean;
-  wallClockMs: number;
+  keptFrom?: string | undefined;
   wake?: boolean;
   regenAlt?: PendingAlt;
   pictures?: PictureSender;
@@ -96,7 +97,7 @@ export async function persistAndNotify(
   if (params.attempt !== undefined) for (const message of generatedMessages) if (message.role === "assistant") message.attempt = params.attempt;
   if (params.pictures !== undefined) await attachSentPictures(generatedMessages, params.pictures);
   const sentImages = generatedMessages.flatMap((message) => message.images);
-  const notifyContent = pictureText(responseMessages.map((message) => message.content).join("\n"), sentImages);
+  const lastWords = generatedMessages.flatMap((message) => message.role === "assistant" ? [deriveContentFromBlocks(message.content_blocks, false)] : []).findLast((words) => words !== "") ?? "";
   const displayMessages = new Map(mergeToolLoopMessages(generatedMessages).map((message) => [message.msg_id, message]));
   for (const message of responseMessages) {
     message.images = displayMessages.get(message.msg_id)?.images ?? message.images;
@@ -106,7 +107,7 @@ export async function persistAndNotify(
     responseEventIds,
     emitEvent: ctx.emitEvent,
     charName,
-    replaceGeneratedTail: params.replaceGeneratedTail === true,
+    keptFrom: params.keptFrom,
   });
   if (params.wake !== true) {
     ctx.autonomy.notifyLastRequest(charName, lastRequestWithResponse({ ...request, messages: request.messages.filter((message) => message.attempt_only !== true) }, completedMessages), {
@@ -114,7 +115,7 @@ export async function persistAndNotify(
       pings: params.keepalivePings,
       cachedTokens: cachedPrefixTokens(result.context_usage ?? result.usage),
     }, engine.thread);
-    ctx.notifier.notifyMessageComplete(charName, `Shore - ${charName}`, notifyContent, params.wallClockMs, firstSentPicture(sentImages), engine.thread);
+    ctx.notifier.notifyUnread(["message_complete"], { character: charName, thread: engine.thread ?? MAIN_THREAD, body: pictureText(lastWords, sentImages), picture: firstSentPicture(sentImages) });
   }
   await emitUsageBudgetWarnings(ctx, charName, request.rid);
   if (params.plan !== undefined) {
@@ -147,19 +148,20 @@ export async function applyGeneratedMessagesToEngine(
     responseEventIds: string[];
     emitEvent: (message: ServerMessage) => void;
     charName: string;
-    replaceGeneratedTail?: boolean;
+    keptFrom?: string | undefined;
   },
 ): Promise<void> {
-  const { regenAlt, responseEventIds, emitEvent, charName, replaceGeneratedTail } = options;
+  const { regenAlt, responseEventIds, emitEvent, charName, keptFrom } = options;
 
-  if (regenAlt !== undefined || replaceGeneratedTail === true) {
+  if (regenAlt !== undefined || keptFrom !== undefined) {
     if (regenAlt !== undefined) {
       MessageStore.attachGeneratedAlt(generatedMessages, regenAlt.alternatives);
     }
     const eventMessages = generatedMessages
       .filter((msg) => responseEventIds.includes(msg.msg_id))
       .map((msg) => structuredClone(msg));
-    await engine.replaceAfterLastUserTurn(generatedMessages);
+    if (regenAlt === undefined && keptFrom !== undefined) await engine.replaceFrom(keptFrom, generatedMessages);
+    else await engine.replaceAfterLastUserTurn(generatedMessages);
     const revision = engine.currentRevision();
     for (const msg of eventMessages) {
       emitNewMessageEvent(emitEvent, charName, "assistant_reply", revision, msg, engine.thread);

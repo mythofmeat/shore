@@ -7,7 +7,7 @@ export class UnsentMessages {
   #waiting: ReadonlySet<string> = new Set();
   #busy = false;
   #again!: boolean;
-  constructor(connection: BrowserConnection, readonly list: () => Promise<WebRequestList>, readonly restored: (message: SentMessage, dropped: number) => void) {
+  constructor(connection: BrowserConnection, readonly list: () => Promise<WebRequestList>, readonly restored: (message: SentMessage) => void) {
     connection.subscribe((update) => {
       if (update.kind === "status" && update.status === "ready") this.check();
       else if (update.kind === "frame" && update.message.type === "request_finished" && (this.#busy || this.#waiting.has(update.message.rid))) this.check();
@@ -35,10 +35,7 @@ export class UnsentMessages {
       const fate = sentFate(requests.find((request) => request.rid === message.rid));
       if (fate === "waiting") waiting.add(message.rid);
       else if (fate === "saved") await forgetSending(message.rid);
-      else {
-        const { restored, dropped } = await browserDraft(message.conversation).restore(message.rid);
-        if (restored) this.restored(message, dropped);
-      }
+      else if (await browserDraft(message.conversation).restore(message.rid)) this.restored(message);
     }
     this.#waiting = waiting;
   }

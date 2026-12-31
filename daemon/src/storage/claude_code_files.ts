@@ -13,12 +13,12 @@ export function claudeCodeTempDir(): string {
   return join(process.env.CLAUDE_CODE_TMPDIR ?? tmpdir(), `claude-${String(process.getuid?.() ?? "")}`);
 }
 
-export function removeClaudeCodeFiles(sessionId: string, configDirs: readonly string[], temp = claudeCodeTempDir()): number {
+export function removeClaudeCodeFiles(sessionId: string, configDirs: readonly string[], temp = claudeCodeTempDir(), dryRun = false): number {
   if (!SESSION_ID.test(sessionId)) return 0;
   let removed = 0;
   const remove = (path: string): void => {
     if (!existsSync(path)) return;
-    rmSync(path, { recursive: true });
+    if (!dryRun) rmSync(path, { recursive: true });
     removed += 1;
   };
   for (const configDir of configDirs) {

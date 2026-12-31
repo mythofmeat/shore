@@ -6,6 +6,7 @@ import { readDocument, writeDocument } from "../storage/documents.ts";
 
 export interface PushKeys { readonly p256dh: string; readonly auth: string }
 export interface PushTarget { readonly endpoint: string; readonly keys: PushKeys }
+export interface SavedPushTarget extends PushTarget { readonly owner: string; readonly origin: string }
 export interface ServerKey { readonly publicKey: string; readonly privateKey: CryptoKey }
 
 const RECORD_SIZE = 4096;
@@ -14,6 +15,7 @@ const SEND_TIMEOUT_MS = 10_000;
 const TOKEN_HOURS = 12;
 const CONTACT = "https://github.com/mythofmeat/shore";
 const KEY_FILE = "web_push_key.json";
+const DECLARATIVE = 8030;
 const encoder = new TextEncoder();
 
 const base64url = (bytes: Uint8Array): string => Buffer.from(bytes).toString("base64url");
@@ -84,8 +86,8 @@ export async function loadServerKey(data: string): Promise<ServerKey> {
 }
 
 export interface PushTargets {
-  pushTargets(): PushTarget[];
-  savePushTarget(owner: string, target: PushTarget): void;
+  pushTargets(): SavedPushTarget[];
+  savePushTarget(target: SavedPushTarget): void;
   forgetPushTarget(endpoint: string, owner?: string): void;
 }
 
@@ -95,6 +97,7 @@ export function usablePushTarget(target: PushTarget): boolean {
   return url.protocol === "https:" && validPushKeys(target.keys);
 }
 
+export interface Pushed { readonly title: string; readonly body: string; readonly path: string; readonly tag: string }
 type PushFetch = (input: string, init: RequestInit) => Promise<Response>;
 
 export class WebPusher {
@@ -113,17 +116,19 @@ export class WebPusher {
     return (await this.#serverKey()).publicKey;
   }
 
-  remember(owner: string, target: PushTarget): void {
-    this.#targets.savePushTarget(owner, target);
+  remember(target: SavedPushTarget): void {
+    this.#targets.savePushTarget(target);
   }
 
   forget(endpoint: string, owner: string): void {
     this.#targets.forgetPushTarget(endpoint, owner);
   }
 
-  async push(title: string, body: string): Promise<void> {
-    const payload = encoder.encode(JSON.stringify({ title, body }));
-    await Promise.all(this.#targets.pushTargets().map(async (target) => { await this.#send(target, payload); }));
+  async push({ title, body, path, tag }: Pushed): Promise<void> {
+    await Promise.all(this.#targets.pushTargets().map(async (target) => {
+      const notification = { title, body, navigate: `${target.origin}${path}`, tag };
+      await this.#send(target, encoder.encode(JSON.stringify({ web_push: DECLARATIVE, notification })));
+    }));
   }
 
   async #serverKey(): Promise<ServerKey> {

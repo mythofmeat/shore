@@ -189,20 +189,21 @@ describe("pictures", () => {
     expect(drawn.endsWith("\u001B\\\n")).toBe(true);
   });
 
-  test("a message's pictures skip the ones with a problem or no file, and a video is named", () => {
+  test("a message's pictures skip the ones with a problem or no file, and a video or audio is named", () => {
     const images: ImageRef[] = [
       { path: "sea.png", caption: "the sea", data: "cG5nLWJ5dGVz" },
       { path: "gone.png", caption: "gone", problem: "missing" },
       { path: "", caption: "nowhere" },
       { path: "clip.mp4", name: "the clip", embed: "e" },
       { path: "clip.WEBM", embed: "e" },
+      { path: "song.mp3", name: "the song", embed: "e" },
       { path: "film.mov", name: "film", embed: "e", data: "cG5nLWJ5dGVz" },
       { path: "plain.mp4", name: "plain", data: "cG5nLWJ5dGVz" },
       { path: "/cache/ab12.pdf", name: "plan.pdf", file: true, data: "cG5nLWJ5dGVz" },
       { path: "/cache/cd34", file: true },
     ] as ImageRef[];
     expect(pictures({ SHORE_IMAGES: "iterm2" }, images.slice(-2))).toBe("[file: plan.pdf]\n[file: /cache/cd34]\n");
-    expect(pictures({}, images)).toBe("[img: the sea]\n[video: the clip]\n[video: clip.WEBM]\n[img: film]\n[img: plain]\n[file: plan.pdf]\n[file: /cache/cd34]\n");
+    expect(pictures({}, images)).toBe("[img: the sea]\n[video: the clip]\n[video: clip.WEBM]\n[audio: the song]\n[img: film]\n[img: plain]\n[file: plan.pdf]\n[file: /cache/cd34]\n");
   });
 });
 

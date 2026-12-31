@@ -26,9 +26,9 @@ test("a row's time is now, minutes, hours, days or weeks ago, then the date, wit
 
 test("the shown time moves on every half minute while a row shows it, and stops once none does", async () => {
   const { useNow } = await import("../../src/browser/sidebar/row_time.ts");
+  jest.useFakeTimers();
   const started = spyOn(globalThis, "setInterval");
   const stopped = spyOn(globalThis, "clearInterval");
-  jest.useFakeTimers();
   try {
     jest.setSystemTime(NOW);
     const seen: number[][] = [[], []];
@@ -50,8 +50,8 @@ test("the shown time moves on every half minute while a row shows it, and stops 
     expect([seen[0]?.at(-1), started.mock.calls.length], "a row shown again starts from the time it is shown").toEqual([NOW + 10 * MINUTE, 2]);
     await later.unmount();
   } finally {
-    jest.useRealTimers();
     started.mockRestore();
     stopped.mockRestore();
+    jest.useRealTimers();
   }
 });

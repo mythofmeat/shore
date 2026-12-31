@@ -172,6 +172,17 @@ describe("running an operation over HTTP", () => {
     expect([plain["selected_character"], (await hello("?character=bo"))["selected_character"]]).toEqual([undefined, "bo"]);
   });
 
+  test("hello without a character names the one that was used last, which is where such a request goes", async () => {
+    const place = await daemon();
+    const hello = async (query: string) => await (await fetch(`${place.origin}/api/hello${query}`, { headers: { authorization: `Bearer ${TOKEN}` } })).json() as Record<string, unknown>;
+    expect((await post(place, "/api/op/create_thread?character=bo", TOKEN, { name: "garden" })).status).toBe(200);
+    expect(await hello("")).toMatchObject({ selected_character: "bo", selected_thread: "main" });
+    expect(await hello("?thread=garden")).toMatchObject({ selected_character: "bo", selected_thread: "garden" });
+    expect((await hello("?character=zed"))["selected_character"]).toBeUndefined();
+    const threads = await (await post(place, "/api/op/list_threads", TOKEN, {})).json() as { threads: { id: string }[] };
+    expect(threads.threads.map((thread) => thread.id)).toContain("garden");
+  });
+
   test("the sign-in code page is for POST, and a device asking anything else is told the endpoint is unknown", async () => {
     const place = await daemon();
     const asked = await fetch(`${place.origin}/api/login-code`, { headers: { authorization: `Bearer ${TOKEN}` } });
@@ -220,11 +231,29 @@ describe("running an operation over HTTP", () => {
     expect(ada.threads.map((thread) => thread.id)).not.toContain("garden");
   });
 
-  test("a request talks in the thread it names, a thread that doesn't exist means the most recently active one, and an unknown character means none", async () => {
+  test("a request for a character that doesn't exist is refused, whichever one was used last, unless it is about no character", async () => {
     const place = await daemon(replying("noted"));
-    const nobody = await post(place, "/api/op/list_threads?character=nobody", TOKEN, {});
-    expect(nobody.status).toBe(400);
-    expect(((await nobody.json()) as { message: string }).message).toContain("multiple characters");
+    expect((await post(place, "/api/op/message?character=ada", TOKEN, { text: "for ada", stream: false })).status).toBe(200);
+    const asked: [string, unknown][] = [
+      ["message", { text: "for zed", stream: false }], ["delete", { refs: ["last"] }], ["create_thread", { name: "garden" }],
+      ["switch_model", { name: "anthropic:claude-haiku-4-5" }], ["list_models", {}], ["config", {}],
+    ];
+    for (const [name, args] of asked) {
+      const refused = await post(place, `/api/op/${name}?character=zed`, TOKEN, args);
+      expect([name, refused.status, await refused.json()]).toEqual([name, 400, { code: "invalid_request", message: 'character "zed" not found (available: ["ada", "bo"])' }]);
+    }
+    expect((await post(place, "/api/op/list_characters?character=zed", TOKEN, {})).status).toBe(200);
+    const kept = await (await post(place, "/api/op/log?character=ada", TOKEN, {})).json() as { messages: { content: string }[] };
+    expect(kept.messages.map((message) => message.content)).toEqual(["for ada", "noted"]);
+    const nobody = await post(place, "/api/op/list_threads", TOKEN, {});
+    expect(nobody.status, "a request that names none goes to the one used last").toBe(200);
+  });
+
+  test("a request talks in the thread it names, and a thread that doesn't exist means the most recently active one", async () => {
+    const place = await daemon(replying("noted"));
+    const undecided = await post(place, "/api/op/list_threads", TOKEN, {});
+    expect(undecided.status).toBe(400);
+    expect(((await undecided.json()) as { message: string }).message).toContain("multiple characters");
     expect((await post(place, "/api/op/create_thread?character=ada", TOKEN, { name: "garden" })).status).toBe(200);
     expect((await post(place, "/api/op/message?character=ada&thread=garden", TOKEN, { text: "in the garden", stream: false })).status).toBe(200);
     expect((await post(place, "/api/op/message?character=ada&thread=nowhere", TOKEN, { text: "still there", stream: false })).status).toBe(200);

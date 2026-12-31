@@ -11,6 +11,7 @@ import {
   queryAnomalies,
   recentCallCost,
   usageCostEntries,
+  usageSummaryBy,
   usageTotals,
   warmStreak,
 } from "../src/ledger/query.ts";
@@ -71,6 +72,7 @@ test("a filter keeps only the calls in its time span and of its character, provi
   expect(calls({ provider: "deepseek" })).toBe(1);
   expect(calls({ api_key_name: "unknown" })).toBe(1);
   expect(calls({ model: "claude-haiku-4-5" })).toBe(1);
+  expect([calls({ model: "claude-opus-4-6" }), calls({ model: "anthropic:claude-opus-4-6" }), calls({ model: "deepseek:claude-opus-4-6" })]).toEqual([5, 4, 1]);
   expect(calls({ call_type: "wake" })).toBe(1);
   expect(calls({ character: "ada", model: "claude-opus-4-6", call_type: "message" })).toBe(3);
 });
@@ -107,6 +109,37 @@ test("cache anomalies and cache states are counted with the tokens they read and
     { state: "unclassified", reason: "provider does not expose cache usage", calls: 2, cache_read_tokens: 5, cache_write_tokens: 0 },
     { state: "warm", reason: null, calls: 1, cache_read_tokens: 40, cache_write_tokens: 50 },
   ]);
+});
+
+test("grouped by reminder, each character's wakes are under the reminder that caused them, those from when that wasn't recorded are together, and so is all else", () => {
+  const db = ledgerWith(
+    { call_type: "wake", wake_trigger: "#3", total_cost: 2 },
+    { call_type: "wake_tool_loop", wake_trigger: "#3", total_cost: 3 },
+    { call_type: "wake", wake_trigger: "#3", character: "bea", total_cost: 4 },
+    { call_type: "wake", wake_trigger: "free-time", total_cost: 1 },
+    { call_type: "wake", total_cost: 0.5 },
+    { call_type: "wake_tool_loop", total_cost: 0.25 },
+    { call_type: "message", total_cost: 0.125 },
+    { call_type: "label", total_cost: 0.125 },
+  );
+  expect(usageSummaryBy(db, {}, "reminder").map((row) => [row.group, row.call_count, row.total_cost])).toEqual([
+    ["ada #3", 2, 5], ["bea #3", 1, 4], ["ada free-time", 1, 1], ["unknown", 2, 0.75], ["none", 2, 0.25],
+  ]);
+});
+
+test("groups come costliest first, those that cost the same, as on a subscription, by their tokens, and then by name", () => {
+  const db = ledgerWith(
+    { provider: "cheap", total_cost: 0, input_tokens: 10, output_tokens: 10 },
+    { provider: "cheap", total_cost: 0, input_tokens: 10, output_tokens: 10 },
+    { provider: "read", total_cost: 0, cache_read_tokens: 200 },
+    { provider: "wrote", total_cost: 0, cache_write_tokens: 100 },
+    { provider: "said", total_cost: 0, output_tokens: 90 },
+    { provider: "told", total_cost: 0, input_tokens: 80 },
+    { provider: "b", total_cost: 0 },
+    { provider: "a", total_cost: 0 },
+    { provider: "paid", total_cost: 0.01 },
+  );
+  expect(usageSummaryBy(db, {}, "provider").map((row) => row.group)).toEqual(["paid", "read", "wrote", "said", "told", "cheap", "a", "b"]);
 });
 
 test("a filter by usage kind keeps only calls of the kinds named, even when it names just one", () => {
@@ -174,7 +207,7 @@ const TSV_HEADER = [
   "ts", "character", "provider", "api_key_name", "model", "call_type",
   "input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens", "cache_ttl", "reasoning_effort",
   "tool_surface", "total_ms", "ttft_ms", "finish_reason", "thinking_enabled", "cache_state", "cache_anomaly",
-  "input_cost", "output_cost", "cache_read_cost", "cache_write_cost", "cost_source", "total_cost",
+  "input_cost", "output_cost", "cache_read_cost", "cache_write_cost", "cost_source", "total_cost", "stop_details",
 ].join("\t");
 
 test("an export opens with the column names and writes each call on a line of its own, with every cost in plain decimals", () => {
@@ -185,7 +218,7 @@ test("an export opens with the column names and writes each call on a line of it
       cache_state: "warm", cache_anomaly: "unexpected_write", input_cost: 1.5e-7, output_cost: -1e-7, cache_read_cost: null,
       cache_write_cost: 0.25, cost_source: "pricing_catalog", total_cost: 1.5e21,
     },
-    { ts: "2026-03-18T10:00:00+00:00", character: "nova", cache_ttl: null, input_cost: 2e-7, output_cost: 3, cache_read_cost: 0, cache_write_cost: 0, cost_source: null, total_cost: 1e21 },
+    { ts: "2026-03-18T10:00:00+00:00", character: "nova", cache_ttl: null, input_cost: 2e-7, output_cost: 3, cache_read_cost: 0, cache_write_cost: 0, cost_source: null, total_cost: 1e21, stop_details: '{"category":"cyber"}' },
     { ts: "2026-03-18T11:00:00+00:00", character: "bo" },
   );
   expect(exportTsv(db, { character: "bo" }).split("\n")).toHaveLength(2);
@@ -194,11 +227,11 @@ test("an export opens with the column names and writes each call on a line of it
     [
       "2026-03-18T09:00:00+00:00", "ada", "anthropic", "", "claude-opus-4-6", "message", "1200", "300", "40", "2", "5m", "high",
       "abc123", "900", "80", "end_turn", "true", "warm", "unexpected_write", "0.00000015", "-0.0000001", "", "0.25", "pricing_catalog",
-      "1500000000000000000000",
+      "1500000000000000000000", "",
     ].join("\t"),
     [
       "2026-03-18T10:00:00+00:00", "nova", "anthropic", "default", "claude-opus-4-6", "message", "10", "5", "0", "0", "", "",
-      "", "100", "10", "end_turn", "false", "", "", "0.0000002", "3", "0", "0", "", "1000000000000000000000",
+      "", "100", "10", "end_turn", "false", "", "", "0.0000002", "3", "0", "0", "", "1000000000000000000000", '{"category":"cyber"}',
     ].join("\t"),
   ]);
   expect(exportTsv(ledgerWith(), {})).toBe(TSV_HEADER);

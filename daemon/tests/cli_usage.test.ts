@@ -214,6 +214,15 @@ describe("usage by a dimension", () => {
   });
 });
 
+describe("usage by reminder", () => {
+  test("puts each reminder's note after its number, cut to fit", () => {
+    const row = (group: string, note?: string) => ({ group, ...(note === undefined ? {} : { note }), call_count: 1, total_input: 1, total_output: 1, total_cache_read: 1, total_cache_write: 1, total_cost: 0 });
+    expect(shown(breakdownView(PLAIN, { dimension: "reminder", period: "week", summary: [row("ada #3", "Water the beans"), row("ada #4", "Look whether the backup has finished, and if not why"), row("none")] })).slice(2, 5).map((line) => line.replace(/( 1){5} .*$/, ""))).toEqual([
+      "ada #3 Water the beans", "ada #4 Look whether the backup has …", "none",
+    ]);
+  });
+});
+
 describe("the budgets view", () => {
   test("a budget says what it does at its limit", () => {
     expect(budgetLine({ action: "pause_wakes" })).toBe("beats pauses wakes at limit");
@@ -320,6 +329,7 @@ describe("running shore usage", () => {
       [["usage", "export", "--tsv"], { export_tsv: true }],
       [["usage", "by", "model"], { group_by: "model" }],
       [["usage", "by", "cost-source"], { group_by: "cost_source" }],
+      [["usage", "by", "reminder"], { group_by: "reminder" }],
       [["usage", "budgets"], { budget: true }],
       [["usage", "anomalies"], { anomalies: true }],
       [["usage", "cache"], {}],
@@ -342,7 +352,7 @@ describe("running shore usage", () => {
       const args = call.body;
       if (args["group_by"] !== null) return { mode: "summary_by", dimension: args["group_by"], period: "today", summary: [] };
       if (args["budget"] === true) return { mode: "budget", timezone: "UTC", budgets: [], call_attempts: { pending: 0, unresolved: 0, estimated_cost_at_risk: 0 } };
-      if (args["anomalies"] === true) return { mode: "anomalies", anomalies: [] };
+      if (args["anomalies"] === true) return { mode: "anomalies", period: "7d", anomalies: [] };
       return summaryReport(CACHE);
     });
     const first = async (argv: readonly string[]): Promise<string | undefined> => shown((await daemon.run(argv)).stdout)[0];
@@ -350,8 +360,17 @@ describe("running shore usage", () => {
     expect(await first(["usage", "by", "kind"])).toBe("── usage by kind · today");
     expect(await first(["usage", "budgets"])).toBe("── budgets");
     expect(await first(["usage", "cache"])).toBe("── cache · 7d");
-    expect(await first(["usage", "anomalies"])).toBe("── cache anomalies");
+    expect(await first(["usage", "anomalies"])).toBe("── cache anomalies · 7d");
     expect(await first(["usage", "limits"])).toBe("── provider limits");
+  });
+
+  test("the help says which period each view covers when none is asked for", async () => {
+    const daemon = answering(() => ({}));
+    const defaults = async (argv: readonly string[]) => /--last <PERIOD>[^(]*\(default: ([^)]*)\)/.exec(shown((await daemon.run([...argv, "--help"])).stdout).join(" "))?.[1];
+    const window = "budget window if set, otherwise today";
+    for (const [argv, covered] of [[["usage"], window], [["usage", "by"], window], [["usage", "cache"], window], [["usage", "export"], window], [["usage", "anomalies"], "7d"]] as const) {
+      expect([argv, await defaults(argv)]).toEqual([argv, covered]);
+    }
   });
 
   test("--json prints the report as the daemon sent it, from any view", async () => {
@@ -365,7 +384,7 @@ describe("running shore usage", () => {
     const daemon = answering(() => summaryReport());
     const ran = await daemon.run(["usage", "by", "colour"]);
     expect(ran.code).toBe(2);
-    expect(ran.stderr).toContain("invalid value 'colour' for '<DIMENSION>'\n  [possible values: model, provider, call-type, kind, api-key, cost-source]");
+    expect(ran.stderr).toContain("invalid value 'colour' for '<DIMENSION>'\n  [possible values: model, provider, call-type, kind, api-key, cost-source, reminder]");
     expect(daemon.calls).toEqual([]);
   });
 });
@@ -408,7 +427,7 @@ describe("completing usage command lines", () => {
     expect(await offered("usage --api-key ")).toEqual(["usage-api-keys"]);
     expect(await offered("usage --model ")).toEqual(["usage-models"]);
     expect(await offered("usage --call-type ")).toEqual(["call-types"]);
-    expect(await offered("usage by ")).toEqual(["model", "provider", "call-type", "kind", "api-key", "cost-source"]);
+    expect(await offered("usage by ")).toEqual(["model", "provider", "call-type", "kind", "api-key", "cost-source", "reminder"]);
     expect(await offered("usage cache --last ")).toEqual(["today", "week", "month", "all"]);
   });
 });

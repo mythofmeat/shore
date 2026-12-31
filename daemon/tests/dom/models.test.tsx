@@ -189,7 +189,7 @@ test("a model and effort chosen from the chip show as saving until they are save
   await settle();
   expect(view.shown()).toEqual(["model-chip ", "Chat model: anthropic:opus, max. Choose a model", "opusmax", false, "14", false]);
   expect(app.sent(since).filter((request) => request["type"] === "command").map((request) => [request["name"], request["args"]])).toEqual([
-    ["thread_model", { name: "story", model: "anthropic:opus", effort: "max" }], ["list_threads", {}], ["list_models", { include_hidden: false }], ["model_settings", {}],
+    ["thread_model", { name: "story", model: "anthropic:opus", include_hidden: true, effort: "max" }], ["list_threads", {}], ["list_models", { include_hidden: false }], ["model_settings", {}],
   ]);
   expect([configAt(app.state().workspace.getSnapshot().config, "active_model"), toasts()]).toEqual(["anthropic:opus", [["This thread now uses opus · max", "info"]]]);
 });
@@ -480,9 +480,9 @@ test("a choice for the chat closes the picker at once, while one for another thr
     return { waiting, seen, asked: named(since, CHANGES) };
   };
 
-  expect(await choose({ kind: "thread" }, "openai:gpt")).toEqual({ waiting: { seen: ["closed"], options: shown(false, "Use ada’s defaultopus") }, seen: ["closed", "changed"], asked: [["thread_model", { name: "story", model: "openai:gpt", effort: null }]] });
+  expect(await choose({ kind: "thread" }, "openai:gpt")).toEqual({ waiting: { seen: ["closed"], options: shown(false, "Use ada’s defaultopus") }, seen: ["closed", "changed"], asked: [["thread_model", { name: "story", model: "openai:gpt", include_hidden: true, effort: null }]] });
   expect(await choose({ kind: "character" }, null)).toEqual({ waiting: { seen: ["closed"], options: shown(false, "Use default model") }, seen: ["closed", "changed"], asked: [["reset_model", {}]] });
-  expect(await choose({ kind: "thread", id: "side" }, "anthropic:haiku")).toEqual({ waiting: { seen: [], options: shown(true, "Use ada’s defaultopus") }, seen: ["changed", "closed"], asked: [["thread_model", { name: "side", model: "anthropic:haiku", effort: null }]] });
+  expect(await choose({ kind: "thread", id: "side" }, "anthropic:haiku")).toEqual({ waiting: { seen: [], options: shown(true, "Use ada’s defaultopus") }, seen: ["changed", "closed"], asked: [["thread_model", { name: "side", model: "anthropic:haiku", include_hidden: true, effort: null }]] });
   expect(await choose({ kind: "character" }, "anthropic:haiku", "side")).toEqual({ waiting: { seen: [], options: shown(true, "Use default model") }, seen: ["changed", "closed"], asked: [["switch_model", { name: "anthropic:haiku", include_hidden: true }]] });
   expect(toasts()).toEqual([
     ["This thread now uses gpt", "info"], ["ada’s default now uses the default model", "info"], ["Thread side now uses haiku", "info"], ["ada’s default now uses haiku", "info"],
@@ -511,13 +511,13 @@ test("the character's default is set with its effort: the one saved for the mode
   };
   const opened = [["anthropic:opus"], ["low", "high", "max*"], true];
   const pick = (name: string) => async (host: HTMLElement) => { await click(option(host, name)); await settle(); };
-  expect(await choose(pick("anthropic:newer")), "nothing is saved for the new model, so the effort in use goes with it").toEqual([opened, ["low", "high", "max*"], [{ name: "anthropic:newer", include_hidden: false, effort: "max" }]]);
-  expect(await choose(pick("anthropic:haiku")), "one the new model doesn't have stays behind").toEqual([opened, ["low", "medium"], [{ name: "anthropic:haiku", include_hidden: false }]]);
-  expect(await choose(async (host) => { await click(level(host, "low")); })).toEqual([opened, ["low*", "high", "max"], [{ name: "anthropic:opus", include_hidden: false, effort: "low" }]]);
+  expect(await choose(pick("anthropic:newer")), "nothing is saved for the new model, so the effort in use goes with it").toEqual([opened, ["low", "high", "max*"], [{ name: "anthropic:newer", include_hidden: true, effort: "max" }]]);
+  expect(await choose(pick("anthropic:haiku")), "one the new model doesn't have stays behind").toEqual([opened, ["low", "medium"], [{ name: "anthropic:haiku", include_hidden: true }]]);
+  expect(await choose(async (host) => { await click(level(host, "low")); })).toEqual([opened, ["low*", "high", "max"], [{ name: "anthropic:opus", include_hidden: true, effort: "low" }]]);
   expect(await choose(async (host) => { await click(level(host, "max")); }), "the effort it has already").toEqual([opened, ["low", "high", "max*"], []]);
-  expect(await choose(async (host) => { await click(level(host, "low")); await pick("anthropic:newer")(host); }), "an effort chosen first stays chosen").toEqual([opened, ["low*", "high", "max"], [{ name: "anthropic:newer", include_hidden: false, effort: "low" }]]);
+  expect(await choose(async (host) => { await click(level(host, "low")); await pick("anthropic:newer")(host); }), "an effort chosen first stays chosen").toEqual([opened, ["low*", "high", "max"], [{ name: "anthropic:newer", include_hidden: true, effort: "low" }]]);
   usual = { "anthropic:opus": "max", "anthropic:newer": "low" };
-  expect(await choose(pick("anthropic:newer")), "its own saved effort comes first and stays as it is").toEqual([opened, ["low*", "high", "max"], [{ name: "anthropic:newer", include_hidden: false }]]);
+  expect(await choose(pick("anthropic:newer")), "its own saved effort comes first and stays as it is").toEqual([opened, ["low*", "high", "max"], [{ name: "anthropic:newer", include_hidden: true }]]);
 });
 
 test("a thread keeps the effort it has until another is chosen, and going back to the default gives up both its model and its effort", async () => {
@@ -567,7 +567,7 @@ test("a model without effort levels says so, one with a level of its own shows i
   expect([closed, named(since, ["thread_model"]), button(view.host, "Save").disabled], "saving waits for it").toEqual([0, [], true]);
   await reply("model_settings", settings("anthropic:haiku", { effective_sampler: { reasoning_effort: "medium" } }));
   await settle();
-  expect([closed, named(since, ["thread_model"])]).toEqual([1, [["thread_model", { name: "story", model: "anthropic:haiku", effort: "medium" }]]]);
+  expect([closed, named(since, ["thread_model"])]).toEqual([1, [["thread_model", { name: "story", model: "anthropic:haiku", include_hidden: true, effort: "medium" }]]]);
   await view.unmount();
 
   const keyed = await mount(<ModelPicker state={await chrome()} close={() => { closed += 1; }} />);
@@ -578,7 +578,7 @@ test("a model without effort levels says so, one with a level of its own shows i
   expect(levels(keyed.host)).toEqual(["low", "high*"]);
   const before = app.socket().sent.length;
   expect(await press("Enter"), "Enter saves, and doesn't press the level it is on").toBe(true);
-  expect([closed, named(before, ["thread_model"])]).toEqual([2, [["thread_model", { name: "story", model: null, effort: "high" }]]]);
+  expect([closed, named(before, ["thread_model"])]).toEqual([2, [["thread_model", { name: "story", model: null, include_hidden: true, effort: "high" }]]]);
 });
 
 test("a choice for elsewhere that fails says why and leaves the picker open to try again", async () => {
@@ -671,7 +671,7 @@ test("in a thread of a project the picker can choose for the project, and a thre
   await settle();
   await save(view.host);
   expect([closed, named(since, ["edit_project", "thread_model"]), app.state().workspace.getSnapshot().projects.map((each) => each.chat_model), toasts()]).toEqual([
-    ["closed"], [["edit_project", { id: "club", model: "anthropic:opus", effort: "high" }]], ["anthropic:opus"], [["Project Album club now uses opus · high", "info"]],
+    ["closed"], [["edit_project", { id: "club", model: "anthropic:opus", include_hidden: true, effort: "high" }]], ["anthropic:opus"], [["Project Album club now uses opus · high", "info"]],
   ]);
   await view.unmount();
 

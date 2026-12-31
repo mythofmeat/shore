@@ -2,9 +2,10 @@ import { describe, expect, test } from "bun:test";
 
 import { afterCommand, type DispatchContext } from "../src/handler/command_dispatch.ts";
 import { CharacterConfigError } from "../src/characters.ts";
+import { ConversationRewritten } from "../src/engine/lifecycle.ts";
 import { ArchivedThreadError, ImagesUnsupportedError, NoModelError } from "../src/handler/setup.ts";
 import { NothingToReplaceError, UnknownTagError } from "../src/handler/attempts.ts";
-import { MessageHandler, withRid, type GenerationParams, type HandlerRegistry, type MessageHandlerDeps } from "../src/handler/router.ts";
+import { MessageHandler, withRid, type GenerationParams, type HandlerRegistry, type MessageHandlerDeps, type RunGeneration } from "../src/handler/router.ts";
 import type { ClientMessage, Command } from "../src/protocol/client.ts";
 import type { ServerMessage } from "../src/protocol/server.ts";
 import type { ErrorCode } from "../src/protocol/types.ts";
@@ -51,12 +52,12 @@ function harness(
   }
 
   const started: GenerationParams[] = [];
-  const notified: string[][] = [];
+  const notified: unknown[][] = [];
 
   const handler = new MessageHandler({
     router,
     registry: registryOf(characters),
-    notifier: { notify: (...told) => { notified.push(told); } },
+    failures: { reply: (...told) => { notified.push(["reply", ...told]); }, wake: (...told) => { notified.push(["wake", ...told]); } },
     dispatchCommand:
       dispatchCommand ??
       (() =>
@@ -276,7 +277,7 @@ describe("routed messages", () => {
   });
 });
 
-describe("while Shore is stopped", () => {
+describe("while Shore is paused", () => {
   test("a message is refused with the reason and starts no generation, and once Shore is resumed one starts", async () => {
     let stopped = true;
     const h = harness(["Alice"], 1, undefined, undefined, undefined, () => stopped);
@@ -591,7 +592,7 @@ function world(options: WorldOptions) {
     );
   };
   for (const spec of options.sessions) join(spec);
-  const notified: string[] = [];
+  const notified: string[][] = [];
   const logged: string[] = [];
   const started: GenerationParams[] = [];
   const changes: string[][] = [];
@@ -599,7 +600,7 @@ function world(options: WorldOptions) {
     router,
     generationsChanged: () => { changes.push(handler.activeGenerations().map((each) => `${each.character}/${each.thread ?? ""}`)); },
     registry: { ...registryOf(options.characters ?? ["ada"]), ...(options.resolveThread === undefined ? {} : { resolveThread: options.resolveThread }) },
-    notifier: { notify: (character, _event, title, body) => { notified.push(`${character} ${title}: ${body}`); } },
+    failures: { reply: (...told) => { notified.push(["reply", ...told]); }, wake: (...told) => { notified.push(["wake", ...told]); } },
     dispatchCommand: options.dispatchCommand ?? ((cmd) => Promise.resolve(commandOutput(cmd.name))),
     runGeneration: (params) => {
       started.push(params);
@@ -655,7 +656,7 @@ const usage = { input_tokens: 1, output_tokens: 1, cache_read_tokens: 0, cache_c
 const timing = { total_ms: 1, time_to_first_token_ms: 1 };
 
 describe("replies", () => {
-  test("a failed reply tells everyone watching why, coded by the kind of failure, and its request finishes failed", async () => {
+  test("a failed reply tells everyone watching why, coded by the kind of failure, its request finishes failed, and the user is notified unless it was only refused", async () => {
     const failures: Array<readonly [unknown, ErrorCode, string, number | undefined]> = [
       [new NoModelError("no model chosen"), "invalid_request", "no model chosen", undefined],
       [new ImagesUnsupportedError("chat.x", 2), "invalid_request", "chat.x does not accept images, so the 2 attachments were not sent. Switch to a vision-capable model and send again.", undefined],
@@ -678,9 +679,44 @@ describe("replies", () => {
       const failure = { code, message: text, ...(retry === undefined ? {} : { retry_after_ms: retry }) };
       expect(h.frames.get(1)).toEqual([{ type: "error", rid: "r1", ...failure }, { type: "request_finished", rid: "r1", outcome: "failed", error: failure }]);
       expect(h.frames.get(2)).toEqual([{ type: "error", rid: "r1", ...failure }]);
-      expect(h.notified).toEqual([`ada Shore - ada: ${text}`]);
+      expect(h.notified).toEqual(code === "invalid_request" ? [] : [["reply", "ada", "main", text]]);
       expect(h.handler.generationCount).toBe(0);
     }
+  });
+
+  test("a reply that fails once its message was taken notifies the user whatever went wrong, with the thread it is in", async () => {
+    const h = world({
+      sessions: [{ id: 1, thread: "garden" }],
+      runGeneration: async (params) => {
+        await params.accepted?.();
+        throw new NoModelError("no model chosen");
+      },
+    });
+    await h.say(1, "r1");
+    await h.handler.drain();
+    expect(h.notified).toEqual([["reply", "ada", "garden", "no model chosen"]]);
+  });
+
+  const acceptedThen = (error: unknown): RunGeneration => async (params) => {
+    await params.accepted?.();
+    throw error;
+  };
+
+  test("a reply that a change to its thread cut off ends as stopped, for everyone watching, and the user isn't notified", async () => {
+    const h = world({ sessions: [{ id: 1, lifecycle: true }, { id: 2 }], runGeneration: acceptedThen(new ConversationRewritten()) });
+    await h.say(1, "r1");
+    await h.handler.drain();
+    expect(h.frames.get(1)).toEqual([{ type: "request_accepted", rid: "r1" }, cancelledEnd("r1"), { type: "request_finished", rid: "r1", outcome: "cancelled" }]);
+    expect(h.frames.get(2)).toEqual([cancelledEnd("r1")]);
+    expect([h.notified, h.handler.generationCount]).toEqual([[], 0]);
+  });
+
+  test("a reply whose model call was given up by something else says so, but the user isn't notified", async () => {
+    const h = world({ sessions: [{ id: 1, lifecycle: true }], runGeneration: acceptedThen({ kind: "aborted", message: "Request was aborted" }) });
+    await h.say(1, "r1");
+    await h.handler.drain();
+    expect(h.frames.get(1)?.at(-1)).toMatchObject({ type: "request_finished", outcome: "failed" });
+    expect(h.notified).toEqual([]);
   });
 
   test("a reply sent without a request id fails without one and reports no request", async () => {
@@ -1022,6 +1058,16 @@ describe("replies", () => {
     expect(h.started).toEqual([]);
   });
 
+  test("stopping for a character that doesn't exist stops nobody else's reply", async () => {
+    const h = world({ sessions: [{ id: 1, lifecycle: true }, { id: 2, character: "zed" }] });
+    await h.say(1, "r1");
+    await h.stop(2);
+    expect([h.handler.generationCount, required(h.started[0]).signal.aborted]).toEqual([1, false]);
+    await h.stop(1);
+    await h.handler.drain();
+    expect(h.handler.generationCount).toBe(0);
+  });
+
   test("a hello or a command reaching the reply handler starts nothing", async () => {
     const h = world({ sessions: [{ id: 1 }] });
     await h.handler.handleEngine({ type: "hello", client_type: "tui", client_name: "t", capabilities: [] }, h.metaOf(1, null));
@@ -1320,17 +1366,17 @@ describe("wakes", () => {
   test("a wake says why it failed, and the user is told about the first try only", async () => {
     const h = harness(["ada"], 1, async () => { throw new Error("no internet"); });
     expect(await h.handler.startWake("ada", "garden", "It's time", 60_000)).toEqual({ kind: "failed", problem: "no internet" });
-    expect(h.notified).toEqual([["ada", "error", "Shore - ada", "no internet"]]);
+    expect(h.notified).toEqual([["wake", "ada", "garden", "no internet"]]);
     expect(await h.handler.startWake("ada", "garden", "", 60_000, true)).toEqual({ kind: "failed", problem: "no internet" });
     expect(h.notified.length).toBe(1);
   });
 
-  test("a wake cut off because Shore was stopped failed, and one the user stopped or wrote over is over", async () => {
+  test("a wake cut off because Shore was paused failed, and one the user stopped or wrote over is over", async () => {
     const stopped = harness(["ada"], 1);
     const cut = stopped.handler.startWake("ada", "garden", "It's time", 60_000);
     await Bun.sleep(5);
-    await stopped.handler.cancelAllGenerations("Shore was stopped");
-    expect(await cut).toEqual({ kind: "failed", problem: "Shore was stopped" });
+    await stopped.handler.cancelAllGenerations("Shore was paused");
+    expect(await cut).toEqual({ kind: "failed", problem: "Shore was paused" });
 
     const written = harness(["ada"], 1);
     const over = written.handler.startWake("ada", "garden", "It's time", 60_000);
@@ -1339,6 +1385,12 @@ describe("wakes", () => {
     expect(await over).toEqual({ kind: "over" });
     await written.handler.cancelAllGenerations("done");
     await next;
+  });
+
+  test("a wake that a change to its thread cut off failed, so that it is tried again, but the user isn't told of it", async () => {
+    const h = harness(["ada"], 1, async () => { throw new ConversationRewritten(); });
+    expect(await h.handler.startWake("ada", "garden", "It's time", 60_000)).toEqual({ kind: "failed", problem: "Request cancelled: Conversation was rewritten" });
+    expect(h.notified).toEqual([]);
   });
 
   test("another try at a wake leaves a reply already being written in its thread alone", async () => {

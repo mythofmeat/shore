@@ -164,7 +164,7 @@ describe("retrying a provider's own tool loop", () => {
       const run = starting([failure, replying]);
       const out = await drained(retryToolStream(run.start, tools, undefined, retrying()));
       expect(run.calls()).toBe(1);
-      expect(out.at(-1)).toMatchObject({ type: "error", message: "busy" });
+      expect(out.at(-1)).toMatchObject({ type: "error", message: "HTTP 503: busy" });
     }
     expect(turns).toEqual([turn]);
     expect(ran).toEqual(["t1"]);

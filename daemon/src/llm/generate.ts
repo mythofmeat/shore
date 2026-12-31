@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 
 import { withToolImages } from "./tool_images.ts";
-import { imageSupportFor, recordImageRejection } from "./image_support.ts";
+import { recordImageRejection } from "./image_support.ts";
 import { noteRefusedThinkingLevel } from "./thinking_levels.ts";
 import { withCallCapture, type CallRecorder } from "./capture.ts";
 import { toolLoopEvents } from "./tool_loop.ts";
@@ -20,9 +20,10 @@ import {
 import type { LoadedConfig } from "../config/loader.ts";
 import type { ResolvedModel } from "../config/models.ts";
 import { credentialEntry } from "../handler/tool_context.ts";
-import { describeCandidateSource, isKeylessSdk, KEYLESS_CANDIDATE, keyCandidatesFor, readCandidateEnv } from "./credentials.ts";
+import { describeCandidateSource, isKeylessSdk, KEYLESS_CANDIDATE, keyCandidatesFor, readCandidateEnv, type KeyCandidate } from "./credentials.ts";
 import { noteCredentialStanding, standingForFailure } from "./credential_standing.ts";
 import { claudeLoginForCalls } from "../ledger/plan_limits.ts";
+import { noEnabledKeys } from "./errors.ts";
 import { MissingApiKey, thinkingEnabled } from "./request.ts";
 import {
   streamWithCredentialFallback,
@@ -92,12 +93,14 @@ export function withResolvedCredential(
     providerKey,
     entry === undefined ? undefined : credentialEntry(entry),
   );
+  const [first] = candidates;
+  if (first === undefined) throw new MissingApiKey(noEnabledKeys(providerKey));
   for (const candidate of candidates) {
     const apiKey = readCandidateEnv(candidate, env);
     if (apiKey !== undefined) return { ...request, api_key: apiKey };
   }
   if (request.api_key !== "") return request;
-  throw new MissingApiKey(candidates[0] === undefined ? providerKey : describeCandidateSource(candidates[0]));
+  throw new MissingApiKey(describeCandidateSource(first));
 }
 
 export function resolveModelForRequest(
@@ -113,7 +116,11 @@ export function resolveModelForRequest(
   return undefined;
 }
 
-function ensureCallContext(request: SidecarRequest, deps: GenerateDeps): void {
+export function logCacheUse({ context }: SidecarRequest, config: LoadedConfig): void {
+  if (context !== undefined && config.app.daemon.cache_forensics) context.forensics_dir = config.dirs.cache;
+}
+
+function ensureCallContext(request: SidecarRequest, deps: Pick<GenerateDeps, "config">): void {
   const character = request.context?.character;
   request.context ??= {
     ledger: rustJoin(deps.config.dirs.data, "shore.db"),
@@ -124,6 +131,7 @@ function ensureCallContext(request: SidecarRequest, deps: GenerateDeps): void {
   };
   request.context.ledger ??= rustJoin(deps.config.dirs.data, "shore.db");
   request.context.usage ??= usageConfigView(deps.config.app);
+  logCacheUse(request, deps.config);
   if (isHarness(request.sdk) && character !== undefined && request.context.workspace_dir === undefined) {
     const dir = existingWorkspaceDir(deps.config, character);
     if (dir !== undefined) request.context.workspace_dir = dir;
@@ -146,6 +154,27 @@ function providerFor(request: SidecarRequest, deps: GenerateDeps): SidecarProvid
   const provider = deps.providers[request.sdk];
   if (provider === undefined) throw new Error(`unsupported sdk: ${request.sdk}`);
   return withCallCapture(provider, deps.callStore);
+}
+
+function candidatesFor(request: SidecarRequest, resolved: KeySource, config: LoadedConfig): KeyCandidate[] {
+  if (isKeylessSdk(request.sdk)) return [{ ...KEYLESS_CANDIDATE, name: claudeLoginForCalls().name }];
+  const entry = config.providers.get(resolved.providerKey);
+  return keyCandidatesFor(request.sdk, resolved.providerKey, entry === undefined ? undefined : credentialEntry(entry), resolved.apiKeyEnv);
+}
+
+export async function blockOnEveryKey(request: SidecarRequest, resolved: KeySource, deps: Pick<GenerateDeps, "config" | "env">): Promise<CallBlock | undefined> {
+  ensureCallContext(request, deps);
+  let last: CallBlock | undefined;
+  for (const candidate of candidatesFor(request, resolved, deps.config)) {
+    const apiKey = isKeylessSdk(request.sdk) ? "" : readCandidateEnv(candidate, deps.env ?? process.env);
+    if (apiKey === undefined) continue;
+    const call = { ...request, api_key: apiKey, context: { ...required(request.context), api_key_name: candidate.name } };
+    await prepareCallAccounting(call);
+    const block = budgetBlockFor(call);
+    if (block?.api_key === undefined) return block;
+    last = block;
+  }
+  return last;
 }
 
 interface StreamedGenerateOptions {
@@ -185,17 +214,9 @@ export async function runGeneration(
     sleep: deps.sleep ?? ((ms) => new Promise((resolve) => { setTimeout(resolve, ms); })),
     ...(options.onRetry === undefined ? {} : { onRetry: options.onRetry }),
   };
-  const entry = deps.config.providers.get(resolved.providerKey);
-  const candidates = isKeylessSdk(request.sdk)
-    ? [{ ...KEYLESS_CANDIDATE, name: claudeLoginForCalls().name }]
-    : options.useRequestKey
-      ? [{ name: "request", env: "", warn_on_fallback: false }]
-      : keyCandidatesFor(
-          request.sdk,
-          resolved.providerKey,
-          entry === undefined ? undefined : credentialEntry(entry),
-          resolved.apiKeyEnv,
-        );
+  const candidates = options.useRequestKey === true && !isKeylessSdk(request.sdk)
+    ? [{ name: "request", env: "", warn_on_fallback: false }]
+    : candidatesFor(request, resolved, deps.config);
 
   let replaySafe = true;
   let toolLoopUsed = false;
@@ -204,14 +225,7 @@ export async function runGeneration(
         message.type === "tool_result" || message.type === "send_image") replaySafe = false;
     options.sink?.(message);
   };
-  const model = resolveModelForRequest(deps.config, request);
-  const declaredImages = request.supports_images ?? model?.supportsImages;
   const provider = withToolImages(providerFor(request, deps), {
-    support: (call) => imageSupportFor({
-      ...(declaredImages === undefined ? {} : { declared: declaredImages }),
-      ...(model?.discoveredSupportsImages === undefined ? {} : { discovered: model.discoveredSupportsImages }),
-      providerKey: call.provider_key ?? call.sdk, modelId: call.model,
-    }, deps.config.dirs.cache),
     rejected: (call) => recordImageRejection(deps.config.dirs.cache, call.provider_key ?? call.sdk, call.model),
     warn: (message) => sink({ type: "provider_warning", rid: options.rid ?? null, message }),
   });
@@ -257,7 +271,7 @@ export async function runGeneration(
     if ("err" in outcome) throw outcome.err.kind === "stream_errored" ? outcome.err.cause ?? outcome.err : outcome.err;
     return outcome.ok;
   };
-  const tracked = entry !== undefined && !isKeylessSdk(request.sdk) && options.useRequestKey !== true;
+  const tracked = deps.config.providers.get(resolved.providerKey) !== undefined && !isKeylessSdk(request.sdk) && options.useRequestKey !== true;
   const result = await streamWithCredentialFallback(
     resolved.providerKey,
     candidates,
@@ -307,6 +321,7 @@ export async function generateViaStream(
       content: result.content,
       content_blocks: result.content_blocks,
       finish_reason: result.finish_reason,
+      ...(result.stop_details === undefined ? {} : { stop_details: result.stop_details }),
       usage: result.usage,
       timing: result.timing,
       model: result.model === "" ? request.model : result.model,

@@ -22,7 +22,7 @@ async function saveThread(thread: ThreadView, typed: string | null, { model, eff
     const label = typed.trim();
     if (label !== (thread.label ?? "")) await workspace.actions.run("thread_label", { name, label: label === "" ? null : label });
   }
-  if (model !== (thread.chat_model ?? null) || effort !== (thread.reasoning_effort ?? null)) await workspace.actions.run("thread_model", { name, model, effort });
+  if (model !== (thread.chat_model ?? null) || effort !== (thread.reasoning_effort ?? null)) await workspace.actions.run("thread_model", { name, model, include_hidden: true, effort });
   await workspace.refreshThreads();
   return undefined;
 }
@@ -71,7 +71,7 @@ function MoveDialog({ state, thread, close }: { state: ChromeSnapshot; thread: T
       {live.map((each) => <option key={each.id} value={each.id}>{each.name}</option>)}
     </select></label>
     <button type="button" className="link-button" onClick={() => setMaking(true)}>New project…</button>
-    <p className="form-hint">Project instructions and pinned files apply to all threads in this project starting on the next message.</p>
+    <p className="form-hint">Project instructions and pinned files apply to all threads in this project. A thread in use gets the change after its prompt cache expires, when it is compacted, or when you refresh its system prompt.</p>
   </Form>
   {making ? <ProjectDialog state={state} folders={folderNames(state.projects)} made={setProject} close={() => setMaking(false)} /> : null}</>;
 }
@@ -96,18 +96,17 @@ function ForkDialog({ thread, taken, close }: { thread: ThreadView; taken: reado
 
 const MOST_NAMED = 5;
 
-function archiving(threads: readonly ThreadView[]): { what: string; subject: string; it: string; its: string } {
+function archiving(threads: readonly ThreadView[]): { what: string; subject: string; its: string } {
   const names = threads.map((thread) => `“${threadLabel(thread)}”`);
-  if (names.length === 1) return { what: names.join(""), subject: "This thread", it: "it", its: "its" };
+  if (names.length === 1) return { what: names.join(""), subject: "This thread", its: "Its" };
   const named = names.length <= MOST_NAMED ? names : [...names.slice(0, MOST_NAMED - 1), `${String(names.length - MOST_NAMED + 1)} more`];
-  return { what: counted(names.length, "thread"), subject: listed(named), it: "them", its: "their" };
+  return { what: counted(names.length, "thread"), subject: listed(named), its: "Their" };
 }
 
 function ArchiveDialog({ state, threads, close }: { state: ChromeSnapshot; threads: readonly ThreadView[]; close: () => void }) {
   const { busy, error, run } = useSubmit(close);
   const [exclude, setExclude] = useState(false);
-  const { what, subject, it, its } = archiving(threads);
-  const character = state.character ?? "The character";
+  const { what, subject, its } = archiving(threads);
   return <Form title={`Archive ${what}?`} close={close} busy={busy} error={error} action={exclude ? "Archive and exclude" : "Archive"} danger submit={() => run(async () => {
     const name = threads.map((thread) => thread.id);
     try {
@@ -120,7 +119,7 @@ function ArchiveDialog({ state, threads, close }: { state: ChromeSnapshot; threa
   })}>
     <p className="form-text">
       {`${subject} will move to Archived${threads.some((thread) => thread.id === state.thread) ? " and Shore will switch to your most recently active thread" : ""}. `}
-      {`${character} will no longer see ${it} in its overview, ${exclude ? `and ${its} segments will be excluded from search` : `though ${its} messages remain searchable`}.`}
+      {exclude ? `${its} segments will be excluded from search.` : `${its} messages remain searchable.`}
     </p>
     <label className="check"><input type="checkbox" checked={exclude} onChange={(event) => setExclude(event.target.checked)}
       onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} />Exclude from character search</label>

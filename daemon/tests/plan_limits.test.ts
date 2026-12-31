@@ -67,8 +67,16 @@ function scratch(): string {
 function signIn(home: string, folder: string, email?: string): string {
   const dir = join(claudeAccountsRoot(home), folder);
   mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, ".credentials.json"), "{}");
   if (email !== undefined) writeFileSync(join(dir, ".claude.json"), JSON.stringify({ oauthAccount: { emailAddress: email } }));
   return dir;
+}
+
+function remember(cacheDir: string, text: string): string {
+  const path = claudeAccountInUsePath(cacheDir);
+  mkdirSync(join(path, ".."), { recursive: true });
+  writeFileSync(path, text);
+  return path;
 }
 
 function homeWith(...emails: string[]): string {
@@ -154,11 +162,90 @@ test("a restart goes back to the login that was in use, as the cache remembers i
   configure({ home, cacheDir });
   expect(claudeAccountInUse().name).toBe(A);
 
-  const remembered = claudeAccountInUsePath(cacheDir);
-  mkdirSync(join(remembered, ".."), { recursive: true });
-  writeFileSync(remembered, `${B}\n`);
+  remember(cacheDir, `${B}\n`);
   configure({ home, cacheDir });
   expect(claudeAccountInUse().name).toBe(B);
+});
+
+test("the login in use is still in use under another name, given to it in the config or by a sign-in of its folder as someone else, also when that was done while shore wasn't running", () => {
+  const home = homeWith(A, B, C);
+  const cacheDir = scratch();
+  let logins: ClaudeLoginEntry[] = [];
+  const start = () => configure({ home, cacheDir, settings: () => ({ provider: "claude_agent", logins }) });
+  start();
+  useClaudeAccount(B, "test");
+  observeClaudeRateLimit({ status: "allowed", rateLimitType: "seven_day", utilization: 0.3 }, B, T);
+  const logged = spyOn(shoreLog, "info").mockImplementation(() => {});
+  try {
+    logins = [login("zed", { dir: "b" })];
+    expect(claudeLoginForCalls(T)).toMatchObject({ name: "zed", folder: "b" });
+    expect(claudePlanLimitsState("zed")?.seven_day?.percent_used).toBe(0.3);
+    logins = [login("work", { dir: "b" })];
+    start();
+    expect(claudeLoginForCalls(T)).toMatchObject({ name: "work", folder: "b" });
+
+    logins = [];
+    signIn(home, "b", "zoe@example.com");
+    rescanClaudeAccounts(T, true);
+    expect(claudeLoginForCalls(T)).toMatchObject({ name: "zoe@example.com", folder: "b" });
+    signIn(home, "b", "yan@example.com");
+    start();
+    expect(claudeLoginForCalls(T)).toMatchObject({ name: "yan@example.com", folder: "b" });
+    expect(readFileSync(claudeAccountInUsePath(cacheDir), "utf8")).toBe("yan@example.com\nb\n");
+    expect(logged.mock.calls.map((call) => String(call[0]))).toEqual([
+      'shore: Claude account b@example.com → zed: "b@example.com" was renamed',
+      'shore: Claude account zed → work: "zed" was renamed',
+      'shore: Claude account work → zoe@example.com: "work" was renamed',
+      'shore: Claude account zoe@example.com → yan@example.com: "zoe@example.com" was renamed',
+    ]);
+  } finally {
+    logged.mockRestore();
+  }
+});
+
+test("the login in use is found by its name before its folder, and its folder is noted when an older shore noted only the name", () => {
+  const home = homeWith(A, B, C);
+  const cacheDir = scratch();
+  const noted = remember(cacheDir, `${B}\n`);
+  configure({ home, cacheDir });
+  expect(readFileSync(noted, "utf8")).toBe(`${B}\nb\n`);
+  configure({ home, cacheDir, settings: settings([login(B, { dir: "c" }), login("old", { dir: "b" })]) });
+  expect(claudeLoginForCalls(T)).toMatchObject({ name: B, folder: "c" });
+  expect(readFileSync(noted, "utf8")).toBe(`${B}\nc\n`);
+});
+
+test("a login chosen by hand is used again once it is back, after the first login stood in for it while it couldn't be found", () => {
+  const home = homeWith(A, C);
+  const cacheDir = scratch();
+  const noted = remember(cacheDir, `${B}\nb\n`);
+  const logged = spyOn(shoreLog, "info").mockImplementation(() => {});
+  try {
+    configure({ home, cacheDir });
+    expect(claudeLoginForCalls(T).name).toBe(A);
+    expect(logged.mock.calls.map((call) => String(call[0]))).toEqual([`shore: Claude account ${B} → ${A}: "${B}" is no longer listed`]);
+  } finally {
+    logged.mockRestore();
+  }
+  expect(readFileSync(noted, "utf8")).toBe(`${B}\nb\n`);
+  signIn(home, "b", B);
+  configure({ home, cacheDir });
+  expect(claudeLoginForCalls(T).name).toBe(B);
+});
+
+test("the first login added is still in use after a restart, though one added later comes before it", () => {
+  const home = scratch();
+  const cacheDir = scratch();
+  configure({ home, cacheDir });
+  expect(claudeLoginForCalls(T).name).toBe("subscription");
+  expect(existsSync(claudeAccountInUsePath(cacheDir))).toBe(false);
+  signIn(home, "b", B);
+  rescanClaudeAccounts(T, true);
+  signIn(home, "a", A);
+  rescanClaudeAccounts(T, true);
+  expect(names()).toEqual([A, B]);
+  expect(claudeLoginForCalls(T).name).toBe(B);
+  configure({ home, cacheDir });
+  expect(claudeLoginForCalls(T).name).toBe(B);
 });
 
 test("logins added on disk show up once the last look is thirty seconds old, or at once when the login settings change", () => {
@@ -192,6 +279,31 @@ test("a login folder signed in again as someone else starts without the old logi
   rescanClaudeAccounts(T, true);
   expect(names()).toEqual([B]);
   expect(claudePlanLimitsState(B)).toBeUndefined();
+});
+
+test("a login that keeps its name while its folder is signed in as someone else starts without the readings too, in memory or cached", async () => {
+  const home = homeWith(A);
+  const cacheDir = scratch();
+  configure({ home, cacheDir, settings: settings([login("work", { dir: "a" })]) });
+  observeClaudeRateLimit({ status: "allowed", rateLimitType: "seven_day", utilization: 0.3 }, "work", T);
+  await until(() => existsSync(claudePlanLimitsPath(cacheDir, "work")), "the login's cache");
+  rescanClaudeAccounts(T, true);
+  expect(claudePlanLimitsState("work")?.seven_day?.percent_used).toBe(0.3);
+  signIn(home, "a", B);
+  rescanClaudeAccounts(T, true);
+  expect(names()).toEqual(["work"]);
+  expect(claudePlanLimitsState("work")).toBeUndefined();
+});
+
+test("a login whose address can't be read for a while keeps its readings, before and after", () => {
+  const home = homeWith(A);
+  configure({ home, settings: settings([login("work", { dir: "a" })]) });
+  observeClaudeRateLimit({ status: "allowed", rateLimitType: "seven_day", utilization: 0.3 }, "work", T);
+  for (const text of ["{half written", JSON.stringify({ oauthAccount: { emailAddress: A } })]) {
+    writeFileSync(join(claudeAccountsRoot(home), "a", ".claude.json"), text);
+    rescanClaudeAccounts(T, true);
+    expect(claudePlanLimitsState("work")?.seven_day?.percent_used, text).toBe(0.3);
+  }
 });
 
 test("each signed-in login's cached readings come back on restart, while a login not signed in yet starts with none", () => {
@@ -251,20 +363,18 @@ test("renaming a login carries its readings, its place in use and its cache to t
   expect(readClaudePlanLimits(path)?.five_hour?.percent_used).toBe(0.25);
 });
 
-test("the Claude config folders are the daemon's own and every signed-in login's, but not a login still waiting to sign in", () => {
+test("the Claude config folders are the daemon's own and every login's, signed in or not", () => {
   setTestEnv("CLAUDE_CONFIG_DIR", "/daemon/claude");
   const home = homeWith(A, B);
   configure({ home, settings: settings([login("later", { dir: "later" })]) });
   const root = claudeAccountsRoot(home);
-  expect(claudeConfigDirs()).toEqual(["/daemon/claude", join(root, "a"), join(root, "b")]);
+  expect(claudeConfigDirs()).toEqual(["/daemon/claude", join(root, "a"), join(root, "b"), join(root, "later")]);
 });
 
 test("the login in use is the chosen one while it is signed in, and the first signed-in login while the chosen one is not", () => {
   const home = homeWith(B, C);
   const cacheDir = scratch();
-  const remembered = claudeAccountInUsePath(cacheDir);
-  mkdirSync(join(remembered, ".."), { recursive: true });
-  writeFileSync(remembered, "aaa\n");
+  remember(cacheDir, "aaa\n");
   configure({ home, cacheDir, settings: settings([login("aaa", { dir: "aaa" })]) });
   expect(names()).toEqual(["aaa", B, C]);
   expect(claudeAccountInUse().name).toBe(B);
@@ -290,7 +400,7 @@ test("a login chosen takes calls at once, and is remembered as the login in use"
   expect(claudeLoginForCalls(T).name).toBe(A);
   useClaudeAccount(B, "test");
   expect(claudeLoginForCalls(T).name).toBe(B);
-  expect(readFileSync(claudeAccountInUsePath(cacheDir), "utf8")).toBe(`${B}\n`);
+  expect(readFileSync(claudeAccountInUsePath(cacheDir), "utf8")).toBe(`${B}\nb\n`);
 });
 
 test("calls stay on the login in use when it is at its limit or not checked yet, while another login has room", async () => {
@@ -309,9 +419,7 @@ test("calls on a chosen login that isn't signed in yet are refused, saying how t
   setSystemTime(new Date(T));
   const home = homeWith(A);
   const cacheDir = scratch();
-  const remembered = claudeAccountInUsePath(cacheDir);
-  mkdirSync(join(remembered, ".."), { recursive: true });
-  writeFileSync(remembered, "later\n");
+  remember(cacheDir, "later\n");
   configure({ home, cacheDir, settings: settings([login("later", { dir: "later" })]) });
   expect(() => claudeLoginForCalls(T)).toThrow('Claude login "later" is not signed in yet; sign it in with `shore provider auth login claude_agent later`');
   signIn(home, "later", "later@example.com");
@@ -366,11 +474,16 @@ test("a login found signed out shows as signed out with the command to sign it b
   expect(entry?.login_command).toBe("shore provider auth login claude_agent subscription");
 });
 
-test("switching to a login that isn't there keeps the login in use, and without a cache folder the switch is only remembered in memory", () => {
+test("switching to a login that isn't there keeps the login in use, each real switch is logged with its reason, and without a cache folder it is only remembered in memory", () => {
   const home = homeWith(A, B);
   configure({ home });
-  useClaudeAccount(B, "test");
-  useClaudeAccount("nobody", "test");
+  const logged = spyOn(shoreLog, "info").mockImplementation(() => {});
+  try {
+    for (const name of [B, B, "nobody"]) useClaudeAccount(name, "chosen by hand");
+    expect(logged.mock.calls).toEqual([[`shore: Claude account ${A} → ${B}: chosen by hand`]]);
+  } finally {
+    logged.mockRestore();
+  }
   expect(claudeAccountInUse().name).toBe(B);
 });
 

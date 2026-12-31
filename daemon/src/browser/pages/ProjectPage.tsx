@@ -47,8 +47,8 @@ export function ProjectDialog({ state, project, folder: startIn, folders = [], m
   const [files, setFiles] = useState((project?.files ?? []).join("\n"));
   return <Form title={project === undefined ? "New project" : `Edit ${project.name}`} close={close} busy={busy} error={error} action={project === undefined ? "Create" : "Save"} disabled={name.trim() === ""} submit={() => run(async () => {
     const listing = project === undefined
-      ? await workspace.actions.run("create_project", { name: name.trim(), ...(filed === null ? {} : { folder: filed }), instructions: instructions.trim(), files: threadPinList(files), ...(model === null ? {} : { model }), ...(effort === null ? {} : { effort }) })
-      : await workspace.actions.run("edit_project", { id: project.id, name: name.trim(), folder: filed, instructions: instructions.trim() === "" ? null : instructions.trim(), files: threadPinList(files), ...(model === (project.chat_model ?? null) ? {} : { model }), ...(effort === (project.reasoning_effort ?? null) ? {} : { effort }) });
+      ? await workspace.actions.run("create_project", { name: name.trim(), ...(filed === null ? {} : { folder: filed }), instructions: instructions.trim(), files: threadPinList(files), ...(model === null ? {} : { model, include_hidden: true }), ...(effort === null ? {} : { effort }) })
+      : await workspace.actions.run("edit_project", { id: project.id, name: name.trim(), folder: filed, instructions: instructions.trim() === "" ? null : instructions.trim(), files: threadPinList(files), ...(model === (project.chat_model ?? null) ? {} : { model, include_hidden: true }), ...(effort === (project.reasoning_effort ?? null) ? {} : { effort }) });
     workspace.noteProjects(listing.projects);
     if (project === undefined) {
       const made = listing.projects.find((each) => each.name === name.trim());

@@ -8,7 +8,7 @@ import { Markdown } from "../markdown.tsx";
 import { Avatar, UserAvatar } from "../ui/avatar.tsx";
 import { Dialog, Spinner } from "../ui/controls.tsx";
 import { Icon } from "../ui/icons.tsx";
-import { AttachedFile, FullPicture } from "../pictures.tsx";
+import { AttachedFile, FullPicture, PictureNames } from "../pictures.tsx";
 import { conversation, perform, replyMarks, useActiveRequests, useDisplay, useWorkspace, workspace } from "../app/state.ts";
 import { isPicture, LocalPicture } from "./attachments.tsx";
 import { markScope } from "./marks.tsx";
@@ -16,7 +16,7 @@ import type { Outgoing } from "./requests.ts";
 import { navigate } from "../app/route.ts";
 import { MessageRow, type OpenImage } from "./Message.tsx";
 import { EndFollower } from "./end_follower.ts";
-import { beingWritten, landed, regenReplaces, replyBlocks, replyKeys, savedPart, segmentDetail, segmentName, timeLabel, transcriptItems, visibleStreams } from "./transcript.ts";
+import { awaitsReply, beingWritten, landed, regenReplaces, replyBlocks, replyKeys, savedPart, segmentDetail, segmentName, timeLabel, transcriptItems, visibleStreams } from "./transcript.ts";
 import { AddHandover, HandoverCard } from "./handover.tsx";
 import { NoReply } from "./no_reply.tsx";
 import { runningIn } from "../sidebar/order.ts";
@@ -48,7 +48,7 @@ function streamedMessage(stream: LiveTurn, saved: Message | undefined): Message 
 function OutgoingMessage({ message, mobile }: { message: Outgoing; mobile: boolean }) {
   const percent = useSyncExternalStore(conversation.subscribe, () => message.percent);
   const display = useDisplay();
-  const pictures = display.images === "off" ? [] : message.files.filter(isPicture);
+  const pictures = message.files.filter(isPicture);
   const files = message.files.filter((file) => !isPicture(file));
   const time = timeLabel(message.at);
   const uploading = message.files.length > 0;
@@ -58,7 +58,7 @@ function OutgoingMessage({ message, mobile }: { message: Outgoing; mobile: boole
       <div className="message-meta"><span className="message-name">You</span>{uploading ? <span className="responding">{`uploading… ${String(percent)}%`}</span> : display.timestamps === "off" ? null : <time dateTime={message.at}>{time}</time>}</div>
       <div className="message-body">
         <Markdown text={message.text} className="prose" />
-        {pictures.length === 0 ? null : <div className="images">{pictures.map((picture, index) => <span key={index} className="image-thumb"><LocalPicture picture={picture} /></span>)}</div>}
+        {display.images === "off" ? <PictureNames pictures={pictures.map(({ filename }) => ({ caption: filename }))} /> : pictures.length === 0 ? null : <div className="images">{pictures.map((picture, index) => <span key={index} className="image-thumb"><LocalPicture picture={picture} /></span>)}</div>}
         {files.length === 0 ? null : <div className="attached-files">{files.map(({ filename }, index) => <AttachedFile key={index} image={{ name: filename, path: filename }} />)}</div>}
       </div>
     </div>
@@ -169,9 +169,8 @@ export function Transcript({ character, mobile, readOnly }: { character: string;
   }
   const replies = [...streams.map((stream, index) => ({ stream, saved: savedParts[index] })), ...(waiting === undefined ? [] : [{ stream: liveTurn(liveKey(waiting), waiting), saved: undefined }])];
   const quiet = live && !readOnly && !busy && replies.length === 0 && outgoing === undefined && state.opening === null && !runningIn(state.running, state.character).has(state.thread ?? "main");
-  const newest = shown.at(-1);
   const failure = quiet ? conversation.failure(scope) : undefined;
-  const unanswered = quiet && newest?.role === "user" && newest.origin !== "autonomous";
+  const unanswered = quiet && awaitsReply(shown);
   const info = state.characters.find((item) => item.name === character);
   const openImage = useCallback<OpenImage>((source, caption) => setImage({ source, caption }), []);
   const loadEarlier = (segment: SegmentView) => {

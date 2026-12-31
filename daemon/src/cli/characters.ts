@@ -2,7 +2,7 @@ import type { CharacterDetails, CharacterListing } from "../protocol/operations.
 import { archiveTarget, exportTo } from "./archives.ts";
 import { helloDeadline } from "./connection.ts";
 import { screenOf, type Screen } from "./drawing.ts";
-import { connect } from "./session.ts";
+import { characterNotFound, connect } from "./session.ts";
 import { flag, text, type CommandSpec, type Invocation } from "./spec.ts";
 import { clearActiveCharacter, clearActiveThread, readActiveCharacter, writeActiveCharacter } from "./state.ts";
 import { printError, printJson, printWarning, type Terminal } from "./terminal.ts";
@@ -47,7 +47,7 @@ async function choose(invocation: Invocation): Promise<void> {
   const name = text(invocation, "name") ?? "";
   const { connection } = await connect(invocation);
   const hello = await connection.hello(name, undefined, helloDeadline());
-  if (hello.selected_character !== name) throw new Error(`character ${JSON.stringify(name)} not found; run \`shore character\` to list available characters`);
+  if (hello.selected_character !== name) throw characterNotFound(name);
   writeActiveCharacter(terminal.env, name);
   terminal.out(`Active character set to ${name}\n`);
   const shell = terminal.env["SHORE_CHARACTER"];

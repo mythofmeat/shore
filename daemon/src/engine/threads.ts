@@ -1,8 +1,8 @@
 import { refreshConversation, withConversation } from "./lifecycle.ts";
 import { conversationLinesAfter, conversationMark, conversationOf, forgetThreadState, readConversation, writeConversation, type ConversationMark } from "../storage/conversations.ts";
 import { readDocument, writeDocument } from "../storage/documents.ts";
-import { existsSync } from "node:fs";
-import { mkdir, rm } from "node:fs/promises";
+import { existsSync, rmSync } from "node:fs";
+import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 
 import {
@@ -134,7 +134,13 @@ export function requireNameFree(index: ThreadsIndex, character: string, id: stri
 
 export type ProjectModels = readonly Pick<ProjectRecord, "id" | "name" | "chat_model" | "reasoning_effort">[];
 
-function projectOf(record: Pick<ThreadRecord, "project"> | undefined, projects: ProjectModels): ProjectModels[number] | undefined {
+export interface ModelledThread {
+  project?: string | undefined;
+  chat_model?: string | undefined;
+  reasoning_effort?: string | undefined;
+}
+
+function projectOf(record: Pick<ModelledThread, "project"> | undefined, projects: ProjectModels): ProjectModels[number] | undefined {
   return record?.project === undefined ? undefined : projects.find((each) => each.id === record.project);
 }
 
@@ -159,7 +165,7 @@ export function threadChoiceOf(
   return threadChoice(records.find((t) => t.id === thread), projects);
 }
 
-export function threadChoice(record: ThreadRecord | undefined, projects: ProjectModels): ThreadChoice {
+export function threadChoice(record: ModelledThread | undefined, projects: ProjectModels): ThreadChoice {
   const project = projectOf(record, projects);
   const model = record?.chat_model ?? project?.chat_model;
   const effort = record?.reasoning_effort ?? project?.reasoning_effort;
@@ -212,22 +218,39 @@ function markTime(value: unknown): number | undefined {
   return Number.isNaN(time) ? undefined : time;
 }
 
-export function threadReadMark(data: string, character: string, id: string): number | undefined {
+interface ReadMark {
+  through?: number | undefined;
+  failed?: number | undefined;
+}
+
+function readMark(data: string, character: string, id: string): ReadMark {
   let parsed: unknown;
   try {
     parsed = JSON.parse(readDocument(threadDocument(data, character, id, READ_MARK_FILE)) ?? "");
   } catch {}
   const fields = typeof parsed === "object" && parsed !== null ? parsed as Record<string, unknown> : {};
-  return markTime(fields["through"]);
+  return { through: markTime(fields["through"]), failed: markTime(fields["failed"]) };
 }
 
-function writeReadMark(data: string, character: string, id: string, through: number): void {
-  writeDocument(threadDocument(data, character, id, READ_MARK_FILE), `${JSON.stringify({ through: new Date(through).toISOString() })}\n`);
+export function threadReadMark(data: string, character: string, id: string): number | undefined {
+  return readMark(data, character, id).through;
+}
+
+function writeReadMark(data: string, character: string, id: string, { through, failed }: ReadMark): void {
+  const written = (time: number | undefined) => time === undefined ? undefined : new Date(time).toISOString();
+  writeDocument(threadDocument(data, character, id, READ_MARK_FILE), `${JSON.stringify({ through: written(through), failed: written(failed) })}\n`);
 }
 
 export function markThreadRead(data: string, character: string, id: string, through: number): void {
-  const current = threadReadMark(data, character, id);
-  if (current === undefined || current < through) writeReadMark(data, character, id, through);
+  const { through: current, failed } = readMark(data, character, id);
+  const seen = failed !== undefined && through >= currentScan(data, character, id).latestUser ? Math.max(through, failed) : through;
+  if (current === undefined || current < seen) writeReadMark(data, character, id, { through: seen, failed });
+}
+
+export function noteReplyFailed(data: string, character: string, id: string, at: number): void {
+  const through = threadReadMark(data, character, id);
+  const failed = Math.max(at, currentScan(data, character, id).latest + 1, (through ?? -Infinity) + 1);
+  writeReadMark(data, character, id, { through: through ?? failed - 1, failed });
 }
 
 const CONTEXT_TOKENS_FILE = "context_tokens";
@@ -246,7 +269,7 @@ export function noteContextTokens(data: string, character: string, id: string, t
 }
 
 export function startReadMarkBefore(data: string, character: string, id: string, first: number): void {
-  if (threadReadMark(data, character, id) === undefined) writeReadMark(data, character, id, first - 1);
+  if (existsSync(threadDataDir(data, character, id)) && threadReadMark(data, character, id) === undefined) writeReadMark(data, character, id, { through: first - 1 });
 }
 
 interface LastTimes {
@@ -335,6 +358,11 @@ function unreadReplies(scan: ActiveScan, through: number | undefined): Reply[] {
   return scan.replies.filter((reply) => reply.time > seen);
 }
 
+function unreadCount(scan: ActiveScan, { through, failed }: ReadMark): number {
+  const replies = unreadReplies(scan, through).length;
+  return replies === 0 && failed !== undefined && failed > Math.max(through ?? Infinity, scan.latest) ? 1 : replies;
+}
+
 export function firstUnreadReply(data: string, character: string, id: string, messages: readonly Message[]): number | undefined {
   return unreadReplies(scanActive(messages), threadReadMark(data, character, id))[0]?.at;
 }
@@ -377,8 +405,14 @@ function currentScan(data: string, character: string, id: string): ActiveScan {
   return scan;
 }
 
-export function isUnreadReply(data: string, character: string, id: string, time: number): boolean {
-  return unreadReplies(currentScan(data, character, id), threadReadMark(data, character, id)).some((reply) => reply.time === time);
+export function latestNews(data: string, character: string, id: string): number {
+  return Math.max(currentScan(data, character, id).latest, readMark(data, character, id).failed ?? -Infinity);
+}
+
+export function unreadSince(data: string, character: string, id: string, at: number): boolean {
+  const scan = currentScan(data, character, id);
+  const mark = readMark(data, character, id);
+  return unreadCount(scan, mark) > 0 && at > Math.max(mark.through ?? Infinity, scan.latestUser);
 }
 
 export function threadActivityNow(data: string, character: string, id: string): ThreadActivity {
@@ -390,7 +424,7 @@ export function threadActivityNow(data: string, character: string, id: string): 
     user_turns: scan.userTurns,
     ...(Number.isNaN(lastActive) ? {} : { last_active: new Date(lastActive).toISOString() }),
     ...(Number.isNaN(last.user) ? {} : { last_user: new Date(last.user).toISOString() }),
-    unread: unreadReplies(scan, threadReadMark(data, character, id)).length,
+    unread: unreadCount(scan, readMark(data, character, id)),
     ...(scan.thinking.size === 0 ? {} : { thinking: [...scan.thinking.values()] }),
   };
 }
@@ -734,6 +768,18 @@ export interface ArchiveThreadOptions {
 }
 
 const WITH_PROJECT = "project-archive-";
+const ON_ITS_OWN = "thread-archive-";
+
+export interface ArchivedContext {
+  messages: Message[];
+  segment?: number;
+}
+
+export function archivedContext(history: HistoryStore, archive: string): ArchivedContext {
+  const last = history.latestEntry(archive);
+  const made = last?.compaction_id ?? "";
+  return last === undefined || !(made.startsWith(WITH_PROJECT) || made.startsWith(ON_ITS_OWN)) ? { messages: [] } : { messages: history.readSegment(archive, last.idx), segment: last.idx };
+}
 
 export function requireArchivable(index: ThreadsIndex, character: string, ids: readonly string[]): void {
   for (const id of ids) requireNotArchived(requireThread(index, character, id), character, "be archived again");
@@ -772,7 +818,7 @@ export async function archiveThread(
         active,
         now,
         options.newId ?? (() => crypto.randomUUID()),
-        `${options.withProject === true ? WITH_PROJECT : "thread-archive-"}${crypto.randomUUID()}`,
+        `${options.withProject === true ? WITH_PROJECT : ON_ITS_OWN}${crypto.randomUUID()}`,
         { ...(exclude ? { excluded: true } : {}), ...(options.withProject === true ? { label: record.label ?? id } : {}) },
       );
     }
@@ -786,7 +832,7 @@ export async function archiveThread(
       }
     }
 
-    await rm(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true });
     forgetThreadState(data, character, id);
     forgetThreadSessions(data, character, id);
     const next: ThreadsIndex = {

@@ -33,6 +33,8 @@ export async function compact(
   const keepTurnsOverride = args.keep_turns ?? undefined;
   const focus = args.focus?.trim() ?? "";
   const character = engine.characterName;
+  const handover = args.handover ?? true;
+  if (!handover && focus !== "") throw invalidRequest("focus only applies when a handover is generated");
 
   const runPass = async (keepTurns: number | undefined): Promise<CompactionOutcome> => await runCompactionPass(
     character,
@@ -45,6 +47,7 @@ export async function compact(
     {
       dryRun,
       thread: engine.thread,
+      handover,
       ...(keepTurns === undefined ? {} : { keepTurnsOverride: keepTurns }),
       ...(focus === "" ? {} : { focus }),
       ...(ctx.signal === undefined ? {} : { signal: ctx.signal }),

@@ -13,17 +13,17 @@ import { callLog } from "./call_log.ts";
 import { keepalivePingNowCommand } from "./keepalive.ts";
 import { sessionActivateCommand } from "./activate.ts";
 import type { OperationPrerequisite } from "../protocol/operations.ts";
-import { effectiveChatModel, listModels, favoriteModel, modelInfo, modelSettings, qualifiedModelName, resetModel, sessionThread, setModelSetting, switchModel, effortFits, effortValue } from "./models.ts";
+import { effectiveChatModel, listModels, favoriteModel, modelInfo, modelSettings, chosenModelName, resetModel, sessionThread, setModelSetting, switchModel, effortFits, effortValue } from "./models.ts";
 import type { ConversationEngine } from "../engine/conversation.ts";
 import type { OperationInput, OperationName, OperationResult } from "../operations/contracts.ts";
 import { defineOperation, discoverOperations, type OperationPresentation, type OperationRegistry } from "../operations/registry.ts";
 import type { CommandDeps, CommandSession } from "./dispatch.ts";
 import { internalError, invalidRequest } from "./errors.ts";
-import { characterInfo, characterPrompt, createCharacter, listCharacters, switchCharacter } from "./navigation.ts";
+import { characterInfo, characterPrompt, createCharacter, listCharacters, switchCharacter, type CharacterInfoContext } from "./navigation.ts";
 import { discoverCharacters } from "../config/dirs.ts";
 import { required } from "../util/required.ts";
 import { allThreads, archiveThread, forkThread, listThreads, markRead, newThread, switchThread, unarchiveThread, threadLabel, threadModel, threadEffort, threadHide, threadPin, threadProject } from "./threads.ts";
-import { projectModelOf, threadModelOf } from "../engine/threads.ts";
+import { projectModelOf, threadModelOf, threadsTheCharacterSees } from "../engine/threads.ts";
 import { findProject, readProjects, type ProjectRecord } from "../engine/projects.ts";
 import { addReminder, cancelReminder, createProject, editReminder, editProject, listReminders, listProjects, renameProjectFolder, type ProjectsContext } from "./projects.ts";
 import { archiveWithSignal, threadContext, threadListingContext } from "./thread_context.ts";
@@ -75,6 +75,16 @@ function threadPromptContext(context: CommandOperationContext): ThreadPromptCont
 function workspaceTurnsOf(context: CommandOperationContext): WorkspaceTurns {
   const character = engineOf(context).characterName;
   return workspaceTurnsFor(context.session.config.dirs, character, characterWorkspace(context.session.config, character));
+}
+
+function characterInfoContext(context: CommandOperationContext): CharacterInfoContext {
+  return {
+    configDir: context.session.config.dirs.config,
+    dataDir: context.session.dataDir,
+    active: context.engine?.characterName,
+    workspaceFor: (name) => characterWorkspace(context.session.config, name),
+    threadsOf: (name) => threadsTheCharacterSees(context.deps.threads?.listThreads(name) ?? []).map((thread) => thread.id),
+  };
 }
 
 function purgeContext(context: CommandOperationContext): PurgeContext {
@@ -204,11 +214,11 @@ const projectModelField = (hint: string) => ({ label: "Chat model", choices: "mo
 
 const projectEffortField = (hint: string) => ({ label: "Reasoning effort", hint: `Default reasoning effort for threads in this project; ${hint}` } as const);
 
-function withProjectChoices<T extends { model?: string | null; effort?: string | null }>(session: CommandSession, args: T, saved?: ProjectRecord): T {
-  const name = args.model?.trim() ?? "";
+function withProjectChoices<T extends { model?: string | null; include_hidden?: boolean | null; effort?: string | null }>(session: CommandSession, args: T, saved?: ProjectRecord): T {
+  const chosen = chosenModelName(session, args);
   const asked = args.effort?.trim() ?? "";
-  const named = name === "" ? args : { ...args, model: qualifiedModelName(session, name) };
-  const model = args.model === undefined ? saved?.chat_model : named.model?.trim() || undefined;
+  const named = chosen === undefined ? args : { ...args, model: chosen };
+  const model = args.model === undefined ? saved?.chat_model : chosen;
   if (asked !== "") return { ...named, effort: effortValue(session, model, asked, "project") };
   const kept = args.model === undefined || args.effort !== undefined ? undefined : saved?.reasoning_effort;
   return kept === undefined || effortFits(session, model, kept) ? named : { ...named, effort: null };
@@ -231,7 +241,7 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
   }, policies: [{ condition: { kind: "absent", field: "output" }, effects: ["read"], confirmation: "none" }] }, (context, args) => exportCharacter(archiveContext(context), args)),
   export_backup: register("export_backup", { ...characterPresentation, prerequisites: ["archive"], label: "Export full backup", fields: {
     base: { label: "Previous backup", hint: "Transfer ID of an uploaded manifest.json from a previous backup for incremental export." },
-    include_secrets: { label: "Include stored API keys", hint: "Omitted by default; when enabled, stored API keys are included in plain text" },
+    include_secrets: { label: "Include API keys", hint: "Omitted by default; when enabled, stored API keys and .env are included in plain text" },
   } }, (context, args) => exportBackup(archiveContext(context), args)),
   import_archive: register("import_archive", { ...characterPresentation, prerequisites: ["archive"], effects: ["workspace_write", "history_write", "config_write", "runtime_write"], label: "Import uploaded archive", fields: {
     transfer: { label: "Upload", hint: "Transfer ID from /api/transfers containing a character export or backup. Existing characters and files are preserved." },
@@ -249,14 +259,14 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
     provider: { label: "Provider filter", choices: "providers" }, api_key: { label: "API key name", hint: "Configured name, not a credential; unknown matches older records" },
     model: { label: "Model filter", hint: "Ledger model ID" }, call_type: { label: "Call type", hint: "For example message, tool_loop, or wake" },
     group_by: { label: "Group by" }, budget: { label: "Budgets only", hint: "Reports configured budget scopes independently of the report filters; takes precedence over other modes" },
-    anomalies: { label: "Cache anomalies", hint: "today uses a seven-day lookback; exports and grouping take precedence" },
+    anomalies: { label: "Cache anomalies", hint: "Covers the last 7 days unless a period is given; exports and grouping take precedence" },
     export_csv: { label: "Export CSV", hint: "Full filtered ledger; takes precedence over grouping and anomalies" }, export_tsv: { label: "Export TSV", hint: "Full filtered ledger; takes precedence over CSV" },
   } }, ({ session, deps }, args) => {
     const chatModel = args.budget === true ? effectiveChatModel(session.config, session.characterName, sessionThread(session)) : undefined;
     const agyPlanLimits = args.budget === true
       ? chatModel?.sdk === "agy" ? { model: chatModel.modelId } : undefined
       : runsOnAgy(session.config) ? {} : undefined;
-    return usage({ ledger: required(deps.ledgerPath), nanoGptSubscription: () => reportedNanoGptSubscription(session.config), usage: usageConfigView(session.config.app), callStore: deps.callStore, claudePlanLimits: chatModel?.sdk === "claude_agent", agyPlanLimits }, args);
+    return usage({ ledger: required(deps.ledgerPath), nanoGptSubscription: () => reportedNanoGptSubscription(session.config), usage: usageConfigView(session.config.app), callStore: deps.callStore, claudePlanLimits: chatModel?.sdk === "claude_agent", agyPlanLimits, dataDir: session.dataDir }, args);
   }),
   mark_report: register("mark_report", { category: "Usage", scope: "optional_character", prerequisites: ["ledger"], effects: ["read"], confirmation: "none", label: "Reply feedback report", fields: {
     last: { label: "Period", hint: "today, week, month, all, or a duration such as 4h, 7d, 2w, 1M; omit for all time" },
@@ -277,8 +287,12 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
   compact: register("compact", { category: "Memory", scope: "character", prerequisites: ["compaction"], effects: ["history_write", "workspace_write", "provider_call"], confirmation: "archive", label: "Compact thread", fields: {
     dry_run: { label: "Preview only", hint: "Shows how many turns would be compacted, without compacting them" },
     keep_turns: { label: "Retain recent turns", hint: "Number of recent turns to keep (0 keeps none; omit for default)" },
+    handover: { label: "Generate handover", hint: "Set to false to archive older turns without one" },
     focus: { label: "Focus", multiline: true, hint: "Optional topics to emphasize in the handover" },
-  }, policies: [{ condition: { kind: "equals", field: "dry_run", value: true }, effects: ["read"], confirmation: "none" }] }, (context, args) => {
+  }, policies: [
+    { condition: { kind: "equals", field: "dry_run", value: true }, effects: ["read"], confirmation: "none" },
+    { condition: { kind: "equals", field: "handover", value: false }, effects: ["history_write", "workspace_write"], confirmation: "archive" },
+  ] }, (context, args) => {
     const engine = engineOf(context);
     const compaction = context.deps.compaction;
     if (compaction === undefined) throw internalError("compact is not available in this build");
@@ -404,7 +418,7 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
     provider: providerField, enabled: { label: "Enabled" }, sdk: { label: "SDK", hint: "Set null to reset to default" },
     base_url: { label: "Base URL", hint: "Set null to reset to default" }, discover: { label: "Discover models" },
     ignore_models: { label: "Ignored models", hint: "Glob patterns; prefix with ! to re-include a model" }, subscription: { label: "Billed as a subscription" },
-    no_auth: { label: "No authentication" }, setting: { label: "Model setting", hint: "Default setting for this provider's models, such as max_output_tokens" },
+    no_auth: { label: "No authentication" }, shore_bash: { label: "Use Shore's bash" }, setting: { label: "Model setting", hint: "Default setting for this provider's models, such as max_output_tokens" },
     value: { label: "Setting value", hint: "Set null to clear" },
   } }, (context, args) => updateProvider(adminContext(context), args)),
   remove_provider: register("remove_provider", { ...providerWrite, confirmation: "delete", label: "Remove provider", fields: { provider: providerField } },
@@ -436,7 +450,7 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
     provider: providerField, credential: { label: "Login", hint: "Existing login name, or name for a new login (defaults to account email)" },
     add: { label: "New login", hint: "Create a new login instead of re-authenticating an existing one" },
   } }, (context, args) => startSignIn(adminContext(context), args)),
-  finish_sign_in: register("finish_sign_in", { ...providerWrite, effects: ["config_write", "provider_call"], label: "Complete sign-in", fields: {
+  finish_sign_in: register("finish_sign_in", { ...providerWrite, label: "Complete sign-in", fields: {
     provider: providerField, credential: { label: "Login", hint: "Login name returned by start_sign_in" },
     code: { label: "Code", hint: "Authorization code from the sign-in page", secret: true },
   } }, (context, args) => finishSignIn(adminContext(context), args)),
@@ -476,7 +490,7 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
     since: { label: "Since", hint: "Timestamp; purges all messages from this time onward across all threads" },
     thread: { label: "Thread", choices: "threads", hint: "Target thread for refs or segment (omit for active thread)" },
     dry_run: { label: "Dry run", hint: "Preview what would be purged without deleting anything" },
-  } }, (context, args) => purge(purgeContext(context), args)),
+  }, policies: [{ condition: { kind: "equals", field: "dry_run", value: true }, effects: ["read"], confirmation: "none" }] }, (context, args) => purge(purgeContext(context), args)),
   list_alternatives: register("list_alternatives", { ...conversationPresentation, label: "Browse alternative responses", fields: { ref: { ...messageRef, hint: "Omit for the latest assistant message" } } },
     (context, args) => listAlternatives(engineOf(context), args)),
   alt: register("alt", { ...conversationPresentation, label: "Select alternative response", effects: ["history_write", "workspace_write"], fields: {
@@ -525,21 +539,11 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
   character_info: register("character_info", {
     ...characterPresentation, label: "Inspect character", scope: "character",
     fields: { name: { label: "Character", choices: "characters", hint: "Omit for the selected character" } },
-  }, (context, args) => characterInfo({
-    configDir: context.session.config.dirs.config,
-    dataDir: context.session.dataDir,
-    active: engineOf(context).characterName,
-    workspaceFor: (name) => characterWorkspace(context.session.config, name),
-  }, args)),
+  }, (context, args) => characterInfo(characterInfoContext(context), args)),
   character_prompt: register("character_prompt", {
     ...characterPresentation, label: "Read or update character prompt", scope: "character", effects: ["workspace_write"],
     fields: { name: { label: "Character", choices: "characters", hint: "Omit for the selected character" }, content: { label: "Prompt content", multiline: true } },
-  }, (context, args) => characterPrompt({
-    configDir: context.session.config.dirs.config,
-    dataDir: context.session.dataDir,
-    active: engineOf(context).characterName,
-    workspaceFor: (name) => characterWorkspace(context.session.config, name),
-  }, args)),
+  }, (context, args) => characterPrompt(characterInfoContext(context), args)),
   list_threads: register("list_threads", {
     ...threadPresentation, label: "Browse threads", fields: {},
   }, async (context) => listThreads(await threadListingContext(context.deps, engineOf(context), context.session))),
@@ -559,9 +563,9 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
       name: { label: "New thread ID" }, label: { label: "Label" },
       auto_label: { label: "Name from first message", hint: "Auto-generate thread title from the first message if no label is provided" },
       project: { ...projectField, hint: "Project ID (omit for none)" },
-      model: { label: "Chat model", choices: "models" },
+      model: { label: "Chat model", choices: "models" }, include_hidden: modelHiddenField,
     },
-  }, async (context, args) => newThread(await threadListingContext(context.deps, engineOf(context), context.session), args)),
+  }, async (context, args) => newThread(await threadListingContext(context.deps, engineOf(context), context.session), { ...args, model: chosenModelName(context.session, args) })),
   archive_thread: register("archive_thread", {
     ...threadPresentation, label: "Archive thread", effects: ["history_write"], confirmation: "archive",
     fields: {
@@ -626,7 +630,7 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
       name: { label: "Name" }, folder: { label: "Folder", hint: "Folder name for grouping (omit for none)" },
       instructions: { label: "Instructions", multiline: true, hint: "Included in the system prompt of all threads in this project" },
       files: { label: "Files", hint: "Workspace paths or !commands included in the system prompt of all threads in this project" },
-      model: projectModelField("omit to inherit character default"),
+      model: projectModelField("omit to inherit character default"), include_hidden: modelHiddenField,
       effort: projectEffortField("omit to inherit character setting"),
     },
   }, async (context, args) => await createProject(projectsContext(context), withProjectChoices(context.session, args))),
@@ -637,7 +641,7 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
       folder: { label: "Folder", hint: "Folder name (omit to keep current, empty to remove from folder)" },
       instructions: { label: "Instructions", multiline: true, hint: "Omit to keep current; empty clears instructions" },
       files: { label: "Files", hint: "Replacement file list (omit to keep current)" },
-      model: projectModelField("omit to keep current; empty inherits character default"),
+      model: projectModelField("omit to keep current; empty inherits character default"), include_hidden: modelHiddenField,
       effort: projectEffortField("omit to keep current, unless a new model doesn't support it; empty inherits character setting"),
       archived: { label: "Archived", hint: "Archive the project and every thread in it, or bring back the project and the threads archived with it" },
     },
@@ -654,9 +658,9 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
   }, async (context, args) => await renameProjectFolder(projectsContext(context), args)),
   thread_model: register("thread_model", {
     ...threadPresentation, label: "Set thread model", effects: ["model_selection"],
-    fields: { name: threadName, model: { label: "Chat model", choices: "models", hint: "Leave empty to inherit the character default" }, effort: { label: "Reasoning effort", hint: "Reasoning effort supported by the model; null inherits the project or character setting, and omitting it keeps the thread's own" } },
+    fields: { name: threadName, model: { label: "Chat model", choices: "models", hint: "Leave empty to inherit the character default" }, include_hidden: modelHiddenField, effort: { label: "Reasoning effort", hint: "Reasoning effort supported by the model; null inherits the project or character setting, and omitting it keeps the thread's own" } },
   }, async (context, args) => {
-    const model = typeof args.model === "string" && args.model !== "" ? qualifiedModelName(context.session, args.model) : undefined;
+    const model = chosenModelName(context.session, args);
     const listing = await threadListingContext(context.deps, engineOf(context), context.session);
     const asked = args.effort?.trim() ?? "";
     if (asked === "") return threadModel(listing, { ...args, model, ...(args.effort === undefined ? {} : { effort: null }) });
@@ -694,13 +698,19 @@ const prerequisiteAvailable: Record<OperationPrerequisite, (context: CommandOper
   session_activation: (context) => context.deps.activate !== undefined,
 };
 
+export function needsCharacter(name: OperationName, args: unknown): boolean {
+  const { scope, fields } = commandOperations[name].presentation;
+  const named = "name" in fields && fields.name.choices === "characters" && (args as { name?: string } | undefined)?.name;
+  return scope === "character" && !named;
+}
+
 export function runRegisteredOperation<N extends OperationName>(
   name: N,
   context: CommandOperationContext,
   args: unknown,
 ): OperationResult<N> | Promise<OperationResult<N>> {
   const registration = commandOperations[name];
-  if (registration.presentation.scope === "character") engineOf(context);
+  if (needsCharacter(name, args)) engineOf(context);
   for (const requirement of registration.presentation.prerequisites) {
     if (prerequisiteAvailable[requirement](context)) continue;
     if (requirement === "ledger") throw internalError(LEDGER_UNAVAILABLE);

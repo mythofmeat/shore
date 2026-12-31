@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
+import { INTERRUPTED_REPLY_NOTE } from "../src/engine/interrupted_note.ts";
 import { InvalidAlt, MessageNotFound, MessageStore, normalizeMessage, serializeMessages, withoutOrphanToolResults } from "../src/engine/message_store.ts";
 import { quarantineDirFor } from "../src/engine/quarantine.ts";
 import type { ContentBlock, ImageRef, Message, MessageAlternative, Role } from "../src/engine/types.ts";
@@ -37,6 +38,9 @@ const result = (id: string, content = `result of ${id}`): ContentBlock => ({ typ
 function message(id: string, role: Role, blocks: ContentBlock[], extra: Partial<Message> = {}): Message {
   return normalizeMessage({ msg_id: id, role, content: id, images: [], content_blocks: blocks, timestamp: "2026-08-27T00:00:00Z", ...extra });
 }
+
+const instruction = (id: string): Message => message(id, "system", [text("Speak softly.")], { content: "Speak softly." });
+const cutOffNote = (id: string): Message => message(id, "system", [text(INTERRUPTED_REPLY_NOTE)], { content: INTERRUPTED_REPLY_NOTE });
 
 const lines = (messages: readonly Message[]): string => messages.map((m) => `${JSON.stringify(m)}\n`).join("");
 
@@ -92,6 +96,13 @@ describe("recovering a tool loop a restart cut short", () => {
     expect(recovered?.content_blocks).toEqual([{ type: "tool_result", tool_use_id: "call_0", content: INTERRUPTED, is_error: true }]);
     expect(recovered?.content).toContain(INTERRUPTED);
     expect((await MessageStore.load(asConversation(path))).messages().at(-1)?.msg_id).toBe("m_recovered");
+  });
+
+  test("the interrupted result comes straight after its call, before an instruction that was added since", async () => {
+    const { store, path } = await storeWith([message("q", "user", [text("go")]), message("a", "assistant", [use("t1")]), instruction("s")]);
+    expect(await store.recoverInterruptedToolLoop("m_recovered", "2026-08-27T00:05:00Z", INTERRUPTED)).toBe(1);
+    expect(ids(store.messages())).toEqual(["q", "a", "m_recovered", "s"]);
+    expect(ids(await reloaded(path))).toEqual(["q", "a", "m_recovered", "s"]);
   });
 
   test("nothing is added, and the file is left alone, when the newest reply's calls are answered, it called no tools, or there is no reply yet", async () => {
@@ -257,27 +268,54 @@ async function reloaded(path: string): Promise<readonly Message[]> {
 }
 
 describe("editing a message", () => {
-  test("an assistant's first text takes the new words while its other blocks stay, a user's message becomes just the new words, and each gets a new version", async () => {
-    const { store, path } = await storeWith([
-      message("q", "user", [text("go"), text("now")], { version: "mv_asked" }),
-      message("a", "assistant", [thought, text("first"), use("t1"), text("second")], { version: "mv_said" }),
-    ]);
-    await store.edit("a", "rewritten");
+  const around = (): Message[] => [
+    message("q", "user", [text("go"), text("now")], { version: "mv_asked" }),
+    message("a1", "assistant", [thought, text("Let me look."), use("t1")], { version: "mv_looked" }),
+    message("r1", "user", [result("t1")], { version: "mv_seen" }),
+    message("a2", "assistant", [text("In the south bed.")], { version: "mv_said", alt_index: 1, alternatives: [option("Somewhere."), option("In the south bed.")] }),
+    message("q2", "user", [text("thanks")], { version: "mv_thanked" }),
+  ];
+  const versions = (store: MessageStore) => store.messages().map((each) => each.version);
+  const other = (version: string): string => expect.stringMatching(new RegExp(`^mv_(?!${version.slice("mv_".length)})`)) as string;
+
+  test("a user's message becomes just the new words, with a new version", async () => {
+    const { store, path } = await storeWith(around());
     await store.edit("q", "asked again");
-    const [asked, said] = store.messages();
-    expect(said?.content_blocks).toEqual([thought, text("rewritten"), use("t1")]);
-    expect(said?.content).toBe("rewritten");
-    expect(asked?.content_blocks).toEqual([text("asked again")]);
-    expect([asked?.version, said?.version]).not.toContain("mv_asked");
-    expect([asked?.version, said?.version]).not.toContain("mv_said");
-    expect(said?.version).toStartWith("mv_");
+    expect(store.messages()[0]).toMatchObject({ content: "asked again", content_blocks: [text("asked again")] });
+    expect(versions(store)).toEqual([other("mv_asked"), "mv_looked", "mv_seen", "mv_said", "mv_thanked"]);
     expect(await reloaded(path)).toEqual(store.messages());
   });
 
-  test("an assistant's message with no text gets the new words after its other blocks", async () => {
-    const { store } = await storeWith([message("q", "user", [text("go")]), message("a", "assistant", [use("t1")])]);
-    await store.edit("a", "said after all");
-    expect(store.messages()[1]?.content_blocks).toEqual([use("t1"), text("said after all")]);
+  test("a reply's words are changed where they stand around its tool calls, and what it thought and did stays", async () => {
+    const { store, path } = await storeWith(around());
+    await store.edit("a2", "Let me look.\nIn the north bed.");
+    expect(store.messages().slice(1, 4).map((each) => each.content_blocks)).toEqual([[thought, text("Let me look."), use("t1")], [result("t1")], [text("In the north bed.")]]);
+    expect(versions(store)).toEqual(["mv_asked", "mv_looked", "mv_seen", other("mv_said"), "mv_thanked"]);
+
+    await store.edit("a2", "Let me see.\nIn the north bed.");
+    expect(store.messages().slice(1, 4).map((each) => each.content)).toEqual(["Let me see.", "result of t1", "In the north bed."]);
+    expect(versions(store)).toEqual(["mv_asked", other("mv_looked"), "mv_seen", other("mv_said"), "mv_thanked"]);
+    expect(await reloaded(path)).toEqual(store.messages());
+  });
+
+  test("an edited response is still the edited one after another was chosen, among the responses and in the thread", async () => {
+    const { store } = await storeWith(around().slice(0, 4));
+    await store.edit("a2", "Let me look.\nIn the north bed.");
+    const [first, second] = store.messages()[3]?.alternatives ?? [];
+    expect([first?.content, second?.content]).toEqual(["Somewhere.", "Let me look.\nIn the north bed."]);
+    expect(second?.version).toBe(required(store.messages()[3]?.version));
+    await store.selectAlt("a2", 0);
+    expect((await store.selectAlt("a2", 1)).content).toBe("Let me look.\nIn the north bed.");
+  });
+
+  test("an edited reply that has one response still has one, with the new words, and one that has none gets none", async () => {
+    const alone = (alternatives: MessageAlternative[]) => storeWith([message("q", "user", [text("go")]), message("a", "assistant", [text("first")], { alternatives })]);
+    const { store: one } = await alone([option("first")]);
+    await one.edit("a", "rewritten");
+    expect(one.messages()[1]?.alternatives?.map((each) => each.content)).toEqual(["rewritten"]);
+    const { store: none } = await alone([]);
+    await none.edit("a", "rewritten");
+    expect(none.messages()[1]?.alternatives ?? []).toEqual([]);
   });
 
   test("editing or deleting a message that isn't there is refused as not found, and changes nothing", async () => {
@@ -299,6 +337,21 @@ describe("where the last user turn falls", () => {
       [[message("q", "user", [text("go")]), message("a", "assistant", [use("t1")]), message("r", "user", [result("t1")])], ["q"], ["a", "r"]],
       [[message("q1", "user", [text("go")]), message("a", "assistant", [text("hi")]), message("q2", "user", [text("and?")])], ["q1", "a", "q2"], []],
       [[message("a1", "assistant", [text("hello")]), message("a2", "assistant", [text("again")])], [], ["a1", "a2"]],
+    ];
+    for (const [history, through, after] of cases) {
+      const { store } = await storeWith(history);
+      expect([ids(store.messagesThroughLastUserTurn()), ids(store.messagesAfterLastUserTurn())]).toEqual([through, after]);
+    }
+  });
+
+  test("an instruction goes with the user turn when no reply had begun, and otherwise comes after the reply, while the note about a cut-off reply is part of it", async () => {
+    const asked = message("q", "user", [text("go")]);
+    const cases: [Message[], string[], string[]][] = [
+      [[asked, instruction("s")], ["q", "s"], []],
+      [[asked, instruction("s"), message("a", "assistant", [text("hi")])], ["q", "s"], ["a"]],
+      [[asked, message("a", "assistant", [text("hi")]), instruction("s1"), instruction("s2")], ["q"], ["a", "s1", "s2"]],
+      [[asked, instruction("s1"), message("a", "assistant", [use("t1")]), message("r", "user", [result("t1")]), cutOffNote("n"), instruction("s2"), message("b", "assistant", [text("done")])], ["q", "s1"], ["a", "r", "n", "b", "s2"]],
+      [[asked, cutOffNote("n")], ["q"], ["n"]],
     ];
     for (const [history, through, after] of cases) {
       const { store } = await storeWith(history);
@@ -341,6 +394,30 @@ describe("replacing the reply in progress", () => {
     expect(await store.replaceAfterLastUserTurn([message("b", "assistant", [text("better")])])).toBe(2);
     expect(ids(store.messages())).toEqual(["q1", "a1", "q2", "b"]);
     expect(ids(await reloaded(path))).toEqual(["q1", "a1", "q2", "b"]);
+  });
+
+  test("an instruction keeps its place before or after the reply that is replaced", async () => {
+    const before = [message("q", "user", [text("go")]), instruction("s1"), message("a", "assistant", [use("t1")]), message("r", "user", [result("t1")]), cutOffNote("n"), instruction("s2"), message("b", "assistant", [text("done")]), instruction("s3")];
+    const { store, path } = await storeWith(before);
+    expect(await store.replaceAfterLastUserTurn([message("c", "assistant", [use("t2")]), message("rc", "user", [result("t2")])])).toBe(4);
+    expect(ids(store.messages())).toEqual(["q", "s1", "c", "rc", "s2", "s3"]);
+    expect(await store.replaceAfterLastUserTurn([message("d", "assistant", [text("better")])])).toBe(2);
+    expect(ids(store.messages())).toEqual(["q", "s1", "d", "s2", "s3"]);
+    expect(ids(await reloaded(path))).toEqual(["q", "s1", "d", "s2", "s3"]);
+
+    const unanswered = await storeWith([message("q", "user", [text("go")]), instruction("s")]);
+    expect(await unanswered.store.replaceAfterLastUserTurn([message("a", "assistant", [text("hi")])])).toBe(0);
+    expect(ids(unanswered.store.messages())).toEqual(["q", "s", "a"]);
+  });
+
+  test("what comes from one message on is replaced, and what comes before it stays, but not from a message that isn't there", async () => {
+    const { store, path } = await storeWith([message("q", "user", [text("go")]), message("a", "assistant", [use("t1")]), message("r", "user", [result("t1")]), cutOffNote("n"), message("b", "assistant", [text("on")], { version: "mv_on" }), message("c", "assistant", [text("half")])]);
+    await store.replaceFrom("b", [required(store.messages()[4]), message("d", "assistant", [text("whole")])]);
+    expect(ids(store.messages())).toEqual(["q", "a", "r", "n", "b", "d"]);
+    expect(store.messages()[4]?.version).toBe("mv_on");
+    expect(ids(await reloaded(path))).toEqual(["q", "a", "r", "n", "b", "d"]);
+    expect(await rejectionOf(store.replaceFrom("gone", [message("e", "assistant", [text("lost")])]))).toBeInstanceOf(MessageNotFound);
+    expect(ids(store.messages())).toEqual(["q", "a", "r", "n", "b", "d"]);
   });
 
   test("a reply given back the same but for its version keeps the version it had", async () => {
@@ -437,6 +514,27 @@ describe("regenerating the reply in progress", () => {
     });
   });
 
+  test("a reply that was cut off and continued becomes one alternative with the words of all its parts, beside those that any part had", async () => {
+    const lamp: ImageRef = { path: "/pictures/lamp.png" };
+    const parts = (first: Partial<Message> = {}): Message[] => [
+      message("q", "user", [text("go")]),
+      message("a1", "assistant", [text("looking"), use("t1")], { images: [lamp], ...first }),
+      message("r1", "user", [result("t1")]),
+      cutOffNote("n"),
+      instruction("s"),
+      message("a2", "assistant", [text("found it")], { model: "claude-lamp" }),
+    ];
+    const read = async (messages: Message[]) => (await storeWith(messages)).store.pendingRegenAlt()?.alternatives.map((alt) => [alt.content, alt.images, alt.model]);
+    expect(await read(parts())).toEqual([["looking\nfound it", [lamp], "claude-lamp"]]);
+    expect(await read(parts({ alternatives: [option("earlier"), option("looking")], alt_index: 1 }))).toEqual([["earlier", [], undefined], ["looking\nfound it", [lamp], "claude-lamp"]]);
+    const cutOff = (first: Partial<Message>, last: Partial<Message>): Message[] => [
+      message("q", "user", [text("go")]), message("a1", "assistant", [text("looking"), use("t1")], first), message("r1", "user", [result("t1")]), cutOffNote("n"), message("a2", "assistant", [text("found it")], last),
+    ];
+    expect(await read(cutOff({ alternatives: [] }, { alternatives: [option("only")], alt_index: 0 })), "one is enough to count as having them, and none is not").toEqual([["looking\nfound it", [], undefined]]);
+    expect(await read(cutOff({ alternatives: [] }, { alternatives: [option("earlier"), option("found it")], alt_index: 1 }))).toEqual([["earlier", [], undefined], ["looking\nfound it", [], undefined]]);
+    expect(await read([message("q", "user", [text("go")]), cutOffNote("n")])).toBeUndefined();
+  });
+
   test("the reply as it stands takes the place of the alternative it shows, or of the last one when it doesn't say", async () => {
     const shown = await storeWith([message("q", "user", [text("go")]), message("a", "assistant", [text("x now")], { alternatives: [option("x"), option("y")], alt_index: 0 })]);
     expect(shown.store.pendingRegenAlt()?.alternatives.map((alt) => alt.content)).toEqual(["x now", "y"]);
@@ -508,6 +606,22 @@ describe("choosing an alternative", () => {
     expect([first.provider_key, first.model, first.timestamp, first.version, first.attempt]).toEqual(["openai", "gpt", "2026-08-27T00:01:00Z", "mv_first", "at_first"]);
   });
 
+  test("choosing another alternative of the newest reply leaves the instructions before and after it where they are", async () => {
+    const [asked, ...reply] = toolLoop();
+    const { store, path } = await storeWith([required(asked), instruction("s1"), ...reply, instruction("s2")]);
+    expect((await store.selectAlt("a2", 1)).content).toBe("second");
+    expect(ids(store.messages())).toEqual(["q", "s1", "a2", "s2"]);
+    expect(await reloaded(path)).toEqual(store.messages());
+  });
+
+  test("choosing another alternative at the end of a reply that was cut off and continued puts it in place of every part of the reply", async () => {
+    const [asked, call, results, last] = toolLoop().map((each) => required(each));
+    const { store, path } = await storeWith([asked, call, results, cutOffNote("n"), last].map((each) => required(each)));
+    expect((await store.selectAlt("a2", 1)).content).toBe("second");
+    expect(ids(store.messages())).toEqual(["q", "a2"]);
+    expect(await reloaded(path)).toEqual(store.messages());
+  });
+
   test("an attempt that failed partway says so wherever it is shown, and one that didn't says nothing of it", async () => {
     const { store, path } = await storeWith([
       message("q", "user", [text("go")]),
@@ -532,6 +646,13 @@ describe("choosing an alternative", () => {
     ]);
     expect(await store.selectAlt("a1", 0)).toEqual({ msg_id: "a1", alt_index: 0, alt_count: 2, content: "x" });
     expect(store.messages().map((m) => m.content)).toEqual(["go", "x", "again", "hi"]);
+  });
+
+  test("choosing an alternative of an earlier reply that used tools replaces its tool calls and their results too", async () => {
+    const { store, path } = await storeWith([...toolLoop(), message("q2", "user", [text("again")]), message("a3", "assistant", [text("hi")])]);
+    expect((await store.selectAlt("a2", 1)).content).toBe("second");
+    expect(store.messages().map((each) => [each.msg_id, each.content])).toEqual([["q", "go"], ["a2", "second"], ["q2", "again"], ["a3", "hi"]]);
+    expect(await reloaded(path)).toEqual(store.messages());
   });
 
   test("choosing the alternative already shown changes nothing, and a reply that doesn't say which it shows is showing its first", async () => {

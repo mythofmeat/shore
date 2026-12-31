@@ -227,16 +227,19 @@ export async function withCharacter(run: (h: Harness) => Promise<void>, configur
     const reply = buildRunGeneration({
       runtime, providers: runtime.providers, autonomy, diagnostics: new Diagnostics(), env, uploads: testUploads(), emitEvent: (event) => { fromReplies.push(event); },
     });
-    runtime.wakeWith(async (character, thread, text) => {
-      await reply({
-        meta: {
-          session: { sessionId: 0, clientId: 0, clientType: "wake", clientName: "wake", capabilities: [], selectedCharacter: character, selectedThread: thread },
-          rid: null, kind: "message",
-        },
-        body: { rid: null, text, stream: true, images: [], image_data: [], autonomous: true },
-        charName: character, regen: false, rid: null, signal: new AbortController().signal, send: async () => {},
-      });
-      return { kind: "over" };
+    runtime.wakeWith({
+      wake: async (character, thread, text) => {
+        await reply({
+          meta: {
+            session: { sessionId: 0, clientId: 0, clientType: "wake", clientName: "wake", capabilities: [], selectedCharacter: character, selectedThread: thread },
+            rid: null, kind: "message",
+          },
+          body: { rid: null, text, stream: true, images: [], image_data: [], autonomous: true },
+          charName: character, regen: false, rid: null, signal: new AbortController().signal, send: async () => {},
+        });
+        return { kind: "over" };
+      },
+      failed: () => {},
     });
     await run({
       runtime,

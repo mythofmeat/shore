@@ -141,15 +141,15 @@ describe("pictures left out of a request", () => {
       generate: (req) => { seen.push(req); return Promise.resolve({ content: "", content_blocks: [], finish_reason: "end_turn", usage: { input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_creation_tokens: 0 }, timing: { total_ms: 0, time_to_first_token_ms: 0 }, model: req.model }); },
     };
     const warnings: string[] = [];
-    const wrapped = withToolImages(provider, { support: () => false, rejected: () => {}, warn: (message) => warnings.push(message) });
+    const wrapped = withToolImages(provider, { rejected: () => {}, warn: (message) => warnings.push(message) });
     const messages: WireMessage[] = [{ role: "user", content: [{ type: "image", source: gif }, { type: "tool_result", tool_use_id: "t", content: [{ type: "image", source: gif }] }] }];
-    await wrapped.generate({ ...request("openai", "words-only", messages, await theirs()), provider_key: "local" });
+    await wrapped.generate({ ...request("openai", "words-only", messages, await theirs()), provider_key: "local", supports_images: false });
     expect(seen[0]?.messages[0]?.content).toEqual([
       { type: "text", text: "(no picture: a picture in a message, because local/words-only reads only words)" },
       { type: "tool_result", tool_use_id: "t", is_error: true, content: [{ type: "text", text: "(no picture: a picture from a tool, because local/words-only reads only words)" }] },
     ]);
     expect(warnings).toEqual(["local/words-only does not accept images; 2 image(s) omitted from this request. Original images remain in conversation history."]);
-    await wrapped.generate(request("openai", "words-only", messages));
+    await wrapped.generate({ ...request("openai", "words-only", messages), supports_images: false });
     expect(seen[1]?.messages[0]?.content[0]).toEqual({ type: "text", text: "[image omitted: an attached image: openai/words-only does not accept images]" });
   });
 });

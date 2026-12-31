@@ -56,7 +56,7 @@ describe("choosing among a provider's configured keys", () => {
     expect(() => buildRequestWithProviderKeys(model(), entry([], false), INPUTS, env)).toThrow(
       MissingApiKey,
     );
-    expect(() => buildRequestWithProviderKeys(model(), entry([], false), INPUTS, env)).toThrow("provider 'openrouter' has no enabled keys");
+    expect(() => buildRequestWithProviderKeys(model(), entry([], false), INPUTS, env)).toThrow("Provider 'openrouter' has no enabled keys. Enable or add one in Settings › Providers.");
   });
 
   test("the first key whose variable is set is used, and when none is, the last one tried is named", () => {
@@ -92,7 +92,7 @@ describe("choosing among a provider's configured keys", () => {
       const built = buildRequestWithProviderKeys(google, provider, INPUTS, env);
       expect([built.api_key_name, built.request.api_key, built.request.sdk]).toEqual(["none", "", "agy"]);
     }
-    expect(() => buildRequestWithProviderKeys(google, entry([], false), INPUTS, env)).toThrow("provider 'google' has no enabled keys");
+    expect(() => buildRequestWithProviderKeys(google, entry([], false), INPUTS, env)).toThrow("Provider 'google' has no enabled keys. Enable or add one in Settings › Providers.");
   });
 });
 
@@ -106,7 +106,9 @@ describe("the settings a provider is handed with a request", () => {
     expect(providerOptionsFor(withSettings({ openrouter_routing: null }))).toBeUndefined();
     const each: [Partial<ResolvedModel>, ProviderOptions][] = [
       [{ reasoning_effort: "high" }, { reasoning_effort: "high" }],
-      [{ reasoning_effort: "off" }, { thinking_enabled: false }],
+      [{ reasoning_effort: "off" }, { reasoning_effort: "off", thinking_enabled: false }],
+      [{ reasoning_effort: "off", thinking_off: "between_tools" }, { reasoning_effort: "off", thinking_enabled: false, thinking_off: "between_tools" }],
+      [{ reasoning_effort: "high", thinking_off: "disabled" }, { reasoning_effort: "high" }],
       [{ reasoning_budget_tokens: 2048 }, { reasoning_budget_tokens: 2048 }],
       [{ reasoning_budget_tokens: 0 }, { reasoning_budget_tokens: 0 }],
       [{ cache_ttl: "1h" }, { cache_ttl: "1h" }],

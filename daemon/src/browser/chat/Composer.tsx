@@ -18,7 +18,6 @@ import { isPicture, LocalPicture, readAttachment } from "./attachments.tsx";
 import { MessageHints } from "./hints.tsx";
 import { ModelChip } from "./models.tsx";
 import { QUOTE_EVENT, QUOTE_READY_EVENT, withQuote, WRITE_EVENT } from "./quote.ts";
-import { droppedNotice } from "./sending.ts";
 import { draftText, editsIn } from "./text_editor.ts";
 import { hasFirstMessage, newThreadChoices, newThreadDraft, startThread, takeFirstMessage } from "./new_thread.ts";
 import { NewThreadChips } from "./new_thread_chips.tsx";
@@ -162,9 +161,8 @@ export function Composer({ state, character, mobile, fresh = false, project }: {
     let accepted = false;
     const restore = async (notice?: string) => {
       conversation.hide(rid);
-      let dropped = 0;
-      try { ({ dropped } = await store.restore(rid, submitted, kept)); } catch (error) { workspace.report(error); }
-      if (notice !== undefined) toasts.show(`${notice}${droppedNotice(dropped)}`, "error");
+      try { await store.restore(rid, submitted, kept); } catch (error) { workspace.report(error); }
+      if (notice !== undefined) toasts.show(notice, "error");
     };
     let finished: Promise<RequestFinished>;
     submitting.current = true;
@@ -248,7 +246,7 @@ export function Composer({ state, character, mobile, fresh = false, project }: {
         <MessageHints />
         <span className="composer-status">{unsaved ? "Draft not saved locally" : ""}</span>
         {streaming ? <button type="button" className="stop" disabled={stopping} onClick={() => { setStopping(true); conversation.cancel(); }}>{stopping ? <><span className="spinner chip-spinner" aria-hidden="true" />Stopping…</> : <><Icon name="stop" size={14} />Stop</>}</button>
-          : <button type="button" className="send" aria-label={sending ? "Sending" : "Send"} title={halted ? "Shore is stopped" : "Send"} disabled={empty || !ready || sending} onClick={() => void send()}>{sending ? <span className="spinner chip-spinner" aria-hidden="true" /> : <Icon name="send" />}</button>}
+          : <button type="button" className="send" aria-label={sending ? "Sending" : "Send"} title={halted ? "Shore is paused" : "Send"} disabled={empty || !ready || sending} onClick={() => void send()}>{sending ? <span className="spinner chip-spinner" aria-hidden="true" /> : <Icon name="send" />}</button>}
       </div>
     </div>
   </div>;

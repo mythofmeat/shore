@@ -9,7 +9,7 @@ import { shoreLog } from "../src/log.ts";
 import { footprintsOf } from "../src/storage/footprints.ts";
 import { closeStorageConnections } from "../src/storage/store.ts";
 import type { CharacterWorkspace } from "../src/tools/character_workspace.ts";
-import { commitsSince, noteTurnCommits, parseCommit, undoCommits, type TurnCommit } from "../src/tools/turn_commits.ts";
+import { commitsSince, noteTurnCommits, parseCommit, undoCommits as undoNow, type CommitsUndone, type TurnCommit } from "../src/tools/turn_commits.ts";
 import type { WorkspaceTurns } from "../src/tools/workspace_turns.ts";
 import { testTmp } from "./support/tmp.ts";
 
@@ -51,6 +51,17 @@ function newRepo(root: string, ...path: string[]): string {
   mkdirSync(dir, { recursive: true });
   git(dir, ["init", "--quiet"]);
   return dir;
+}
+
+const standing = (commits: readonly TurnCommit[]): string[] => [...new Set(commits.map(({ repo }) => repo))].map((repo) => git(repo, ["for-each-ref"]) + git(repo, ["status", "--short"]) + git(repo, ["cat-file", "--batch-all-objects", "--batch-check"]));
+
+async function undoCommits(turns: WorkspaceTurns, commits: readonly TurnCommit[]): Promise<CommitsUndone> {
+  const before = standing(commits);
+  const foreseen = await undoNow(turns, commits, { putBack: new Set() });
+  expect(standing(commits), "looking first changes nothing").toEqual(before);
+  const done = await undoNow(turns, commits);
+  expect(foreseen, "what is said beforehand is what happens").toEqual(done);
+  return done;
 }
 
 const byRef = (commits: readonly TurnCommit[]): TurnCommit[] => commits.toSorted((a, b) => `${a.repo} ${a.ref}`.localeCompare(`${b.repo} ${b.ref}`));
@@ -133,7 +144,9 @@ test("undoing a turn's commits puts each branch back, newest first, deletes the 
   const sideways = commit(notes, "b.md", "side");
   git(notes, ["checkout", "--quiet", "main"]);
   git(notes, ["branch", "fresh"]);
-  git(notes, ["branch", "later", start]);
+  git(notes, ["checkout", "--quiet", "-b", "later", start]);
+  const since = commit(notes, "c.md", "since");
+  git(notes, ["checkout", "--quiet", "main"]);
 
   const remote = join(root, "remote.git");
   execFileSync("git", ["init", "--quiet", "--bare", remote]);
@@ -163,8 +176,30 @@ test("undoing a turn's commits puts each branch back, newest first, deletes the 
     moved: [{ repo: site, ref: "refs/heads/draft", from: ABSENT, to: drafted }, moved],
   });
   expect([git(notes, ["rev-parse", "main"]), git(notes, ["rev-parse", "side"]), git(notes, ["branch", "--list", "fresh"]), git(notes, ["symbolic-ref", "HEAD"]), readFileSync(join(notes, "a.md"), "utf8")]).toEqual([start, start, "", "refs/heads/main", "start"]);
-  expect([one, two, sideways].map((sha) => exists(notes, sha))).toEqual([false, false, false]);
+  expect([one, two, sideways, since].map((sha) => exists(notes, sha))).toEqual([false, false, false, true]);
   expect([git(site, ["rev-parse", "main"]), git(site, ["rev-parse", "origin/main"]), git(site, ["symbolic-ref", "HEAD"]), exists(site, published), exists(site, drafted)]).toEqual([siteStart, published, "refs/heads/draft", true, true]);
+});
+
+test("a branch that is back where it was before the turn, or before an earlier one that is undone with it, has its commits wiped, and one that stands anywhere else has moved", async () => {
+  const { turns } = await place();
+  const notes = newRepo(turns.workspace, "notes");
+  const start = commit(notes, "a.md", "start", YESTERDAY);
+  const one = commit(notes, "a.md", "one");
+  const two = commit(notes, "a.md", "two");
+  git(notes, ["branch", "side", start]);
+  const copy = join(turns.workspace, "copy");
+  execFileSync("git", ["clone", "--quiet", notes, copy]);
+  git(copy, ["reset", "--quiet", "--hard", start]);
+  git(notes, ["reset", "--quiet", "--hard", start]);
+  const first = { repo: notes, ref: "refs/heads/main", from: start, to: one };
+  const second = { repo: notes, ref: "refs/heads/main", from: one, to: two };
+  const side = { repo: notes, ref: "refs/heads/side", from: one, to: two };
+  const copied = { repo: copy, ref: "refs/heads/main", from: one, to: two };
+  expect(await undoCommits(turns, [second])).toEqual({ undone: [], pushed: [], moved: [second] });
+  expect([one, two].map((sha) => exists(notes, sha))).toEqual([true, true]);
+  expect(await undoCommits(turns, [first, second, side, copied])).toEqual({ undone: [second, first], pushed: [], moved: [copied, side] });
+  expect([git(notes, ["rev-parse", "main"]), readFileSync(join(notes, "a.md"), "utf8")]).toEqual([start, "start"]);
+  expect([exists(notes, one), exists(notes, two), exists(copy, two)]).toEqual([false, false, true]);
 });
 
 test("a commit on the checked-out branch that has moved on since is left where it is", async () => {
@@ -176,6 +211,36 @@ test("a commit on the checked-out branch that has moved on since is left where i
   const left = { repo: notes, ref: "refs/heads/main", from: start, to: one };
   expect(await undoCommits(turns, [left])).toEqual({ undone: [], pushed: [], moved: [left] });
   expect([git(notes, ["rev-parse", "main"]), readFileSync(join(notes, "a.md"), "utf8"), exists(notes, one)]).toEqual([after, "after", true]);
+});
+
+test("a commit whose files were changed again since is left alone on the branch that is checked out, unless they are put back before, and undone on any other", async () => {
+  const { turns } = await place();
+  const notes = newRepo(turns.workspace, "notes");
+  const start = commit(notes, "a.md", "start", YESTERDAY);
+  commit(notes, "b.md", "beside", YESTERDAY);
+  const one = commit(notes, "a.md", "one");
+  const two = commit(notes, "b.md", "two");
+  git(notes, ["branch", "side"]);
+  const beside = git(notes, ["rev-parse", "main~2"]);
+  const commits = [
+    { repo: notes, ref: "refs/heads/side", from: one, to: two },
+    { repo: notes, ref: "refs/heads/main", from: beside, to: one },
+    { repo: notes, ref: "refs/heads/main", from: one, to: two },
+  ] as const;
+  writeFileSync(join(notes, "a.md"), "changed since");
+  expect(await undoNow(turns, commits, { putBack: new Set([commits[1]]) })).toEqual({ undone: [commits[2], commits[1], commits[0]], pushed: [], moved: [] });
+  expect(await undoCommits(turns, commits)).toEqual({ undone: [commits[2], commits[0]], pushed: [], moved: [commits[1]] });
+  expect([git(notes, ["rev-parse", "main"]), git(notes, ["rev-parse", "side"]), readFileSync(join(notes, "a.md"), "utf8"), start === beside]).toEqual([one, one, "changed since", false]);
+});
+
+test("a commit can't be undone when the one before it is gone", async () => {
+  const { turns } = await place();
+  const notes = newRepo(turns.workspace, "notes");
+  const start = commit(notes, "a.md", "start", YESTERDAY);
+  git(notes, ["branch", "side"]);
+  const lost = [{ repo: notes, ref: "refs/heads/side", from: "1".repeat(40), to: start }, { repo: notes, ref: "refs/heads/main", from: ABSENT, to: start }];
+  expect(await undoCommits(turns, lost)).toEqual({ undone: [], pushed: [], moved: [...lost].reverse() });
+  expect([git(notes, ["rev-parse", "main"]), git(notes, ["rev-parse", "side"])]).toEqual([start, start]);
 });
 
 test.skipIf(Bun.which("git-lfs") === null)("undoing a commit wipes the Git LFS files it added", async () => {

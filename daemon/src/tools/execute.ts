@@ -128,7 +128,7 @@ export async function runToolUse(
     rawOutput = joinLines([formatToolOutput(exec.ctx.texts, toolUse.name, okValue), ...(payload?.extra ?? [])]);
     isError = toolUse.name === "bash" && (okValue as BashResult).exit_code !== 0;
   } catch (e) {
-    rawOutput = errorText(exec.ctx.texts, e);
+    rawOutput = exec.ctx.signal?.aborted === true ? exec.ctx.texts.always("reply_failed_tool") : errorText(exec.ctx.texts, e);
     isError = true;
   }
   const dispatchMs = clock() - startedAt;
@@ -506,7 +506,6 @@ export function nativeTools(exec: ToolExecution, keep: (id: string, pictures: Im
 
   const bash = async (toolUse: ToolUseEvent, input: Record<string, unknown>): Promise<NativeStart> => {
     if (ctx.dryRun === true) return refuse(toolUse, ctx.texts.always("tool_dry_run", { tool: "bash" }));
-    if (input["run_in_background"] === true) return refuse(toolUse, ctx.texts.always("bash_background"));
     try {
       await ctx.historyUpToDate?.();
     } catch (error) {

@@ -6,7 +6,8 @@ import { readFileSync } from "node:fs";
 
 import { config, configReload, configSchemaCommand, schemaOf, tools, type ConfigContext, type ConfigRuntime } from "../src/commands/config.ts";
 import { ALL_TOOLS } from "../src/tools/registry.ts";
-import { ensureActivePromptSnapshot, loadActivePromptFile } from "../src/memory/deferred_edits.ts";
+import { applyDeferredEdits, ensureActivePromptSnapshot, loadActivePromptFile } from "../src/memory/deferred_edits.ts";
+import { keepPrompt } from "../src/memory/kept_prompt.ts";
 import { initializeDatabase } from "../src/storage/database.ts";
 import { characterWorkspace } from "../src/tools/character_workspace.ts";
 import { outcomeOf } from "./support/outcome.ts";
@@ -131,7 +132,7 @@ describe("[tools] and [notifications] in config output", () => {
     "[tools]", 'enabled = ["bash", "read", "nope"]', 'mcp = ["search", "gone"]', 'timeout = "90s"',
     "[tools.bash]", 'timeout = "10m"', "max_result_chars = 77",
     "[mcp.search]", 'command = "srch"', 'working_dir = "tools/search"',
-    "[notifications]", 'via = "ntfy"', 'events = ["usage_warning", "error"]', 'min_generation_duration = "30s"',
+    "[notifications]", 'via = "notify_send"', 'events = ["usage_warning", "error"]',
     "[providers.anthropic]", 'api_key_env = "K"', "",
   ].join("\n");
 
@@ -143,12 +144,11 @@ describe("[tools] and [notifications] in config output", () => {
       bash: { max_result_chars: 77, timeout: "10m" },
     });
     expect(shown.mcp).toEqual({ search: { command: "srch", args: [], env: {}, working_dir: "tools/search", user: null, url: null, headers: {}, bearer_token_env: null } });
-    expect(shown.notifications).toMatchObject({ via: "ntfy", events: ["error", "usage_warning"], min_generation_duration: "30s", url: "https://ntfy.sh", topic: "" });
+    expect(shown.notifications).toEqual({ via: "notify_send", events: ["error", "usage_warning"], command: [] });
 
     expect(config(w.ctx, { key: "tools.bash.timeout" })).toMatchObject({ key: "tools.bash.timeout", config: "10m", defaults: null });
-    expect(config(w.ctx, { key: "notifications.via" })).toMatchObject({ config: "ntfy", defaults: "off" });
+    expect(config(w.ctx, { key: "notifications.via" })).toMatchObject({ config: "notify_send", defaults: "off" });
     expect(config(w.ctx, { key: "notifications.events" })).toMatchObject({ defaults: ["autonomous_message", "message_complete"] });
-    expect(config(w.ctx, { key: "notifications.min_generation_duration" })).toMatchObject({ defaults: "0s" });
     expect(() => config(w.ctx, { key: "tools.per_tool" })).toThrow("Config section not found: tools.per_tool");
 
     const plain = (config((await build(undefined, '[chat]\ndisplay_name = "eve"\n')).ctx, {}) as { config: Record<string, Record<string, unknown>>; defaults: Record<string, unknown> });
@@ -164,11 +164,11 @@ describe("[tools] and [notifications] in config output", () => {
     expect(rows.get("tools.bash")).toMatchObject({ kind: "table", settable: false });
     expect(rows.get("tools")).toMatchObject({ kind: "table", key_source: "tools" });
     expect(rows.get("tools.enabled")).toMatchObject({ kind: "list", item_kind: "string", source: "tools" });
-    expect(rows.get("notifications.via")).toMatchObject({ kind: "enum", values: ["off", "notify_send", "ntfy", "command"], settable: true, restart_required: false });
+    expect(rows.get("notifications.via")).toMatchObject({ kind: "enum", values: ["off", "notify_send", "command"], settable: true, restart_required: false });
     expect(rows.get("notifications.events")).toMatchObject({
-      kind: "list", item_kind: "enum", settable: true, values: ["autonomous_message", "cache_warning", "error", "message_complete", "usage_warning"],
+      kind: "list", item_kind: "enum", settable: true, values: ["autonomous_message", "error", "message_complete", "usage_warning"],
     });
-    expect([rows.get("daemon")?.restart_required, rows.get("notifications.topic")?.restart_required, rows.get("daemon.web.bind_addr")?.restart_required]).toEqual([true, false, true]);
+    expect([rows.get("daemon")?.restart_required, rows.get("notifications.command")?.restart_required, rows.get("daemon.web.bind_addr")?.restart_required]).toEqual([true, false, true]);
     expect([rows.get("tools.enabled")?.restart_required, rows.get("marks.like_tags")?.restart_required, rows.get("marks.dislike_tags")?.restart_required]).toEqual([false, false, false]);
   });
 
@@ -343,7 +343,7 @@ describe("a model's settings in the model commands", () => {
     expect(rows("providers.anthropic.")).toEqual([
       "api_key_env: string?", "base_url: string?", "cache_ttl: duration?", "discover: boolean", "enabled: boolean", "gemini_thinking_mode: auto | budget | level?", "ignore_models: list of string",
       "max_context_tokens: integer?", "max_output_tokens: integer?", "max_tool_rounds: integer?", "no_auth: boolean", "openrouter_routing: table?", "pin: string?", "reasoning_budget_tokens: integer?",
-      "reasoning_effort: string?", "reasoning_replay: all | none?", "sdk: string?", "subscription: boolean", "supports_images: boolean?", "temperature: number?",
+      "reasoning_effort: string?", "reasoning_replay: all | none?", "sdk: string?", "shore_bash: boolean", "subscription: boolean", "supports_images: boolean?", "temperature: number?",
       "top_p: number?", "zai_clear_reasoning: boolean?",
     ]);
   });
@@ -405,10 +405,6 @@ describe("a model's settings in the model commands", () => {
 
 describe("secrets in config output", () => {
   const SECRETS = `
-[notifications]
-url = "https://ntfy.example.com"
-topic = "shore"
-token_env = "NTFY_TOKEN"
 [mcp.weather]
 command = "weather-mcp"
 [mcp.weather.env]
@@ -440,8 +436,8 @@ Authorization = "Bearer hdr_do_not_leak"
 
   test("non-secret neighbours are still readable", async () => {
     const w = await build(undefined, SECRETS);
-    expect(config(w.ctx, { key: "notifications.url" })).toMatchObject({
-      config: "https://ntfy.example.com",
+    expect(config(w.ctx, { key: "mcp.remote.url" })).toMatchObject({
+      config: "https://mcp.example.com",
     });
     expect(config(w.ctx, { key: "mcp.weather.command" })).toMatchObject({
       config: "weather-mcp",
@@ -455,7 +451,7 @@ Authorization = "Bearer hdr_do_not_leak"
 });
 
 describe("reloading the config", () => {
-  const PROMPT = '[[prompt]]\nworkspace = "SOUL.md"\n';
+  const PROMPT = '[[prompt]]\nworkspace = "SOUL.md"\n[providers.anthropic]\napi_key_env = "K"\n';
 
   async function reloadable(character: string | undefined): Promise<World & { workspace: string; data: string }> {
     const world = await build(character, `${PROMPT}[chat]\nmodel = "anthropic:first"\n`, [["config/characters/ada/workspace/SOUL.md", "Ada, first."]]);
@@ -535,6 +531,79 @@ describe("reloading the config", () => {
     await mkdir(join(failing.workspace, "SOUL.md"));
     expect(await outcomeOf(configReload(failing.ctx, { apply: true, refresh_prompts: true }))).toThrow("Failed to refresh active prompt snapshot: ");
     expect(failing.calls).toEqual([]);
+  });
+});
+
+describe("the prompt files a reload names", () => {
+  const MODEL = '[chat]\nmodel = "anthropic:claude-opus-4-8"\n[providers.anthropic]\napi_key_env = "K"\n[providers.openrouter]\napi_key_env = "K"\n';
+  const listed = (...parts: string[]): string => parts.map((part) => `[[prompt]]\n${part}\n`).join("") + MODEL;
+
+  async function started(toml: string, files: Record<string, string>) {
+    const world = await build("ada", toml, Object.entries(files).map(([path, text]) => [join("config", path), text]));
+    const data = join(world.ctx.config.dirs.data, "ada");
+    await mkdir(data, { recursive: true });
+    initializeDatabase(world.ctx.config.dirs.data);
+    writeConversation(asConversation(join(data, "threads", "main", "active.jsonl")), `${JSON.stringify({ msg_id: "m1", role: "user", content: "hi", images: [], content_blocks: [{ type: "text", text: "hi" }], timestamp: "2026-11-22T00:00:00Z" })}\n`);
+    return {
+      ...world, data,
+      write: async (path: string, text: string) => { await writeFile(join(world.root, "config", path), text); },
+      named: async (more: Partial<ConfigContext> = {}) => (await configReload({ ...world.ctx, ...more }, {})).changed_prompt_files,
+      workspace: characterWorkspace(world.ctx.config, "ada"),
+    };
+  }
+
+  test("are none before a thread has a prompt, and then the listed ones that were edited since it was made, under any name", async () => {
+    const own = "characters/ada/workspace";
+    const w = await started(listed('workspace = "SOUL.md"', 'workspace = "notes/MAP.md"'), { [`${own}/SOUL.md`]: "Ada.", [`${own}/notes/MAP.md`]: "- places", [`${own}/notes/other.md`]: "not listed" });
+    expect(await w.named()).toEqual([]);
+    await ensureActivePromptSnapshot(w.data, w.workspace);
+    expect(await w.named()).toEqual([]);
+    await w.write(`${own}/notes/MAP.md`, "- more places");
+    await w.write(`${own}/notes/other.md`, "edited, but not listed");
+    expect(await w.named()).toEqual(["notes/MAP.md"]);
+    await rm(join(w.workspace.dir, "SOUL.md"));
+    expect(await w.named()).toEqual(["SOUL.md", "notes/MAP.md"]);
+  });
+
+  test("are in the order the prompt has them, however long each takes to read", async () => {
+    const own = "characters/ada/workspace";
+    const w = await started(listed('workspace = "SOUL.md"', 'workspace = "MAP.md"'), { [`${own}/SOUL.md`]: "Ada.", [`${own}/MAP.md`]: "- places" });
+    await ensureActivePromptSnapshot(w.data, w.workspace);
+    await w.write(`${own}/SOUL.md`, "Ada, at length. ".repeat(500_000));
+    await w.write(`${own}/MAP.md`, "- more places");
+    expect(await w.named()).toEqual(["SOUL.md", "MAP.md"]);
+  });
+
+  test("are those a thread on a Claude model isn't sent as they are now, in the config folder too, and also after a note told of the edit, but not one that only another model gets", async () => {
+    const soul = "characters/ada/workspace/SOUL.md";
+    const parts = ['file = "TOOLS.md"', 'file = "older.md"\nmodel = "opus-4-7"', 'file = "newer.md"\nmodel = "opus-4-8"', 'workspace = "older/MAP.md"\nmodel = "opus-4-7"', 'workspace = "SOUL.md"', 'shore = "shell"'];
+    const w = await started(listed(...parts), { "TOOLS.md": "Tools, first.", "older.md": "Older.", "newer.md": "Newer.", [soul]: "Ada, first." });
+    await ensureActivePromptSnapshot(w.data, w.workspace);
+    keepPrompt(w.data, "main", { providerKey: "anthropic" }, {
+      written: "2026-11-22T00:00:00Z",
+      parts: [{ label: "TOOLS.md", content: "Tools, first." }, { label: "older.md", content: "Older." }, { label: "older/MAP.md", content: "Older places." }, { label: "SOUL.md", content: "Ada, first." }, { label: "shell", content: "Shore's words, as they were." }],
+    });
+    expect(await w.named()).toEqual([]);
+    await w.write("TOOLS.md", "Tools, second.");
+    expect(await w.named()).toEqual(["TOOLS.md"]);
+    await w.write(soul, "Ada, second.");
+    await applyDeferredEdits(w.data, w.workspace, "main", true);
+    expect(await loadActivePromptFile(w.data, "SOUL.md")).toBe("Ada, second.");
+    expect(await w.named()).toEqual(["TOOLS.md", "SOUL.md"]);
+    await w.write("config.toml", listed(...parts, 'file = "extra.md"'));
+    await w.write("extra.md", "New in the list.");
+    expect(await w.named()).toEqual(["TOOLS.md", "SOUL.md", "extra.md"]);
+    expect(await w.named({ threadModel: "openrouter:acme/large" }), "any other model reads the config folder at every message").toEqual([]);
+
+    expect((await configReload(w.ctx, { apply: true, refresh_prompts: true })).prompts_refreshed).toBe(true);
+    expect(await w.named()).toEqual([]);
+  });
+
+  test("can't be told when one of them can't be read, and the reload says which, and are none without a model to send them to", async () => {
+    const w = await started(listed('file = "TOOLS.md"'), {});
+    expect(await outcomeOf(w.named())).toThrow(`prompt file "TOOLS.md" could not be read at ${join(w.root, "config", "TOOLS.md")}`);
+    await w.write("config.toml", '[[prompt]]\nfile = "TOOLS.md"\n');
+    expect(await w.named()).toEqual([]);
   });
 });
 

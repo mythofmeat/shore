@@ -429,6 +429,14 @@ test("a reply's responses can be stepped through when more than one exists", asy
   expect(swipe(await row(swiped(1, 3), false, { busy: true }))).toEqual([["Previous response", "", true], ["Response 2 / 3. Show all responses", "2 / 3", false], ["Next response", "", true]]);
 });
 
+test("the list of responses can be read while a reply is on its way, but none can be picked until it is done", async () => {
+  const held = hold(["list_alternatives"]);
+  const shown = await row(swiped(1, 2), false, { busy: true });
+  await click(button(shown, "Response 2 / 2. Show all responses"));
+  await held[0]?.finish(LISTED("Try"));
+  expect(picks()).toEqual([["Response 1. Select", "Try 1", true], ["Response 2, active", "Try 2", true]]);
+});
+
 test("a reply's other responses can't be stepped through where the thread can only be read", async () => {
   expect(swipe(await row(swiped(1, 3), false, { readOnly: true })) ?? null).toBeNull();
 });

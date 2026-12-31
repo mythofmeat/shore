@@ -9,7 +9,7 @@ import { iconsIn } from "./icons.tsx";
 const app = useApp();
 const settle = async (ms = 5) => { await acting(() => Bun.sleep(ms)); };
 const AT = "2026-11-12T10:00:00.000Z";
-const said = (msg_id: string, role: "user" | "assistant", more: Partial<Message> = {}): Message => ({ msg_id, role, content: msg_id, content_blocks: [{ type: "text", text: msg_id }], images: [], timestamp: AT, ...more });
+const said = (msg_id: string, role: Message["role"], more: Partial<Message> = {}): Message => ({ msg_id, role, content: msg_id, content_blocks: [{ type: "text", text: msg_id }], images: [], timestamp: AT, ...more });
 const ASKED = said("m_ask", "user");
 let revision = Date.now();
 
@@ -70,6 +70,8 @@ test("a message left without a reply offers one, but not one of the character's 
   expect([asks(since).map((request) => request["type"]), view.generates()]).toEqual([["regen"], null]);
   await fail(since, "gone", "not_found");
   expect([view.says(), view.toasts(), view.generates()], "a request that never got to the model leaves the message as it was").toEqual([null, [["gone", "error"]], "Generate reply"]);
+  await history([ASKED, said("m_instruction", "system")]);
+  expect(view.generates(), "an instruction isn't a reply").toBe("Generate reply");
   await history([ASKED, said("m_reply", "assistant")]);
   expect(view.generates()).toBeNull();
   await history([{ ...ASKED, origin: "autonomous" }]);

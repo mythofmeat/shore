@@ -42,15 +42,18 @@ test("logins are the folders under the logins root, named by setting, email, an 
   signIn(dir, "beta", 42);
   signIn(dir, "delta", "");
   signIn(dir, "gamma");
+  signIn(dir, "iota");
+  writeFileSync(join(root, "iota", ".credentials.json"), "{}");
   signIn(dir, "kappa", "kim@example.com");
   signIn(dir, ".hidden", "hidden@example.com");
   writeFileSync(join(root, "notes.txt"), "not a login");
   symlinkSync(join(root, "nowhere"), join(root, "dangling"));
   const accounts = discoverClaudeAccounts(dir, new Map([[join(root, "gamma"), "remembered"]]), [{ name: "work", dir: "kappa" }]);
   expect(accounts).toEqual([
-    { name: "beta", configDir: join(root, "beta"), folder: "beta" },
-    { name: "delta", configDir: join(root, "delta"), folder: "delta" },
-    { name: "remembered", configDir: join(root, "gamma"), folder: "gamma" },
+    { name: "beta", configDir: join(root, "beta"), folder: "beta", missing: true },
+    { name: "delta", configDir: join(root, "delta"), folder: "delta", missing: true },
+    { name: "iota", configDir: join(root, "iota"), folder: "iota" },
+    { name: "remembered", configDir: join(root, "gamma"), folder: "gamma", missing: true },
     { name: "work", configDir: join(root, "kappa"), folder: "kappa", email: "kim@example.com" },
     { name: "zoe@example.com", configDir: join(root, "alpha"), folder: "alpha", email: "zoe@example.com" },
   ]);
@@ -72,6 +75,19 @@ test("two folders signed in to the same Claude account give one login, the first
     warned.mockRestore();
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("folders with no sign-in in them leave the daemon's own login in place, until one of them is signed in", () => {
+  const dir = home("empty");
+  const root = claudeAccountsRoot(dir);
+  signIn(dir, "alpha");
+  signIn(dir, "zeta");
+  writeFileSync(join(root, "zeta", ".claude.json"), "null");
+  const signedOut = (folder: string) => ({ name: folder, configDir: join(root, folder), folder, missing: true });
+  expect(discoverClaudeAccounts(dir)).toEqual([signedOut("alpha"), { name: "subscription" }, signedOut("zeta")]);
+  signIn(dir, "zeta", "zoe@example.com");
+  expect(discoverClaudeAccounts(dir)).toEqual([signedOut("alpha"), { name: "zoe@example.com", configDir: join(root, "zeta"), folder: "zeta", email: "zoe@example.com" }]);
+  rmSync(dir, { recursive: true, force: true });
 });
 
 test("a configured login whose folder is gone shows as missing beside the daemon's own login, each where its name sorts", () => {

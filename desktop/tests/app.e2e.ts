@@ -1,10 +1,11 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer as createHttpServer } from "node:http";
 import { createServer as createTcpServer, type AddressInfo } from "node:net";
-import type { Page } from "@playwright/test";
-import { connected, electronCommand, exited, expect, signIn, test } from "./fixtures.ts";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { connected, createCharacter, electronCommand, exited, expect, signIn, test } from "./fixtures.ts";
 
 async function closedPort(): Promise<number> {
   const server = createTcpServer();
@@ -12,15 +13,6 @@ async function closedPort(): Promise<number> {
   const port = (server.address() as AddressInfo).port;
   await new Promise<void>((resolve) => { server.close(() => { resolve(); }); });
   return port;
-}
-
-async function createCharacter(page: Page, name: string): Promise<void> {
-  await page.locator(".sidebar-character").click();
-  await page.getByRole("menuitem", { name: "New character…" }).click();
-  const dialog = page.getByRole("dialog", { name: "New character" });
-  await dialog.getByLabel("Name").fill(name);
-  await dialog.getByRole("button", { name: "Create", exact: true }).click();
-  await expect(dialog).toBeHidden();
 }
 
 test("first run asks for the daemon's address, then stays signed in", async ({ daemon, launch }) => {
@@ -76,19 +68,24 @@ test("right-clicking selected reply text offers Quote, which puts it in the mess
   await expect(box).toBeFocused();
 });
 
-test("Ctrl+G opens the message box in the system's text editor, and each save there comes back to the box, or to the message being edited", async ({ daemon, launch }) => {
-  const { app, page } = await launch({ address: daemon.origin });
+test("Ctrl+G asks which app to open the message box in, and each save there comes back to the box, or to the message being edited", async ({ daemon, launch, profile }) => {
+  const bin = join(profile, "bin");
+  const answer = join(profile, "answer");
+  await mkdir(bin);
+  await Promise.all(Object.entries({
+    gio: "exit 1",
+    gdbus: `echo asked >> "${profile}/asked"; cat "${answer}"`,
+    "gtk-launch": `[ "$1" = ink ] || exit 2; echo "$2" >> "${profile}/opened"`,
+  }).map(([name, script]) => writeFile(join(bin, name), `#!/bin/sh\n${script}\n`, { mode: 0o755 })));
+  const choose = (app: string) => writeFile(answer, `(uint32 0, {'choice': <'${app}'>})\n`);
+  const lines = async (name: string) => (await readFile(join(profile, name), "utf8").catch(() => "")).split("\n").slice(0, -1);
+  const { app, page } = await launch({ address: daemon.origin, env: { PATH: `${bin}:${process.env["PATH"] ?? ""}` } });
   await signIn(page);
   await createCharacter(page, "Inkwell");
-  await app.evaluate(({ shell }) => {
-    const opened: string[] = [];
-    Object.assign(globalThis, { opened });
-    shell.openPath = async (path: string) => { opened.push(path); return ""; };
-  });
+  await choose("ink");
   const opened = async (count: number): Promise<string> => {
-    const paths = () => app.evaluate(() => (globalThis as unknown as { opened: string[] }).opened);
-    await expect.poll(async () => (await paths()).length).toBe(count);
-    return (await paths()).at(-1) ?? "";
+    await expect.poll(async () => (await lines("opened")).length).toBe(count);
+    return (await lines("opened")).at(-1) ?? "";
   };
   const box = page.getByLabel("Message", { exact: true });
   await box.fill("a first thought");
@@ -114,6 +111,24 @@ test("Ctrl+G opens the message box in the system's text editor, and each save th
   await writeFile(message, "after an edit\n");
   await expect(editing).toHaveValue("after an edit");
   await expect(box).toHaveValue("");
+
+  const left = async () => (await readdir(tmpdir())).filter((name) => /^shore-\w{6}$/.test(name)).length;
+  const before = await left();
+  await choose("gone");
+  await editing.press("Control+g");
+  await expect(page.getByText("Failed to open your editor: gtk-launch gone exited with 2")).toBeVisible();
+  await writeFile(answer, "(uint32 1, @a{sv} {})\n");
+  await editing.press("Control+g");
+  await expect.poll(async () => (await lines("asked")).length).toBe(4);
+  await expect.poll(left).toBe(before);
+  expect(await lines("opened")).toEqual([draft, message]);
+
+  await rm(answer);
+  await app.evaluate(({ shell }) => { shell.openPath = async (path: string) => { Object.assign(globalThis, { usual: path }); return ""; }; });
+  await editing.press("Control+g");
+  const usual = () => app.evaluate(() => (globalThis as { usual?: string }).usual ?? "");
+  await expect.poll(usual).toMatch(/message\.md$/);
+  expect(await readFile(await usual(), "utf8")).toBe("after an edit\n");
   await app.close();
   expect([existsSync(draft), existsSync(message)]).toEqual([false, false]);
 });
@@ -214,6 +229,17 @@ test("a starting daemon and a redirect elsewhere are explained", async ({ launch
   } finally {
     server.close();
   }
+});
+
+test("with Close to Tray off, closing the window ends the app", async ({ daemon, launch, profile }) => {
+  await mkdir(join(profile, "shore-desktop"), { recursive: true });
+  await writeFile(join(profile, "shore-desktop", "settings.json"), JSON.stringify({ address: daemon.origin, closeToTray: false }));
+  const { app, page, settings } = await launch();
+  await expect(page.getByLabel("Password", { exact: true })).toBeVisible();
+  const ended = exited(app.process());
+  await app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0]?.close(); }).catch(() => {});
+  expect(await ended).toBe(0);
+  expect((await settings()).closeToTray).toBe(false);
 });
 
 test("KWin draws the frame, closing keeps Shore running, and a notification click or second launch brings it back", async ({ daemon, launch, profile }) => {

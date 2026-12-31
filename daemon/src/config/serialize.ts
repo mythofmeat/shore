@@ -1,6 +1,7 @@
 import { compareByCodePoint } from "../util/sort.ts";
 import { appConfigShape, type AppConfig } from "./app.ts";
 import { ConfigDuration } from "./duration.ts";
+import { REDACTED } from "./redacted.ts";
 
 export function serializeAppConfig(app: AppConfig): Record<string, unknown> {
   const out = serializeConfigValue(app) as Record<string, Record<string, unknown>>;
@@ -37,12 +38,9 @@ export function serializeConfigValue(value: unknown): unknown {
 }
 
 const SECRET_CONFIG_PATHS: readonly string[] = [
-  "notifications.topic",
   "mcp.*.env.*",
   "mcp.*.headers.*",
 ];
-
-export const REDACTED = "<redacted>";
 
 function matches(pattern: string[], path: string[]): boolean {
   if (pattern.length !== path.length) return false;

@@ -4,12 +4,13 @@ import { join } from "node:path";
 
 import { findEffectiveModel, listEffectiveModels } from "../src/config/effective_catalog.ts";
 import { loadConfig } from "../src/config/loader.ts";
-import { toRequestModel, type ResolvedModel } from "../src/config/models.ts";
+import { effectiveSupportsImages, toRequestModel, type ResolvedModel } from "../src/config/models.ts";
 import { mediaSupportFor } from "../src/llm/media_support.ts";
 import { buildRequestWithResolvedKey } from "../src/llm/request.ts";
 import { Texts } from "../src/texts/texts.ts";
 import { recordContextSize } from "../src/llm/context_sizes.ts";
 import { CACHE_VERSION, cachePath, writeCache, type DiscoveredModel } from "../src/llm/discovery.ts";
+import { recordImageRejection } from "../src/llm/image_support.ts";
 import { shoreLog } from "../src/log.ts";
 import { recordRefusedThinkingLevel } from "../src/llm/thinking_levels.ts";
 import { testTmp } from "./support/tmp.ts";
@@ -20,6 +21,7 @@ async function catalog(toml: string[], discovered: Record<string, (string | Part
   list: (includeHidden?: boolean) => unknown[];
   subscriptions: () => unknown[];
   contexts: () => unknown[];
+  pictures: () => unknown[];
   cache: string;
 }> {
   const root = await mkdtemp(testTmp("shore-effective-catalog-"));
@@ -40,6 +42,7 @@ async function catalog(toml: string[], discovered: Record<string, (string | Part
     list: (includeHidden = false) => listEffectiveModels(config, config.dirs.cache, includeHidden).map((model) => [model.resolved.qualifiedName, model.source, model.hidden]),
     subscriptions: () => listEffectiveModels(config, config.dirs.cache, false).map((model) => [model.resolved.qualifiedName, "subscriptionIncluded" in model, model.subscriptionIncluded]),
     contexts: () => listEffectiveModels(config, config.dirs.cache, false).map((model) => [model.resolved.qualifiedName, model.source, model.resolved.maxContextTokens]),
+    pictures: () => listEffectiveModels(config, config.dirs.cache, false).map((model) => [model.resolved.modelId, effectiveSupportsImages(model.resolved)]),
     cache: config.dirs.cache,
   };
 }
@@ -169,8 +172,9 @@ test("a thinking level a found model has refused is no longer offered for it, an
   }
 });
 
-test("a model under a provider that is off, under one never configured or with no id is not found, even when another provider has found one of that id", async () => {
-  const { find } = await catalog([...PROVIDERS, '[chat."moonshotai:open-a"]', '[chat."moonshotai:written"]'], DISCOVERED);
+test("a model under a provider that is off, under one never configured or with no id is not found, even when another provider has found one of that id, and one with a table of its own isn't on offer either", async () => {
+  const { find, list } = await catalog([...PROVIDERS, '[chat."moonshotai:open-a"]', '[chat."moonshotai:written"]'], DISCOVERED);
+  expect(JSON.stringify(list(true))).not.toContain("moonshotai");
   for (const name of ["open-a", "moonshotai:open-a", "moonshotai:moon-a", "ghost:m", "nanogpt:"]) expect(() => find(name)).toThrow(`model ${JSON.stringify(name)} not found in static catalog or discovered models`);
   expect(find("written")).toBe("deepseek:written");
 });
@@ -233,6 +237,86 @@ test("a model a provider offers takes its sdk, address and limits from what was 
     ["anthropic", "https://openrouter.ai/api/v1", 200_000, 32_768],
     ["nanogpt", "https://nano-gpt.com/api/v1", 200_000, 32_768],
   ]);
+});
+
+test("a model with a table of its own is as its provider and the provider's list have it wherever the table says nothing, and what the table says comes first", async () => {
+  const discovered = {
+    openrouter: [
+      { model_id: "anthropic/claude-x", support: { effort: { supported: true, levels: ["low"] } } },
+      { model_id: "acme/large", context_length: 1_000_000, max_output_tokens: 64_000, supports_images: true, support: { supported_parameters: ["top_p"] }, raw_provider_metadata: { architecture: { input_modalities: ["text", "audio"] } } },
+    ],
+    relay: [{ model_id: "alias", sdk: "anthropic", base_url: "https://relay.example/v1", raw_provider_metadata: { resolvedModel: "claude-sonnet-4-6" } }],
+    quiet: [{ model_id: "m", context_length: 5000 }],
+  };
+  const providers = [
+    "[providers.openrouter]", 'api_key_env = "K"', "discover = true", "top_p = 0.9",
+    "[providers.relay]", 'api_key_env = "K"', "discover = true",
+    "[providers.quiet]", 'api_key_env = "K"', "max_output_tokens = 700",
+  ];
+  const names = ["openrouter:anthropic/claude-x", "openrouter:acme/large", "relay:alias", "quiet:m", "deepseek:unlisted", "nowhere:m"];
+  const tables = (...settings: string[]) => names.flatMap((name) => [`[chat."${name}"]`, ...settings]);
+  const plain = await catalog(providers, discovered);
+  const own = await catalog([...providers, ...tables("max_tool_rounds = 3")], discovered);
+  expect(names.slice(0, 4).map((name) => own.model(name))).toEqual(names.slice(0, 4).map((name) => ({ ...plain.model(name), maxToolRounds: 3 })));
+  expect(own.model("acme/large")).toEqual(own.model("openrouter:acme/large"));
+  expect(own.contexts()).toEqual([
+    ["deepseek:unlisted", "static", 200_000], ["nowhere:m", "static", undefined], ["openrouter:acme/large", "static", 1_000_000],
+    ["openrouter:anthropic/claude-x", "static", 200_000], ["quiet:m", "static", undefined], ["relay:alias", "static", 1_000_000],
+  ]);
+  const said = await catalog([...providers, ...tables("max_context_tokens = 9000", "max_output_tokens = 800", "top_p = 0.1", 'sdk = "openai"', "supports_images = false")], discovered);
+  expect(names.map((name) => {
+    const { maxContextTokens, contextWindowGuessed, maxOutputTokens, topP, sdk, supportsImages } = said.model(name);
+    return [maxContextTokens, contextWindowGuessed, maxOutputTokens, topP, sdk, supportsImages];
+  })).toEqual(names.map(() => [9000, undefined, 800, 0.1, "openai", false]));
+});
+
+test("of two tables for one model, which a [1m] that changes nothing makes possible, the one under its plain name counts", async () => {
+  const { model } = await catalog(["[providers.claude_agent]", '[chat."claude_agent:claude-fable-5-2[1m]"]', "max_tool_rounds = 2", '[chat."claude_agent:claude-fable-5-2"]', "max_tool_rounds = 5"], {});
+  expect(model("claude_agent:claude-fable-5-2[1m]").maxToolRounds).toBe(5);
+});
+
+test("a thinking level a model has refused is no longer offered for it when it has a table of its own either, and the table's choice of that level is left off", async () => {
+  const { model, cache } = await catalog(["[providers.gemini]", 'api_key_env = "K"', '[chat."gemini:gemini-4-carbon"]', 'reasoning_effort = "xhigh"'], {});
+  expect(model("gemini:gemini-4-carbon").reasoningEffort).toBe("xhigh");
+  const warned = spyOn(shoreLog, "warn").mockImplementation(() => {});
+  try {
+    recordRefusedThinkingLevel(cache, "gemini", "gemini-4-carbon", "xhigh");
+    const refused = model("gemini:gemini-4-carbon");
+    expect([refused.reasoningEffort, refused.support?.effort?.levels]).toEqual([undefined, ["minimal", "low", "medium", "high"]]);
+  } finally {
+    warned.mockRestore();
+  }
+});
+
+test("a model that has refused a picture takes none, whatever its provider's list says of it, unless the config says that it does", async () => {
+  const { model, pictures, cache } = await catalog(
+    ["[providers.openrouter]", 'api_key_env = "K"', "discover = true", '[chat."openrouter:tabled"]', "max_tool_rounds = 3", '[chat."openrouter:told"]', "supports_images = true"],
+    { openrouter: [{ model_id: "listed", supports_images: true }, { model_id: "tabled", supports_images: true }, { model_id: "told", supports_images: true }, "unsaid"] },
+  );
+  const ids = ["tabled", "told", "listed", "unsaid", "unlisted"];
+  const looked = () => ids.map((id) => effectiveSupportsImages(model(`openrouter:${id}`)));
+  expect(looked()).toEqual([true, true, true, undefined, undefined]);
+  const warned = spyOn(shoreLog, "warn").mockImplementation(() => {});
+  try {
+    for (const id of ids) recordImageRejection(cache, "openrouter", id);
+  } finally {
+    warned.mockRestore();
+  }
+  expect(looked()).toEqual([false, true, false, false, false]);
+  expect(effectiveSupportsImages(model("listed"))).toBe(false);
+  expect(pictures()).toEqual([["tabled", false], ["told", true], ["listed", false], ["unsaid", false]]);
+});
+
+test("a setting that a model doesn't take is said to be left out once for as long as the config stays as it is, however often the model is looked up", async () => {
+  const warned = spyOn(shoreLog, "warn").mockImplementation(() => {});
+  try {
+    const { model, list } = await catalog(["[providers.anthropic]", 'api_key_env = "K"', "discover = true", "top_p = 0.5", '[chat."anthropic:claude-x"]', "temperature = 0.5"], { anthropic: ["claude-x", "claude-y"] });
+    for (const name of ["anthropic:claude-x", "anthropic:claude-y", "anthropic:claude-x"]) model(name);
+    list();
+    expect(warned.mock.calls.map((call) => String(call[0]))).toEqual([["temperature", "x"], ["top_p", "x"], ["top_p", "y"]].map(([key, id]) => `shore: dropping \`${String(key)}\` for model claude-${String(id)} (sdk anthropic): the provider reports that this model does not accept it`));
+  } finally {
+    warned.mockRestore();
+  }
 });
 
 test("a model with no context size from its settings, its provider or what was found takes the one its provider reported during a turn, and any of those comes before it", async () => {

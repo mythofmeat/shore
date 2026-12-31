@@ -190,7 +190,7 @@ describe("the workspace", () => {
     });
   });
 
-  test("whether Shore is stopped is asked once a connection is ready, every change the daemon announces replaces it, and each is noted once", async () => {
+  test("whether Shore is paused is asked once a connection is ready, every change the daemon announces replaces it, and each is noted once", async () => {
     const link = rig({ halt: () => ({ halted: false }) });
     expect(link.state().halt).toBeNull();
     link.setStatus("ready");
@@ -207,7 +207,7 @@ describe("the workspace", () => {
     expect(link.calls.filter((call) => call.name === "halt")).toHaveLength(1);
   });
 
-  test("an answer on whether Shore is stopped that comes after the daemon announced a change, or after the connection dropped, is not used, and its failure is reported only when it is current", async () => {
+  test("an answer on whether Shore is paused that comes after the daemon announced a change, or after the connection dropped, is not used, and its failure is reported only when it is current", async () => {
     const asked = (link: ReturnType<typeof rig>) => required(link.calls.findLast((call) => call.name === "halt"));
     const overtaken = rig({ halt: null });
     overtaken.setStatus("ready");
@@ -1100,7 +1100,7 @@ describe("other frames", () => {
     link.workspace.dismissError();
     link.frame({ type: "error", rid: "asked", message: "said by whoever asked" });
     expect(link.state().error).toBe("");
-    const kinds = ["command_output", "cache_warning", "provider_warning", "request_accepted", "provider_fallback_warning", "usage_warning", "plan_limit_warning", "config_warning", "shutdown", "phase"];
+    const kinds = ["command_output", "provider_warning", "request_accepted", "provider_fallback_warning", "usage_warning", "plan_limit_warning", "config_warning", "shutdown", "phase"];
     for (const type of kinds) link.frame({ type, rid: "r_x" });
     link.emit({ kind: "future", message: { type: "from_the_future" } });
     link.frame(chunk("r_y", "x"));
@@ -1110,7 +1110,7 @@ describe("other frames", () => {
     link.frame({ type: "stream_start", rid: "r_z", regen: false });
     const recent = link.state().activity.slice(start);
     expect(recent.map((item) => item.type)).toEqual(["error", "error", ...kinds, "Future event: from_the_future", "tool_call", "tool_result", "stream_end", "stream_start"]);
-    expect(link.state().activity.map((item) => item.id)).toEqual(Array.from({ length: start + 17 }, (_, index) => index + 1));
+    expect(link.state().activity.map((item) => item.id)).toEqual(Array.from({ length: start + 16 }, (_, index) => index + 1));
     const before = link.notified();
     link.frame({ type: "ping" });
     expect(link.notified()).toBe(before);

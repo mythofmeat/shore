@@ -290,7 +290,7 @@ describe("a project's page", () => {
     await click(button(document, "Choose"));
     await until(() => document.querySelectorAll("dialog").length === 1, "the picker closing");
     expect(button(dialog() ?? document, "Model: ada’s default. Change model").textContent).toBe("ada’s default");
-    expect(await save()).toEqual([{ id: "garden", name: "Garden", folder: null, instructions: null, files: [], model: null }]);
+    expect(await save()).toEqual([{ id: "garden", name: "Garden", folder: null, instructions: null, files: [], model: null, include_hidden: true }]);
   });
 
   test("says which model and effort its threads use, and its dialog has one button for both, which sends each only when it changes", async () => {
@@ -321,9 +321,9 @@ describe("a project's page", () => {
     };
     const sent = { id: "garden", name: "Garden", folder: null, instructions: null, files: [] };
     expect(await change("anthropic:fable · high", undefined, "low", "fable · low")).toEqual([{ ...sent, effort: "low" }]);
-    expect(await change("anthropic:fable · high", "anthropic:opus", undefined, "opus · max")).toEqual([{ ...sent, model: "anthropic:opus", effort: "max" }]);
-    expect(await change("anthropic:fable · high", "anthropic:plain", undefined, "plain"), "a model without levels takes none").toEqual([{ ...sent, model: "anthropic:plain", effort: null }]);
-    expect(await change("anthropic:fable · high", "Use ada’s default", undefined, "ada’s default")).toEqual([{ ...sent, model: null, effort: null }]);
+    expect(await change("anthropic:fable · high", "anthropic:opus", undefined, "opus · max")).toEqual([{ ...sent, model: "anthropic:opus", include_hidden: true, effort: "max" }]);
+    expect(await change("anthropic:fable · high", "anthropic:plain", undefined, "plain"), "a model without levels takes none").toEqual([{ ...sent, model: "anthropic:plain", include_hidden: true, effort: null }]);
+    expect(await change("anthropic:fable · high", "Use ada’s default", undefined, "ada’s default")).toEqual([{ ...sent, model: null, include_hidden: true, effort: null }]);
     await view.rerender({ projects: [project("garden", "Garden", { reasoning_effort: "low" })] });
     expect(view.text(".pg-sub"), "an effort can be all it has").toEqual([`Created ${day(AT)}. Default reasoning effort: low.`]);
     expect(await change("ada’s default · low", undefined, "max", "ada’s default · max")).toEqual([{ ...sent, effort: "max" }]);
@@ -528,7 +528,7 @@ describe("a new project", () => {
     const since = app.socket().sent.length;
     await click(button(document, "Create"));
     await until(() => closed.length === 1, "the dialog closing");
-    expect(asked(since, "create_project")).toEqual([{ name: "Lawn", instructions: "", files: [], model: "anthropic:fable" }]);
+    expect(asked(since, "create_project")).toEqual([{ name: "Lawn", instructions: "", files: [], model: "anthropic:fable", include_hidden: true }]);
   });
 
   test("is given an effort, which is sent with it", async () => {
@@ -741,6 +741,20 @@ describe("the activity page", () => {
     await click(view.rows("Reminders")[0]?.querySelector(".act-out .link-button") ?? null);
     await until(() => asked(since, "switch_thread").length > 0, "the thread opening");
     expect(asked(since, "switch_thread")).toEqual([{ name: "water", resync: true }]);
+  });
+
+  test("shows why a reminder that came due waits, and that alone while its wake hasn't been tried", async () => {
+    const why = "Claude 5-hour limit is at 100% (limit 100%, background work paused); resets 3:00 PM";
+    const view = await render("activity", {
+      threads: [thread("water", { label: "Watering", wake: { reminder: 2, note: "n", at: AT }, quiet: true })],
+      reminders: [reminder(1, { every: "1d", wake_paused: why }), reminder(2, { wake_paused: why, wake_failed: { at: AT, text: "no internet", thread: "water" } })],
+    });
+    expect(view.rows("Reminders").map((row) => [...row.querySelectorAll(".act-out > span")].map((span) => [span.textContent, span.className]))).toEqual([
+      [[`Set ${day(AT)}`, ""], [`Paused: ${why}`, ""]],
+      [[`Set ${day(AT)}`, ""], [`Paused: ${why}`, ""], [`Waking failed ${day(AT)}, trying again: no internet`, "act-failed"], ["In Watering", ""]],
+    ]);
+    await click(button(view.host, "Paused"));
+    expect(location.hash, "where the limits are, and how much of them wakes may use").toBe("#settings/usage");
   });
 
   test("opens the thread a reminder was set in", async () => {
@@ -1056,7 +1070,7 @@ describe("the archived page", () => {
         thread("h", { label: "Frogs", archived: FEBRUARY, project: "pond" }),
       ],
     });
-    expect([view.crumbs(), view.text(".pg-sub")]).toEqual([["ada", "/", "Archived"], ["Archived threads are out of the sidebar and excluded from ada’s context overview, but remain searchable in chat history. A project’s threads are archived with it, and come back with it."]]);
+    expect([view.crumbs(), view.text(".pg-sub")]).toEqual([["ada", "/", "Archived"], ["Archived threads are out of the sidebar, but remain searchable in chat history. A project’s threads are archived with it, and come back with it."]]);
     expect(view.text(".pg-h2")).toEqual(["Projects3", "Threads3"]);
     const shown = (list: string) => view.rows(list).map((row) => [row.querySelector(".pg-row-name")?.textContent, row.querySelector(".pg-row-meta")?.textContent]);
     expect(shown("Archived projects")).toEqual([["Garden", `1 thread · ${day(AT)}`], ["Pond", `1 thread · ${day(FEBRUARY)}`], ["Shed", day(JANUARY)]]);
@@ -1128,9 +1142,9 @@ describe("every page's icons", () => {
     await visit("#activity/triggers");
     const triggers = await render("activity", {
       threads: [thread("one", { wake: { reminder: 1, note: "n", at: ago(1000), set: AT } })],
-      reminders: [reminder(1, { every: "10m", check: "./mail", changed_at: AT, changed_by: "user", wake_failed: { at: AT, text: "no", thread: "gone" } })],
+      reminders: [reminder(1, { every: "10m", check: "./mail", changed_at: AT, changed_by: "user", wake_paused: "the plan is full", wake_failed: { at: AT, text: "no", thread: "gone" } })],
     });
-    expect(await iconsIn(triggers.host)).toEqual(["activity 22", "trigger 15", "clock 13", "chat 13", "person 13", "terminal 13", "alert 13", "chat 13"]);
+    expect(await iconsIn(triggers.host)).toEqual(["activity 22", "trigger 15", "clock 13", "chat 13", "person 13", "terminal 13", "pause 13", "alert 13", "chat 13"]);
     const archived = await render("archived", { projects: [project("garden", "Garden", { archived: AT })], threads: [thread("b", { archived: AT })] });
     expect(await iconsIn(archived.host)).toEqual(["archive 22", "folder 16", "unarchive 14", "search 15", "chat 16", "unarchive 14"]);
     await archived.rerender({}, false, true);
@@ -1175,7 +1189,7 @@ describe("every page", () => {
     const { workspace } = app.state();
     const opened = spyOn(workspace, "openThread").mockImplementation(async () => { await Promise.resolve(); });
     app.restores.push(() => { opened.mockRestore(); });
-    const { threadPath } = await import("../../src/browser/app/thread_url.ts");
+    const { threadPath } = await import("../../src/util/thread_address.ts");
     await acting(() => { openThreadNamed("lamp"); });
     const path = threadPath("ada", "lamp");
     expect([location.pathname, opened.mock.calls]).toEqual([path, [["lamp"]]]);

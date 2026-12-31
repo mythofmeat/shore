@@ -233,10 +233,10 @@ describe("compact", () => {
     expect(compactText(PLAIN, { ...rotated(false), retained_turns: 0 } as never)).toBe("Compacted 30 turns and kept 0 turns\n");
   });
 
-  test("on a terminal says who is being waited for, and not for a dry run, which asks nobody", async () => {
+  test("on a terminal says who is being waited for, and not for a dry run or without a handover, which ask nobody", async () => {
     const daemon = answering((call) => rotated(call.body["dry_run"] === true));
     const told = async (argv: string[], errTerminal: boolean) => (await daemon.run(argv, { errTerminal })).stderr;
-    expect([await told(["compact"], true), await told(["compact"], false), await told(["compact", "--dry-run"], true)]).toEqual(["Generating handover with ada...\n", "", ""]);
+    expect([await told(["compact"], true), await told(["compact"], false), await told(["compact", "--dry-run"], true), await told(["compact", "--no-handover"], true)]).toEqual(["Generating handover with ada...\n", "", "", ""]);
   });
 
   test("a changed handover reads as the handover it now is, and a cleared one as nothing", () => {
@@ -249,10 +249,10 @@ describe("compact", () => {
     expect((await daemon.run(["compact"])).stdout).toBe(`Compacted 30 turns and kept last 8 turns\n\n── handover ${"─".repeat(68)}\nThe lamp is lit.\n\nMara will look at the door.\n\n  Run \`shore handover --edit\` to edit\n`);
   });
 
-  test("sends how many turns to keep, what the handover should focus on and whether to only look, when given", async () => {
+  test("sends how many turns to keep, what the handover should focus on, whether to only look and that no handover is wanted, when given, and refuses a focus for no handover", async () => {
     const daemon = answering(() => rotated(false));
-    for (const argv of [["compact"], ["compact", "0"], ["compact", "8", "--focus", "the lamp"], ["compact", "--dry-run"]]) await daemon.run(argv);
-    expect(sent(daemon)).toEqual([["compact", {}], ["compact", { keep_turns: 0 }], ["compact", { keep_turns: 8, focus: "the lamp" }], ["compact", { dry_run: true }]]);
+    for (const argv of [["compact"], ["compact", "0"], ["compact", "8", "--focus", "the lamp"], ["compact", "--dry-run"], ["compact", "--no-handover"], ["compact", "--no-handover", "--focus", "the lamp"]]) await daemon.run(argv);
+    expect(sent(daemon)).toEqual([["compact", {}], ["compact", { keep_turns: 0 }], ["compact", { keep_turns: 8, focus: "the lamp" }], ["compact", { dry_run: true }], ["compact", { handover: false }]]);
   });
 
   test("--json prints what the daemon sent", async () => {

@@ -1,21 +1,9 @@
 import { useEffect, useRef } from "react";
-import { required } from "../../util/required.ts";
+import { threadInPath, threadPath, type ThreadPlace } from "../../util/thread_address.ts";
 import { writeStored } from "../stored.ts";
 import { perform, PLACE_KEY, workspace } from "./state.ts";
 import { toasts } from "../ui/toast.tsx";
 import { noteVisit } from "./recent.ts";
-
-export interface ThreadPlace { character: string; thread: string }
-
-export function threadPath(character: string, thread: string | null): string {
-  return `/workspace/${encodeURIComponent(character)}/${encodeURIComponent(thread ?? "main")}`;
-}
-
-export function threadInPath(path: string): ThreadPlace | undefined {
-  const match = /^\/workspace\/([^/]+)\/([^/]+)$/.exec(path);
-  if (match === null) return undefined;
-  return { character: decodeURIComponent(required(match[1])), thread: decodeURIComponent(required(match[2])) };
-}
 
 function sayWhatIsMissing(asked: ThreadPlace | undefined, character: string, thread: string | null): void {
   if (asked === undefined) return;

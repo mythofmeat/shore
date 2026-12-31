@@ -9,7 +9,8 @@ import {
   listEffectiveModels,
   type EffectiveModel,
 } from "../config/effective_catalog.ts";
-import { firstChatModel, resolvedModelToWire, sdkFromWire, type ResolvedModel, type Sdk } from "../config/models.ts";
+import { firstChatModel, resolvedModelToWire, sdkFromWire, warnOnce, type ResolvedModel, type Sdk } from "../config/models.ts";
+import { toCredentialsEntry } from "../config/providers.ts";
 import type { LoadedConfig } from "../config/loader.ts";
 import {
   applySamplerOverlay,
@@ -37,6 +38,7 @@ import {
   type SamplerSettings,
   type ThreadChoice,
 } from "../config/preferences.ts";
+import { isKeylessSdk, keyCandidatesFor } from "../llm/credentials.ts";
 import { SETTING_STORAGE_FIELDS, applySamplerValue, parsedSettingValue, samplerToWire, settingSchema } from "../llm/settings.ts";
 import type { Env } from "../config/dirs.ts";
 import type { ConfigRuntime } from "./config.ts";
@@ -137,12 +139,9 @@ function resolveActiveModel(ctx: ModelsContext): ResolvedModel {
   const resolved = effectiveChatModel(ctx.config, ctx.characterName, sessionThread(ctx), ctx.preferences);
   if (resolved !== undefined) return resolved;
 
-  const fallback = ctx.config.app.chat.model;
-  if (fallback !== undefined) return resolve(ctx, fallback, true);
-
-  const first = firstChatModel(ctx.config.models);
-  if (first === undefined) throw invalidRequest("No model specified and no active model set");
-  return first;
+  const fallback = ctx.config.app.chat.model ?? firstChatModel(ctx.config)?.qualifiedName;
+  if (fallback === undefined) throw invalidRequest("No model specified and no active model set");
+  return resolve(ctx, fallback, true);
 }
 
 interface SettingTarget {
@@ -190,7 +189,7 @@ function chatRole(ctx: ModelsContext): ModelRole {
   if (fallback !== undefined && fallback !== "") {
     return { role: "chat", model: qualify(ctx, fallback), source: "chat.model" };
   }
-  const first = firstChatModel(ctx.config.models);
+  const first = firstChatModel(ctx.config);
   if (first !== undefined) {
     return { role: "chat", model: first.qualifiedName, source: "first in catalog" };
   }
@@ -238,7 +237,7 @@ function activeName(ctx: ModelsContext): string | undefined {
 
   const fallback = ctx.config.app.chat.model;
   if (fallback === undefined || fallback === "") {
-    return firstChatModel(ctx.config.models)?.qualifiedName;
+    return firstChatModel(ctx.config)?.qualifiedName;
   }
   try {
     return findEffectiveModel(configView(ctx.config), ctx.config.dirs.cache, fallback, true)
@@ -352,10 +351,18 @@ export function modelInfo(ctx: ModelsContext, args: OperationInput<"model_info">
   const settings = modelSettingsDetail(prepared, args, target);
   const [global, savedCharacter] = prepared.preferences;
   const charPrefs = prepared.characterName === undefined ? undefined : savedCharacter;
-  const data = resolvedModelToWire(applySamplerOverlay(target.model, targetSampler(target, global, charPrefs)));
+  const data = resolvedModelToWire(applySamplerOverlay(target.model, targetSampler(prepared, target, global, charPrefs)));
+  data["api_key_env"] = keyVariable(prepared.config, target.model);
   data["effective_sampler"] = settings.effective_sampler;
   data["scopes"] = Object.fromEntries(INFO_SCOPE_FIELDS.map(([key]) => [key, settings.scopes[key] ?? null]));
   return data;
+}
+
+function keyVariable(config: LoadedConfig, { sdk, providerKey, apiKeyEnv }: ResolvedModel): string | null {
+  if (isKeylessSdk(sdk)) return null;
+  const entry = config.providers.get(providerKey);
+  const [first] = keyCandidatesFor(sdk, providerKey, entry === undefined ? undefined : toCredentialsEntry(entry), apiKeyEnv);
+  return first === undefined || first.env === "" ? null : first.env;
 }
 
 function loadPreferencesFor(
@@ -369,8 +376,9 @@ function loadPreferencesFor(
   }
 }
 
-export function qualifiedModelName(ctx: ModelsContext, name: string): string {
-  return resolve(ctx, name, true).qualifiedName;
+export function chosenModelName(ctx: ModelsContext, { model, include_hidden: hidden }: { model?: string | null; include_hidden?: boolean | null }): string | undefined {
+  const name = model?.trim() ?? "";
+  return name === "" ? undefined : resolve(ctx, name, hidden === true).qualifiedName;
 }
 
 export function switchModel(ctx: ModelsContext, args: OperationInput<"switch_model">): OperationResult<"switch_model"> {
@@ -416,7 +424,7 @@ export function resetModel(ctx: ModelsContext, _args: OperationInput<"reset_mode
     target: "character",
     previous_provider: previous.provider ?? null,
     previous_model_id: previous.modelId ?? null,
-    active: null,
+    active: effectiveChatModel(ctx.config, character)?.qualifiedName ?? null,
     reset_to: "config default",
   };
 }
@@ -466,7 +474,7 @@ export function setModelSetting(ctx: ModelsContext, args: OperationInput<"set_mo
     character === undefined ? loadGlobalPreferences(ctx) : loadCharacterPreferences(ctx, character);
   const global = character === undefined ? prefs : loadGlobalPreferences(ctx);
   const charPrefs = character === undefined ? undefined : prefs;
-  const current = targetSampler(target, global, charPrefs);
+  const current = targetSampler(ctx, target, global, charPrefs);
   const sdk = sdkFromWire(current.sdk ?? model.sdk) ?? model.sdk;
   const failure = capabilityCheck(sdk, key, value, model.support, model.modelId);
   if (failure !== undefined) throw failure;
@@ -540,12 +548,13 @@ function preferenceEntryFor(
 }
 
 function targetSampler(
+  ctx: ModelsContext,
   target: SettingTarget,
   global: ModelPreferences,
   charPrefs: ModelPreferences | undefined,
 ): SamplerSettings {
   const { model } = target;
-  return resolveSamplerSettings(global, charPrefs, model.providerKey, model.modelId, model, target.thread);
+  return resolveSamplerSettings(global, charPrefs, model.providerKey, model.modelId, model, target.thread, warnOnce(ctx.config.models));
 }
 
 function targetScopes(
@@ -629,7 +638,7 @@ function modelSettingsDetail(ctx: ModelsContext, args: OperationInput<"model_set
   const [global, savedCharacter] = prepared.preferences;
   const charPrefs = character === undefined ? undefined : savedCharacter;
 
-  const sampler = targetSampler(target, global, charPrefs);
+  const sampler = targetSampler(ctx, target, global, charPrefs);
   const scopes = targetScopes(target, global, charPrefs);
   const saved = (prefs: ModelPreferences | undefined): Record<string, unknown> | null => {
     if (prefs === undefined) return null;

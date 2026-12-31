@@ -1,6 +1,7 @@
 import type { ContentBlock } from "../engine/types.ts";
 import type { UsageConfig } from "../ledger/budget.ts";
 import { isAbortError, isTimeoutError } from "./abort.ts";
+import { describeError } from "./errors.ts";
 import { retryAfterMsFromError } from "./retry_after.ts";
 import type { Texts } from "../texts/texts.ts";
 import type { MediaSupport } from "./media_support.ts";
@@ -86,6 +87,7 @@ export interface ToolDefinition {
   description: string;
   input_schema: Record<string, unknown>;
   shell?: ShellLimits;
+  shore_runs?: true;
 }
 
 export interface ShellLimits {
@@ -94,9 +96,12 @@ export interface ShellLimits {
 }
 
 
+export type ThinkingOff = "disabled" | "between_tools";
+
 export interface ProviderOptions {
   reasoning_effort?: string;
   thinking_enabled?: boolean;
+  thinking_off?: ThinkingOff;
   reasoning_budget_tokens?: number;
   cache_ttl?: string;
   openrouter_routing?: unknown;
@@ -120,6 +125,7 @@ export interface CallContext {
   forensics_dir?: string;
   rid?: string;
   attempt?: string;
+  trigger?: string;
   turn?: string;
   usage?: UsageConfig;
   thinking_dropped?: number;
@@ -159,6 +165,17 @@ export interface Timing {
   time_to_first_token_ms: number;
 }
 
+export type StopDetails = Readonly<Record<string, unknown>>;
+
+export function withStopDetails(details: object | null | undefined): { stop_details?: StopDetails } {
+  return details === undefined || details === null ? {} : { stop_details: { ...details } };
+}
+
+export function stopExplanation(details: StopDetails | undefined): string | undefined {
+  const explanation = details?.["explanation"];
+  return typeof explanation === "string" && explanation.trim() !== "" ? explanation.trim() : undefined;
+}
+
 export type StreamEvent =
   | { type: "start"; model: string }
   | { type: "provider_warning"; message: string }
@@ -174,6 +191,7 @@ export type StreamEvent =
       type: "done";
       content: string;
       finish_reason: string;
+      stop_details?: StopDetails;
       content_blocks?: unknown[];
       usage: Usage;
       context_usage?: Usage;
@@ -184,6 +202,7 @@ export type StreamEvent =
       usage: Usage;
       timing: Timing;
       finish_reason: string;
+      stop_details?: StopDetails;
       continuation: boolean;
     }
   | { type: "ping" }
@@ -197,6 +216,7 @@ export type StreamEvent =
       retry_after_ms?: number;
       timeout?: boolean;
       refused?: boolean;
+      stop_details?: StopDetails;
     };
 
 export function streamErrorEvent(
@@ -209,7 +229,7 @@ export function streamErrorEvent(
   const retryAfter = retryAfterMsFromError(err, now);
   return {
     type: "error",
-    message: err instanceof Error ? err.message : String(err),
+    message: describeError(err),
     usage,
     timing: {
       total_ms: now() - startedAt,
@@ -225,6 +245,7 @@ export interface GenerateResponse {
   content: string;
   content_blocks: ContentBlock[];
   finish_reason: string;
+  stop_details?: StopDetails;
   usage: Usage;
   timing: Timing;
   model: string;

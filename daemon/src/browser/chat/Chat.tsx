@@ -8,7 +8,7 @@ import { CharacterChoices } from "../sidebar/CharacterChoices.tsx";
 import { readOnlyThread, threadLabel } from "../sidebar/order.ts";
 import { SidebarToggle } from "../sidebar/SidebarToggle.tsx";
 import { threadMenuItems } from "../sidebar/ThreadRow.tsx";
-import { readMarks, useConversationActive, workspace } from "../app/state.ts";
+import { presence, readMarks, useConversationActive, workspace } from "../app/state.ts";
 import { unarchiveThread } from "./actions.ts";
 import { askPurge } from "./purge.tsx";
 import type { ThreadContextUse } from "../../protocol/operations.ts";
@@ -19,13 +19,15 @@ import { Composer } from "./Composer.tsx";
 import { ConversationDialogs, type ConversationDialog } from "./dialogs.tsx";
 import { QuoteButton } from "./QuoteButton.tsx";
 import { Transcript } from "./Transcript.tsx";
-import { navigate } from "../app/route.ts";
+import { navigate, type Route } from "../app/route.ts";
 import { ProjectChoice } from "./new_thread_chips.tsx";
 
 function ProjectCrumb({ state, id }: { state: ChromeSnapshot; id: string | undefined }) {
   if (id === undefined) return null;
-  const name = state.projects.find((project) => project.id === id)?.name ?? id;
-  return <><span className="topbar-separator">/</span><button type="button" className="topbar-crumb" onClick={() => navigate({ view: "project", id })}>{name}</button></>;
+  const project = state.projects.find((each) => each.id === id);
+  const folder = project?.archived === undefined ? project?.folder : undefined;
+  const crumb = (label: string, route: Route) => <><span className="topbar-separator">/</span><button type="button" className="topbar-crumb" onClick={() => navigate(route)}>{label}</button></>;
+  return <>{folder === undefined ? null : crumb(folder, { view: "projects", folder })}{crumb(project?.name ?? id, { view: "project", id })}</>;
 }
 
 function ChatTopbar({ state, use, sidebarOpen, toggleSidebar, mobile, fresh, project }: { state: ChromeSnapshot; use?: ThreadContextUse | undefined; sidebarOpen: boolean; toggleSidebar: () => void; mobile: boolean; fresh: boolean; project?: string | undefined }) {
@@ -49,8 +51,10 @@ function ChatTopbar({ state, use, sidebarOpen, toggleSidebar, mobile, fresh, pro
   const threadId = thread?.id ?? state.thread ?? "";
   const items: MenuItem[] = [
     { label: "Images…", icon: "image", onSelect: () => setDialog("gallery") },
-    { label: "Compact…", icon: "compact", onSelect: () => setDialog("compact"), disabled: !ready || busy },
-    { label: "Roll back…", icon: "clock", onSelect: () => askPurge({ kind: "rollback" }), disabled: !ready || busy, danger: true },
+    ...(readOnlyThread(thread) ? [] : [
+      { label: "Compact…", icon: "compact" as const, onSelect: () => setDialog("compact"), disabled: !ready || busy },
+      { label: "Roll back…", icon: "clock" as const, onSelect: () => askPurge({ kind: "rollback" }), disabled: !ready || busy, danger: true },
+    ]),
     ...(thread === undefined ? [] : ["separator" as const, ...threadMenuItems(thread, ready)]),
   ];
   return <header className="topbar">
@@ -58,8 +62,7 @@ function ChatTopbar({ state, use, sidebarOpen, toggleSidebar, mobile, fresh, pro
     {state.character === null ? <div className="topbar-title"><span className="topbar-name">Shore</span></div> : <>
       <Avatar name={state.character} avatar={character?.avatar} size={30} />
       <div className="topbar-title">
-        <span className="topbar-name">{state.opening?.character ?? state.character}</span>
-        <ProjectCrumb state={state} id={fresh ? project : shownThread?.project} />
+        <span className="topbar-path"><span className="topbar-name">{state.opening?.character ?? state.character}</span><ProjectCrumb state={state} id={fresh ? project : shownThread?.project} /></span>
         {fresh ? <><span className="topbar-separator">/</span><span className="topbar-thread">New thread</span></> : state.thread === null || (state.opening !== null && state.opening.thread === null) ? null : <><span className="topbar-separator">/</span><button type="button" className="topbar-thread" title="Edit thread" aria-label={`${shownThread === undefined ? state.thread : threadLabel(shownThread)}. Edit thread`} disabled={!ready || state.opening !== null} onClick={() => openThreadDialog("edit", threadId)}>{shownThread === undefined ? state.thread : threadLabel(shownThread)}</button></>}
       </div>
       {mobile || fresh ? null : <><ContextChip use={use} open={() => setDialog("compact")} /><BudgetChip state={state} /></>}
@@ -103,19 +106,13 @@ function NewThread({ state, character, mobile, project }: { state: ChromeSnapsho
 
 export function Chat({ state, sidebarOpen, toggleSidebar, mobile, fresh = false, project, newCharacter }: { state: ChromeSnapshot; sidebarOpen: boolean; toggleSidebar: () => void; mobile: boolean; fresh?: boolean; project?: string | undefined; newCharacter?: (() => void) | undefined }) {
   useEffect(() => {
-    readMarks.check();
-    const unsubscribe = workspace.subscribe(readMarks.check);
-    addEventListener("focus", readMarks.check);
-    document.addEventListener("visibilitychange", readMarks.check);
-    return () => {
-      unsubscribe();
-      removeEventListener("focus", readMarks.check);
-      document.removeEventListener("visibilitychange", readMarks.check);
-    };
-  }, []);
+    if (fresh) return undefined;
+    const stops = [workspace.subscribe(readMarks.check), presence.watch(readMarks.check)];
+    return () => { for (const stop of stops) stop(); };
+  }, [fresh]);
   const open = state.threads.find((thread) => thread.id === state.thread);
   const kept = readOnlyThread(open);
-  const use = useContextUse(state, !fresh);
+  const use = useContextUse(state, !fresh && !kept);
   if (fresh) return <>
     <ChatTopbar state={state} sidebarOpen={sidebarOpen} toggleSidebar={toggleSidebar} mobile={mobile} fresh project={project} />
     <ConnectionBanner state={state} />

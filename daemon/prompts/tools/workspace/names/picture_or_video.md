@@ -1,1 +1,1 @@
-a picture or video
+a picture, video, or audio file

@@ -40,7 +40,7 @@ import { imageBlobDir } from "../storage/image_blobs.ts";
 import { findLinkedPicture } from "../engine/linked_pictures.ts";
 import { characterMetadata } from "../commands/navigation.ts";
 import type { CharacterRegistry } from "../characters.ts";
-import { startCharacterInits } from "../tools/character_init.ts";
+import { characterInits } from "../tools/character_init.ts";
 import { sharePictureFolders } from "../tools/picture_access.ts";
 import { settleBackgroundPushes } from "../memory/compaction/background.ts";
 
@@ -53,7 +53,9 @@ async function registerKnownCharacters(
 ): Promise<void> {
   const characters = runtime.registry.availableCharacters();
   for (const character of characters) {
-    bridge.ensureState(character, runtime.registry.effectiveConfig(character));
+    bridge.ensureState(character, runtime.registry.globalConfig());
+    const problem = runtime.registry.configProblem(character);
+    if (problem !== undefined) shoreLog.warn(`shore: ${character} can't be used until its config is corrected: ${problem.message}`);
   }
   await Promise.all(characters.map((character) => bridge.settled(character)));
   if (characters.length > 0) {
@@ -77,7 +79,7 @@ async function seedActivity(
         { autonomy: bridge },
         engine,
         character,
-        runtime.registry.effectiveConfig(character),
+        runtime.registry.globalConfig(),
       );
       log?.info?.("Seeded activity from history", {
         character,
@@ -110,6 +112,7 @@ export interface RunningDaemon {
   readonly settled: Promise<void>;
   stop(): void;
   shutdown(): Promise<void>;
+  leftWorkRunning(): boolean;
 }
 
 export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon> {
@@ -240,8 +243,7 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
       providers: options.providers,
       env,
       diagnostics,
-      pushes: web?.pushes,
-      suppressPush: reads.seenAlready((character, thread) => server.sessionRouter.viewing(character, thread)),
+      browsers: web?.browsers,
       onHistory: (history) => server.broadcast({ type: "history", ...history }),
       emitEvent: broadcast,
       emit: (character, revision, msg, thread) =>
@@ -290,23 +292,40 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
     await registerKnownCharacters(runtime, assembly.autonomy, log);
     const settling = performance.now();
     const seeded = seedActivity(runtime, assembly.autonomy, log);
-    await sharePictureFolders(runtime.config, runtime.registry.availableCharacters());
-    startCharacterInits(runtime.config, runtime.registry.availableCharacters(), log);
+    await sharePictureFolders(runtime.config, runtime.registry.configuredCharacters());
+    const startInits = characterInits(log);
+    const uninitialized = new Set(runtime.registry.availableCharacters());
+    const initCharacters = (): void => {
+      const ready = runtime.registry.configuredCharacters().filter((character) => uninitialized.has(character));
+      startInits(runtime.registry.globalConfig(), ready);
+      for (const character of ready) uninitialized.delete(character);
+    };
+    initCharacters();
     const clocks = startRuntimeClocks(runtime, options.clockIntervals ?? {});
     teardown.push(["clocks", () => clocks.stop()]);
 
-    handler = new MessageHandler(buildMessageHandlerDeps(assembly));
+    const handlerDeps = buildMessageHandlerDeps(assembly);
+    handler = new MessageHandler(handlerDeps);
     const wakes = handler;
-    runtime.wakeWith(async (character, thread, text, limitMs, again) => await wakes.startWake(character, thread, text, limitMs, again));
+    runtime.wakeWith({
+      wake: async (character, thread, text, limitMs, again) => await wakes.startWake(character, thread, text, limitMs, again),
+      failed: (character, thread, why) => { handlerDeps.failures.wake(character, thread, why); },
+    });
     runtime.halt.onChange((state) => {
       broadcast({ type: "halt_changed", ...state });
-      if (state.halted) void handler?.cancelAllGenerations("Shore was stopped");
+      if (state.halted) void handler?.cancelAllGenerations("Shore was paused");
     });
     teardown.push(["segment labels", labelNewSegments(assembly).stop]);
     const messages = handler;
 
     const handlerDone = messages.run(server.routes());
-    teardown.push(["message handler", async () => await handlerDone]);
+    let leftWork = false;
+    teardown.push(["message handler", async () => {
+      const { work } = running();
+      leftWork = work.length > 0;
+      if (leftWork) log?.warn?.("Stopping without waiting for running work", { work: describeWork(work) });
+      else await handlerDone;
+    }]);
     web?.activate();
     if (web !== undefined) log?.info?.("Listening", { origin: web.origin, address: web.address });
     const reloadConfig = configReloader(assembly);
@@ -316,8 +335,10 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
       : startConfigWatcher({
           configPath: startup.configPath,
           configDir: loaded.dirs.config,
-          reload: async (changedPaths) =>
-            await runtime.snapshotGate.withActivity(async () => await reloadConfig(changedPaths)),
+          reload: async (changedPaths) => {
+            await runtime.snapshotGate.withActivity(async () => await reloadConfig(changedPaths));
+            initCharacters();
+          },
           ...(log === undefined ? {} : { log }),
         });
     teardown.push(["config watcher", async () => await watcher?.stop()]);
@@ -369,6 +390,7 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
           });
         }
         await bounded(idle, "running work", log, graceMs);
+        await bounded(runtime.notifier.settle(), "notifications", log);
         stop();
       })();
       return draining;
@@ -388,6 +410,7 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
       settled,
       stop,
       shutdown,
+      leftWorkRunning: () => leftWork,
     };
   } catch (error) {
     server.stop();
@@ -403,7 +426,7 @@ export function describeRejection(reason: unknown): string {
   return String(reason);
 }
 
-async function runDaemon(options: DaemonOptions): Promise<void> {
+async function runDaemon(options: DaemonOptions): Promise<{ leftWork: boolean }> {
   const daemon = await startDaemon(options);
 
   let signalled = false;
@@ -432,13 +455,14 @@ async function runDaemon(options: DaemonOptions): Promise<void> {
 
   try {
     await daemon.done;
+    return { leftWork: daemon.leftWorkRunning() };
   } finally {
     for (const [signal, handler] of handlers) process.off(signal, handler);
     process.off("unhandledRejection", onUnhandledRejection);
   }
 }
 
-export function exitIfStillRunning(log: Logger | undefined, afterMs: number = SHUTDOWN_TIMEOUT_MS): void {
+export function exitIfStillRunning(log: Logger | undefined, afterMs: number): void {
   setTimeout(() => {
     log?.warn?.("Still running after shutting down; exiting anyway", { after_ms: afterMs });
     // eslint-disable-next-line unicorn/no-process-exit
@@ -452,14 +476,17 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
     warn: (msg, fields) => { shoreLog.log("warn", msg, fields); },
     error: (msg, fields) => { shoreLog.log("error", msg, fields); },
   };
+  let ended: { leftWork: boolean };
   try {
-    await runDaemon({ argv, providers: DEFAULT_PROVIDERS, log });
+    ended = await runDaemon({ argv, providers: DEFAULT_PROVIDERS, log });
   } catch (e) {
     shoreLog.error(e instanceof StartupError ? e.message : String(e));
     // eslint-disable-next-line unicorn/no-process-exit
     process.exit(1);
   }
-  exitIfStillRunning(log);
+  // eslint-disable-next-line unicorn/no-process-exit
+  if (ended.leftWork) process.exit(0);
+  exitIfStillRunning(log, SHUTDOWN_TIMEOUT_MS);
 }
 
 if (import.meta.main) await main();

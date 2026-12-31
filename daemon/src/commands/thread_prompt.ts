@@ -2,13 +2,12 @@ import type { ThreadContextUse, ThreadPromptView } from "../protocol/operations.
 import type { Message } from "../engine/types.ts";
 import type { LoadedConfig } from "../config/loader.ts";
 import { characterDataDir } from "../config/dirs.ts";
-import { findEffectiveModel } from "../config/effective_catalog.ts";
-import { configView, resolveActiveModelAndOverlay } from "../config/preferences.ts";
+import type { ResolvedModel } from "../config/models.ts";
 import { readProjects } from "../engine/projects.ts";
 import { threadActivityNow, threadChoiceOf, threadContextTokens, type ThreadRecord } from "../engine/threads.ts";
 import { previewThreadPrompt } from "../handler/context.ts";
 import { roomLeft, threadRoom } from "../handler/thread_room.ts";
-import { resolveGenerationModel } from "../handler/setup.ts";
+import { modelFor } from "../handler/setup.ts";
 import { cacheHasLapsed } from "../llm/request.ts";
 import { priorContext } from "../memory/compaction/archive.ts";
 import { applyDeferredEdits } from "../memory/deferred_edits.ts";
@@ -32,14 +31,8 @@ function namedThread(ctx: ThreadPromptContext, args: Args): string {
   return id;
 }
 
-function resolvedFor(ctx: ThreadPromptContext, thread: string): ReturnType<typeof resolveGenerationModel> {
-  const { model, overlay } = resolveActiveModelAndOverlay(
-    configView(ctx.config),
-    ctx.character,
-    findEffectiveModel,
-    threadChoiceOf(ctx.threads, thread, readProjects(ctx.dataDir, ctx.character).projects),
-  );
-  return resolveGenerationModel(model, ctx.config, overlay);
+function resolvedFor(ctx: ThreadPromptContext, thread: string): ResolvedModel {
+  return modelFor(ctx.config, ctx.character, threadChoiceOf(ctx.threads, thread, readProjects(ctx.dataDir, ctx.character).projects));
 }
 
 async function view(ctx: ThreadPromptContext, thread: string): Promise<ThreadPromptView> {

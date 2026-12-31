@@ -150,6 +150,38 @@ test("an invalid character overlay fails closed with the rejected field", async 
   expect(() => registry.effectiveConfig("Alice")).toThrow(
     `${join(configDir, "characters", "Alice", "config.toml")}: unknown field \`wakes.invalid_setting\``,
   );
+  expect(registry.configProblem("Alice")).toBeInstanceOf(CharacterConfigError);
+});
+
+test("a character's config that loaded is the one in use until the next reload, whatever becomes of its file", async () => {
+  const root = makeRoot();
+  const configDir = join(root, "config");
+  mkdirSync(join(configDir, "characters", "ada"), { recursive: true });
+  writeFileSync(join(configDir, "config.toml"), "");
+  const own = join(configDir, "characters", "ada", "config.toml");
+  writeFileSync(own, "[wakes]\nenabled = true\n");
+  const main = loadFrom(join(configDir, "config.toml"));
+  const registry = await CharacterRegistry.create(configDir, join(root, "data"), main);
+  const enabled = (): boolean => registry.effectiveConfig("ada").app.wakes.enabled;
+  expect(enabled()).toBe(true);
+  writeFileSync(own, "[wakes]\nenabled = false\n");
+  expect(enabled()).toBe(true);
+  registry.setGlobalConfig(main);
+  expect(enabled()).toBe(false);
+});
+
+test("the characters whose config loads are told apart from those with a mistake in it, until it is corrected", async () => {
+  const root = makeRoot();
+  const configDir = join(root, "config");
+  for (const name of ["ada", "bo"]) mkdirSync(join(configDir, "characters", name, "workspace"), { recursive: true });
+  writeFileSync(join(configDir, "config.toml"), "");
+  const own = join(configDir, "characters", "ada", "config.toml");
+  writeFileSync(own, "[wakes]\nenabled = \n");
+  const registry = await CharacterRegistry.create(configDir, join(root, "data"), loadFrom(join(configDir, "config.toml")));
+  expect([registry.availableCharacters(), registry.configuredCharacters(), registry.configProblem("bo")]).toEqual([["ada", "bo"], ["bo"], undefined]);
+  expect(registry.configProblem("ada")?.character).toBe("ada");
+  writeFileSync(own, "[wakes]\nenabled = false\n");
+  expect([registry.configuredCharacters(), registry.configProblem("ada")]).toEqual([["ada", "bo"], undefined]);
 });
 
 test("every folder in the config directory's characters folder is a character, whatever it holds, and nothing else is", () => {
@@ -252,6 +284,20 @@ test("a character that is gone after a reload is no longer the one picked, and t
   rmSync(join(configDir, "characters", "ada"), { recursive: true });
   await registry.reloadRuntimeState(config);
   expect(registry.selectedCharacter()).toBeUndefined();
+});
+
+test("a character let go of is read again the next time it is opened, and the others stay open", async () => {
+  const root = makeRoot();
+  const configDir = join(root, "config");
+  for (const name of ["ada", "bo"]) writeCharacter(configDir, name, true);
+  writeFileSync(join(configDir, "config.toml"), "\n");
+  const registry = await CharacterRegistry.create(configDir, join(root, "data"), loadFrom(join(configDir, "config.toml")));
+  await registry.createThread("ada", "side");
+  const open = async () => await Promise.all([registry.getOrCreate("ada"), registry.getOrCreate("ada", "side"), registry.getOrCreate("bo")]);
+  const before = await open();
+  registry.release("ada");
+  const after = await open();
+  expect(after.map((engine, index) => engine === before[index])).toEqual([false, false, true]);
 });
 
 test("a new global config is what every character's config is built on from then on", async () => {

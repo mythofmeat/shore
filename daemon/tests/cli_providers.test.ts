@@ -93,6 +93,8 @@ describe("each provider command line sends the daemon exactly this command", () 
     [["provider", "set", "openrouter", "--no-discover"], "update_provider", { provider: "openrouter", discover: false }],
     [["provider", "set", "openrouter", "--subscription"], "update_provider", { provider: "openrouter", subscription: true }],
     [["provider", "set", "openrouter", "--no-subscription"], "update_provider", { provider: "openrouter", subscription: false }],
+    [["provider", "set", "agy", "--shore-bash"], "update_provider", { provider: "agy", shore_bash: true }],
+    [["provider", "set", "claude_agent", "--no-shore-bash"], "update_provider", { provider: "claude_agent", shore_bash: false }],
     [["provider", "set", "openrouter", "--no-auth"], "update_provider", { provider: "openrouter", no_auth: true }],
     [["provider", "set", "openrouter", "--auth"], "update_provider", { provider: "openrouter", no_auth: false }],
     [["provider", "set", "openrouter", "--enable"], "update_provider", { provider: "openrouter", enabled: true }],
@@ -186,6 +188,8 @@ describe("refused provider command lines", () => {
     [["provider", "auth", "set", "openrouter", "work", "--spend", "20/toString"], "invalid --spend period \"toString\"; expected hour, day, week, or month"],
     [["provider", "auth", "set", "openrouter", "work"], "no changes specified; see `shore provider auth set --help`"],
     [["provider", "auth", "use", "openrouter"], "specify a credential name or pass --auto: `shore provider auth use openrouter <name>`"],
+    [["provider", "auth", "use", "claude_agent"], "specify a credential name: `shore provider auth use claude_agent <name>`"],
+    [["provider", "auth", "use", "agy"], "specify a credential name: `shore provider auth use agy <name>`"],
     [["provider", "set", "openrouter"], "no changes specified; see `shore provider set --help`"],
     [["provider", "set", "openrouter", "--default", "discover=off"], "use --discover or --no-discover instead of --default discover"],
     [["provider", "set", "openrouter", "--default", " base-url =x"], "use --base-url instead of --default base-url"],
@@ -193,6 +197,7 @@ describe("refused provider command lines", () => {
     [["provider", "set", "openrouter", "--default", "no-auth=true"], "use --auth or --no-auth instead of --default no-auth"],
     [["provider", "set", "openrouter", "--default", "ignore_models=x"], "use --ignore-models instead of --default ignore_models"],
     [["provider", "set", "openrouter", "--default", "subscription=1"], "use --subscription or --no-subscription instead of --default subscription"],
+    [["provider", "set", "agy", "--default", "shore-bash=true"], "use --shore-bash or --no-shore-bash instead of --default shore-bash"],
     [["provider", "set", "openrouter", "--default", "enabled=no"], "use --enable or --disable instead of --default enabled"],
   ];
   for (const [argv, problem] of refusals) {
@@ -335,11 +340,11 @@ describe("signing in", () => {
     expect((await refused.run(login)).stderr).toEndWith("error: sign-in cancelled; no changes made\n");
   });
 
-  test("a sign-in that fails to finish says how to pick it back up", async () => {
+  test("a sign-in that fails to finish says how to try again", async () => {
     const daemon = failing("finish_sign_in");
     const ran = await daemon.run(["provider", "auth", "login", "claude_agent", "main"], { input: "CODE" });
     expect(ran.code).toBe(1);
-    expect(ran.stderr).toEndWith("error: finish_sign_in failed\nRe-run the same command to resume sign-in.\n");
+    expect(ran.stderr).toEndWith("error: finish_sign_in failed\nRe-run the same command to try again.\n");
   });
 });
 
@@ -498,6 +503,11 @@ describe("provider output", () => {
       "selection switches to bea when replies in progress have finished", "── logins", "* ada login ada@example.com · ok", "bea login bea@example.com · ok · next",
     ]);
     expect(detail(agy(using("works")))).toEqual(["── logins", "* ada login ada@example.com · ok"]);
+  });
+
+  test("provider detail says whose bash a provider on Claude Code or agy uses, and nothing of it for any other", () => {
+    const bash = (more: Partial<ProviderStatus>) => shown(providerDetail(PLAIN, provider("agy", { sdk: "agy", ...more }))).filter((line) => line.startsWith("bash"));
+    expect([bash({ shore_bash: true }), bash({ shore_bash: false }), bash({})]).toEqual([["bash Shore's"], ["bash its own"], []]);
   });
 
   test("provider detail shows how it picks a credential and each one with its windows and sign-in", () => {

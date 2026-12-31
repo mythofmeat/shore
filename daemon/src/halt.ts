@@ -22,7 +22,7 @@ function storedSince(dataDir: string): string | undefined {
   try {
     raw = readDocument(join(dataDir, HALT_STATE));
   } catch (error) {
-    shoreLog.error(`shore: could not read whether Shore was stopped, so it starts stopped: ${String(error)}`);
+    shoreLog.error(`shore: could not read whether Shore was paused, so it starts paused: ${String(error)}`);
     return new Date().toISOString();
   }
   if (raw === undefined) return undefined;
@@ -48,7 +48,7 @@ export class Halt {
 
   static load(dataDir: string): Halt {
     const since = storedSince(dataDir);
-    if (since !== undefined) shoreLog.warn(`shore: STOPPED since ${since}; no model calls or reminders until it is resumed`);
+    if (since !== undefined) shoreLog.warn(`shore: PAUSED since ${since}; no model calls or reminders until it is resumed`);
     return new Halt(dataDir, since);
   }
 

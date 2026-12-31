@@ -23,10 +23,12 @@ import {
   unsetTomlArrayTableValue,
   unsetTomlValue,
 } from "../config/toml_edit.ts";
+import { readProjects } from "../engine/projects.ts";
 import { classifyCredentialFailure, defaultApiKeyEnv, isKeylessSdk, OWN_SIGN_IN_PROVIDER, usesOwnSignIn } from "../llm/credentials.ts";
 import { AGY_ACCOUNT_REFRESH_MS, AGY_OTHER_ACCOUNTS_REFRESH_MS, refreshAgyAccounts } from "../llm/agy_account.ts";
 import { credentialStanding, forgetCredentialStanding, noteCredentialStanding } from "../llm/credential_standing.ts";
 import { cachePath, discoverAnthropic, discoverGemini, discoverOpenAiCompatible, describeDiscoveryError, readCacheSync, type DiscoveryResult } from "../llm/discovery.ts";
+import { isHarness } from "../llm/harness.ts";
 import { fetchNanoGptSubscription } from "../llm/nanogpt_subscription.ts";
 import { isNanoGptProvider } from "../llm/providers/nanogpt_config.ts";
 import { defaultBaseUrl } from "../llm/request.ts";
@@ -74,7 +76,7 @@ function presetOf(name: string) {
   return {
     sdk,
     baseUrl: fields.baseUrl ?? defaultBaseUrl(name),
-    apiKeyEnv: isKeylessSdk(sdk) || usesOwnSignIn(sdk) ? undefined : fields.apiKeyEnv ?? defaultApiKeyEnv(name),
+    apiKeyEnv: isKeylessSdk(sdk) || usesOwnSignIn(sdk) ? undefined : defaultApiKeyEnv(name),
   };
 }
 
@@ -132,8 +134,7 @@ interface KeyView {
 
 function keysOf(name: string, entry: ProviderEntry): KeyView[] {
   if (entry.keys.length > 0) return entry.keys.map((key) => ({ key }));
-  const apiKeyEnv = hardcodedProviderDefaults(name).fields.apiKeyEnv ?? defaultApiKeyEnv(name);
-  return [{ key: { name: "default", apiKeyEnv, stored: false, enabled: true, warnOnFallback: false } }];
+  return [{ key: { name: "default", apiKeyEnv: defaultApiKeyEnv(name), stored: false, enabled: true, warnOnFallback: false } }];
 }
 
 function secretOf(ctx: ProviderAdminContext, provider: string, key: ProviderKeyEntry): string | undefined {
@@ -246,6 +247,7 @@ export function providerStatus(ctx: ProviderAdminContext, name: string, entry: P
     ignore_models: [...entry.ignoreModels],
     subscription: entry.subscription,
     no_auth: entry.noAuth,
+    ...(isHarness(sdk) ? { shore_bash: entry.shoreBash } : {}),
     selection: isKeylessSdk(sdk) || usesOwnSignIn(sdk) ? "manual" : "order",
     pinned: entry.pin ?? null,
     credential_kind: isKeylessSdk(sdk) ? "login" : entry.noAuth ? "none" : "api_key",
@@ -381,6 +383,10 @@ export function updateProvider(ctx: ProviderAdminContext, args: OperationInput<"
     set("ignore_models", `[${patterns.map(toml).join(", ")}]`, patterns.length === 0 ? "no models ignored" : `ignoring ${patterns.join(", ")}`);
   }
   if (args.subscription !== undefined) set("subscription", String(args.subscription), args.subscription ? "billed as a subscription" : "billed per call");
+  if (args.shore_bash !== undefined) {
+    if (!isHarness(sdkOf(name, entry))) throw invalidRequest(`${name} always uses Shore's bash; shore_bash is not applicable`);
+    set("shore_bash", String(args.shore_bash), args.shore_bash ? "using Shore's bash" : "using its own bash");
+  }
   if (args.no_auth !== undefined) {
     if (usesOwnSignIn(sdkOf(name, entry))) throw invalidRequest(`${name} uses ${sdkOf(name, entry)}'s own sign-in; no_auth is not applicable`);
     if (args.no_auth && isKeylessSdk(sdkOf(name, entry))) throw invalidRequest(`${name} uses account login; no_auth is not applicable`);
@@ -445,6 +451,9 @@ export function providerUsers(ctx: ProviderAdminContext, name: string): string[]
       }
     } catch {
       users.push(`${character}'s model preferences (unreadable)`);
+    }
+    for (const project of readProjects(global.dirs.data, character).projects) {
+      if (project.archived === undefined && uses(own, project.chat_model)) users.push(`${character}'s project ${project.name} (${String(project.chat_model)})`);
     }
     for (const thread of ctx.threads?.listThreads(character) ?? []) {
       if (thread.archived === undefined && uses(own, thread.chat_model)) users.push(`${character}'s thread ${thread.id} (${String(thread.chat_model)})`);
@@ -598,6 +607,14 @@ export async function checkKey(provider: string, entry: ProviderEntry, secret: s
   return fromDiscovery(provider, models, (list) => list.length);
 }
 
+async function checkedKey(ctx: ProviderAdminContext, name: string, entry: ProviderEntry, secret: string, to: "save" | "replace"): Promise<Check> {
+  const check = await checkKey(name, entry, secret, ctx.fetchImpl);
+  const kept = `key not ${to}d. Pass --no-check to ${to} without validating.`;
+  if (check.standing === "invalid" || check.standing === "over_quota") throw invalidRequest(`${name} ${check.detail}; ${kept}`);
+  if (!check.conclusive && check.detail.startsWith("check failed")) throw invalidRequest(`${check.detail}; ${kept}`);
+  return check;
+}
+
 function cleanSecret(raw: string): string {
   const secret = raw.trim();
   if (secret === "") throw invalidRequest("API key cannot be empty");
@@ -633,9 +650,7 @@ export async function addCredential(ctx: ProviderAdminContext, args: OperationIn
   const value = secret ?? process.env[env ?? ""]?.trim();
   let check: Check | undefined;
   if (args.no_check !== true && value !== undefined && value !== "") {
-    check = await checkKey(name, entry, value, ctx.fetchImpl);
-    if (check.standing === "invalid" || check.standing === "over_quota") throw invalidRequest(`${name} ${check.detail}; key not saved. Pass --no-check to save without validating.`);
-    if (!check.conclusive && check.detail.startsWith("check failed")) throw invalidRequest(`${check.detail}; key not saved. Pass --no-check to save without validating.`);
+    check = await checkedKey(ctx, name, entry, value, "save");
   }
   const store = secretStoreFor(ctx.config.config.dirs.data);
   const file = providerFile(ctx.config, name);
@@ -699,10 +714,7 @@ export async function updateCredential(ctx: ProviderAdminContext, args: Operatio
   if (args.secret !== undefined) {
     if (!key.stored) throw invalidRequest(`"${key.name}" uses environment variable ${key.apiKeyEnv}; update it in the daemon environment, or remove this entry and add a stored key`);
     replacement = cleanSecret(args.secret);
-    if (args.no_check !== true) {
-      check = await checkKey(name, entry, replacement, ctx.fetchImpl);
-      if (check.standing === "invalid" || check.standing === "over_quota") throw invalidRequest(`${name} ${check.detail}; key not replaced. Pass --no-check to replace without validating.`);
-    }
+    if (args.no_check !== true) check = await checkedKey(ctx, name, entry, replacement, "replace");
     said.push(`key replaced (${String(lastFour(replacement))}) · ${described(check)}`);
   }
   if (said.length === 0) throw invalidRequest("No changes specified");

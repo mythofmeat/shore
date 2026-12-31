@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { mkdtemp } from "node:fs/promises";
 
+import { THREAD_PROMPT_PARTS } from "../src/config/app.ts";
 import { writeReminders, type ReminderRecord } from "../src/engine/reminders.ts";
 import { serializeMessages } from "../src/engine/message_store.ts";
-import { isOverview, OVERVIEW_REMINDERS, OVERVIEW_THREADS, overviewOf, renderOverview, type Overview } from "../src/engine/overview.ts";
+import { isOverview, OVERVIEW_REMINDERS, OVERVIEW_THREADS, overviewOf, renderOverviewPart, type Overview } from "../src/engine/overview.ts";
 import { writeProjects, type ProjectRecord } from "../src/engine/projects.ts";
 import { writeThreadsIndex, type ThreadRecord } from "../src/engine/threads.ts";
 import type { Message } from "../src/engine/types.ts";
@@ -118,54 +119,37 @@ describe("the overview of a character's threads, projects and reminders", () => 
 
 describe("the overview as the character reads it", () => {
   const empty: Overview = { written: "2026-11-18T14:30:00.000Z", here: { id: "lamp" }, pinned: [], projects: [], threads: [], more_threads: 0, reminders: [], more_reminders: 0 };
-  const render = (overview: Overview) => renderOverview(new Texts(), overview, "Mara", "UTC") ?? "";
+  const render = (overview: Overview) => THREAD_PROMPT_PARTS.flatMap((part) => renderOverviewPart(new Texts(), part, overview, "Mara", "UTC") ?? []).join("\n\n");
 
-  test("says where the character is, when it was written, each section that has something in it, and how to change them", async () => {
+  test("says where the character is, and gives each list that has something in it, with when it was read", async () => {
     const data = await world(garden(), projects(), reminders());
     writeConversation(conversationOf(data, "ada", "a"), serializeMessages([said]));
-    expect(render(await overviewOf(data, "ada", "main", NOW))).toBe(`Current thread: "Main" (main) in project "Garden".
-Overview generated Wednesday 2026-11-18 · 2:30 PM (refreshed on thread start, after an idle period, and after compaction).
+    expect(render(await overviewOf(data, "ada", "main", NOW))).toBe(`This thread is "Main" (main), in the project "Garden".
 
-Pinned threads:
+Threads Mara pinned, as of Wednesday 2026-11-18 · 2:30 PM:
 - "d", last Friday 2026-10-02 · 12:00 AM
 - "c", in Garden, last Monday 2026-10-05 · 12:00 AM
 
-Projects:
+Latest threads outside projects, as of Wednesday 2026-11-18 · 2:30 PM:
+- "a", last Thursday 2026-10-08 · 12:00 PM
+- "Bee" (b), last Saturday 2026-10-03 · 12:00 AM
+
+Projects, as of Wednesday 2026-11-18 · 2:30 PM:
 - Empty: 0 threads
 - Lawn (folder Outside): 1 thread, newest "Mow", Tuesday 2026-10-06 · 12:00 AM
 - Garden: 3 threads, newest "c", Monday 2026-10-05 · 12:00 AM
 - Bare: 0 threads
 
-Recent threads:
-- "a", last Thursday 2026-10-08 · 12:00 PM
-- "Bee" (b), last Saturday 2026-10-03 · 12:00 AM
-
-Reminders:
+Your reminders, as of Wednesday 2026-11-18 · 2:30 PM:
 - #1 Thursday 2026-11-19 · 9:00 AM: ${"x".repeat(89)}…
 - #3 Thursday 2026-11-19 · 9:00 AM: Same time
-- #2 Friday 2026-11-20 · 9:00 AM, every 1d, Garden: Water the plants
-
-All message history across threads is in the SQLite database at \`$SHORE_CHAT_LOGS\`.
-
-Commands:
-  shore self thread new [--project P] "message"
-  shore self reminder add WHEN [--project P] [--every E] [--check CMD] "note"
-  shore self reminder edit ID [--when W] [--note N] [--every E | --no-every] [--check CMD | --no-check]
-  shore self reminder list | shore self reminder cancel ID
-  shore self project new NAME [--folder F] | shore self project edit NAME | shore self project list
-
-Project threads appear on the project page; other threads appear in Mara's main thread list.
-When a reminder comes due, you wake in a new thread (in its project, if it has one). Replies mark it unread for Mara; an empty wake stays hidden unless Mara looks for it.`);
+- #2 Friday 2026-11-20 · 9:00 AM, every 1d, Garden: Water the plants`);
   });
 
   test("leaves out each section with nothing in it, and names a thread without a label by its id", () => {
     const text = render(empty);
-    expect(text.split("\n").slice(0, 2)).toEqual([
-      "Current thread: \"lamp\".",
-      "Overview generated Wednesday 2026-11-18 · 2:30 PM (refreshed on thread start, after an idle period, and after compaction).",
-    ]);
-    expect(["Pinned threads:", "Projects:", "Recent threads:", "Reminders:"].map((heading) => text.includes(`\n${heading}\n`))).toEqual([false, false, false, false]);
-    expect(render({ ...empty, here: { id: "lamp", project: { id: "garden", name: "Garden", files: [] } } }).split("\n")[0]).toBe("Current thread: \"lamp\" in project \"Garden\".");
+    expect(text).toBe("This thread is \"lamp\".");
+    expect(render({ ...empty, here: { id: "lamp", project: { id: "garden", name: "Garden", files: [] } } })).toBe("This thread is \"lamp\", in the project \"Garden\".");
   });
 
   test("counts what it left out, cuts a long note to one line of ninety characters, and shows a time it can't read as no time", () => {
@@ -180,9 +164,9 @@ When a reminder comes due, you wake in a new thread (in its project, if it has o
       ],
       more_reminders: 1,
     });
-    expect(text).toContain("\nRecent threads:\n- \"a\"\n- \"b\"\n- and 3 more\n");
-    expect(text).toContain("\nProjects:\n- Plans: 1 thread, newest \"n\"\n");
-    expect(text).toContain(`\nReminders:\n- #1 Thursday 2026-11-19 · 9:00 AM: ${"a".repeat(88)}…\n- #2 Thursday 2026-11-19 · 9:00 AM: ${"y".repeat(90)}\n- #3 Thursday 2026-11-19 · 9:00 AM: ${"🌱".repeat(89)}…\n- and 1 more\n`);
+    expect(text).toContain("\nLatest threads outside projects, as of Wednesday 2026-11-18 · 2:30 PM:\n- \"a\"\n- \"b\"\n- and 3 more\n");
+    expect(text).toContain("\nProjects, as of Wednesday 2026-11-18 · 2:30 PM:\n- Plans: 1 thread, newest \"n\"\n");
+    expect(text).toContain(`\nYour reminders, as of Wednesday 2026-11-18 · 2:30 PM:\n- #1 Thursday 2026-11-19 · 9:00 AM: ${"a".repeat(88)}…\n- #2 Thursday 2026-11-19 · 9:00 AM: ${"y".repeat(90)}\n- #3 Thursday 2026-11-19 · 9:00 AM: ${"🌱".repeat(89)}…\n- and 1 more`);
   });
 
   test("says under a reminder when its check last failed and why, on one line of ninety characters, and nothing under one whose check works", async () => {
@@ -199,7 +183,6 @@ When a reminder comes due, you wake in a new thread (in its project, if it has o
       "- #2 Thursday 2026-11-19 · 10:00 AM, every 1d: Index",
       `  Check failed Wednesday 2026-11-18 · 10:00 AM: ${"z".repeat(89)}…`,
       "- #3 Thursday 2026-11-19 · 11:00 AM, every 1d: Beans",
-      "",
     ].join("\n"));
   });
 
@@ -209,11 +192,12 @@ When a reminder comes due, you wake in a new thread (in its project, if it has o
     ]);
     const overview = await overviewOf(data, "ada", "main", NOW);
     expect(overview.reminders).toEqual([{ id: 1, at: "2026-11-19T09:00:00.000Z", note: "Beans", wake_failed: { at: "2026-11-18T14:10:00.000Z", text: "no\n internet" } }]);
-    expect(render(overview)).toContain("- #1 Thursday 2026-11-19 · 9:00 AM: Beans\n  Came due, but waking you failed Wednesday 2026-11-18 · 2:10 PM, and is tried again at the time above: no internet\n");
+    expect(render(overview)).toContain("- #1 Thursday 2026-11-19 · 9:00 AM: Beans\n  Came due, but waking you failed Wednesday 2026-11-18 · 2:10 PM, and is tried again at the time above: no internet");
   });
 
-  test("is nothing when its text is switched off", () => {
-    expect(renderOverview(Texts.from({ overview: null }), empty, "Mara", "UTC")).toBeUndefined();
+  test("is nothing for a list with nothing in it, or a part whose text is switched off", () => {
+    const part = (name: (typeof THREAD_PROMPT_PARTS)[number], texts = new Texts()) => renderOverviewPart(texts, name, empty, "Mara", "UTC");
+    expect([part("pinned_threads"), part("project_list"), part("reminders", Texts.from({ reminders: null }))]).toEqual([undefined, undefined, undefined]);
   });
 });
 

@@ -33,6 +33,11 @@ describe("a stream that fails", () => {
     });
   });
 
+  test("that a provider refused reads as what the provider said", () => {
+    const refusal = Object.assign(new Error("Overloaded (path: /v1/messages, type: overloaded_error)"), { error: { type: "error", error: { type: "overloaded_error", message: "Overloaded" } } });
+    expect(streamErrorEvent(refusal, USAGE, 0, 0, () => 10).message).toBe("Overloaded");
+  });
+
   test("carries the wait the provider asked for", () => {
     const refusal = Object.assign(new Error("slow down"), { headers: { "retry-after": "2" } });
     expect(streamErrorEvent(refusal, USAGE, 0, 0, () => 10)).toMatchObject({ message: "slow down", retry_after_ms: 2000 });

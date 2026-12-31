@@ -146,7 +146,7 @@ export function defaultApiKeyEnv(providerKey: string): string {
     case "openrouter":
       return "OPENROUTER_API_KEY";
     case "zhipuai":
-      return "ZHIPUAI_API_KEY";
+      return "ZAI_API_KEY";
     case "deepseek":
       return "DEEPSEEK_API_KEY";
     case "moonshot":
@@ -200,8 +200,7 @@ export function resolveKeyCandidates(
     if (entry.no_auth === true) return [NO_AUTH_CANDIDATE];
     const enabled = entry.keys.filter((k) => k.enabled);
     const pinned = entry.pin === undefined ? undefined : enabled.find((k) => k.name === entry.pin);
-    const candidates = (pinned === undefined ? enabled : [pinned]).map((k) => candidateOf(providerKey, k));
-    if (candidates.length > 0) return candidates;
+    if (entry.keys.length > 0) return (pinned === undefined ? enabled : [pinned]).map((k) => candidateOf(providerKey, k));
   }
 
   return [

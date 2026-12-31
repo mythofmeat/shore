@@ -3,14 +3,14 @@ import fish from "./completions/fish.txt" with { type: "text" };
 import zsh from "./completions/zsh.txt" with { type: "text" };
 
 import { chosenAddress } from "./address.ts";
-import { Connection, type Fetch } from "./connection.ts";
+import type { Connection, Fetch } from "./connection.ts";
 import type { OperationInput } from "../operations/types.ts";
 import type { CallLogResult, GroupedUsageRow, RunToolResult, ToolAccessResult, ConfigSchemaResult, ConversationPage, ModelSettingsResult, ProviderListing, ProviderPresetListing } from "../protocol/operations.ts";
 import { textLines } from "./drawing.ts";
 import { field, isRecord, listed } from "./fields.ts";
 import { modelsByProvider } from "./models.ts";
+import { openChosen } from "./session.ts";
 import { leafOf, optional, optionsIn, subcommand, type ArgSpec, type CommandSpec, type Completes, type OptionSpec, type Path } from "./spec.ts";
-import { readActiveCharacter, readActiveThread } from "./state.ts";
 import { turns } from "./transcript.ts";
 import type { Terminal } from "./terminal.ts";
 
@@ -119,9 +119,7 @@ export function daemonLookup(terminal: Terminal, fetcher: Fetch = fetch): Lookup
   let opened: Promise<{ connection: Connection; characters: Candidate[] }> | undefined;
   const open = (given: ReadonlyMap<string, string>): Promise<{ connection: Connection; characters: Candidate[] }> => {
     const named = (option: string, variable: string): string | undefined => given.get(option) ?? (terminal.env[variable] === "" ? undefined : terminal.env[variable]);
-    const character = named("character", "SHORE_CHARACTER") ?? readActiveCharacter(terminal.env);
-    const thread = named("thread", "SHORE_THREAD") ?? (character === undefined ? undefined : readActiveThread(terminal.env, character));
-    opened ??= Connection.open(chosenAddress(named("addr", "SHORE_ADDR"), terminal), terminal, character, thread, bounded)
+    opened ??= openChosen(chosenAddress(named("addr", "SHORE_ADDR"), terminal), terminal, { character: named("character", "SHORE_CHARACTER"), thread: named("thread", "SHORE_THREAD") }, bounded)
       .then(({ connection, hello }) => ({ connection, characters: hello.characters.map((served) => ({ value: served.name })) }));
     return opened;
   };

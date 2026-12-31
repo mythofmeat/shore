@@ -185,7 +185,7 @@ test("a grouping by a dimension the ledger doesn't know is refused, naming the o
   const { path } = ledgerWith();
   const refusal = await rejectionOf(report(path, { group_by: "colour" }));
   expect(refusal).toBeInstanceOf(UsageArgumentError);
-  expect(refusal).toHaveProperty("message", "unknown usage dimension 'colour' (expected one of model, provider, call_type, kind, api_key, cost_source)");
+  expect(refusal).toHaveProperty("message", "unknown usage dimension 'colour' (expected one of model, provider, call_type, kind, api_key, cost_source, reminder)");
 });
 
 test("a ledger that can't be opened is named in the error", async () => {
@@ -209,7 +209,7 @@ test("an export lists the period's calls as tab-separated rows, or as CSV with a
   expect(csvLines[1]?.startsWith("2026-03-18T11:00:00.000Z,\"Ada, \"\"the\"\" Countess\",deepseek,default,deepseek-chat,message,1000,100,")).toBe(true);
 });
 
-test("anomalies reach back a week when no period is asked, and otherwise cover the period asked", async () => {
+test("anomalies reach back a week when no period is asked, whatever the budgets, and otherwise cover the period asked, today too, and the report says which", async () => {
   const { path } = ledgerWith([
     { at: NOON - 10 * DAY, anomaly: "unexpected_write", write: 500 },
     { at: NOON - 3 * DAY, character: "nova", model: "deepseek-reasoner", type: "wake", anomaly: "prefix_changed", read: 20, write: 900 },
@@ -217,14 +217,19 @@ test("anomalies reach back a week when no period is asked, and otherwise cover t
     { at: NOON - HOUR },
   ]);
   const recent = { ts: new Date(NOON - HOUR).toISOString(), character: "ada", model: "deepseek-chat", call_type: "message", anomaly: "unexpected_write", cache_read_tokens: 10, cache_write_tokens: 300 };
-  expect(await report(path, { anomalies: true })).toEqual({
+  const week: UsageResult = {
     mode: "anomalies",
+    period: "7d",
     anomalies: [
       recent,
       { ts: new Date(NOON - 3 * DAY).toISOString(), character: "nova", model: "deepseek-reasoner", call_type: "wake", anomaly: "prefix_changed", cache_read_tokens: 20, cache_write_tokens: 900 },
     ],
-  });
-  expect(await report(path, { anomalies: true, last: "4h" })).toEqual({ mode: "anomalies", anomalies: [recent] });
+  };
+  expect(await report(path, { anomalies: true })).toEqual(week);
+  expect(await report(path, { anomalies: true }, { timezone: "utc", budgets: [{ name: "daily", period: "day", cost_usd: 10 }] })).toEqual(week);
+  for (const last of ["4h", "today"]) expect(await report(path, { anomalies: true, last })).toEqual({ mode: "anomalies", period: last, anomalies: [recent] });
+  const all = await report(path, { anomalies: true, last: "all" });
+  expect(all.mode === "anomalies" ? [all.period, all.anomalies.length] : all).toEqual(["all", 3]);
 });
 
 test("a character's Anthropic cache counts as warm for just under an hour after its last read", async () => {

@@ -23,7 +23,7 @@ export function useContextUse(state: ChromeSnapshot, wanted = true): ThreadConte
     if (!wanted || busy || state.status !== "ready" || state.character === null) return;
     workspace.actions.run("context_use", {}).then(setUse, () => {});
   }, [wanted, busy, state.status, state.character, state.thread, lastActive, segment, state.handover]);
-  return use?.thread === state.thread ? use : undefined;
+  return wanted && use?.thread === state.thread ? use : undefined;
 }
 
 function Bar({ percent }: { percent: number }) {

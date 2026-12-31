@@ -10,6 +10,7 @@ import type { StreamResult } from "../src/llm/stream.ts";
 import { shoreLog } from "../src/log.ts";
 import type { NotificationService } from "../src/notifications.ts";
 import type { ServerMessage } from "../src/protocol/server.ts";
+import { shownPicturePath } from "../src/storage/sent_pictures.ts";
 import { CharacterWorkspace } from "../src/tools/character_workspace.ts";
 import { transparentPng } from "./support/test_images.ts";
 import { testTmp } from "./support/tmp.ts";
@@ -19,15 +20,19 @@ const NOW = "2026-12-02T10:00:00.000Z";
 class Thread {
   readonly thread = "main";
   readonly kept: Message[] = [];
-  readonly replaced: Message[][] = [];
+  readonly replaced: { from?: string; messages: Message[] }[] = [];
 
   appendMessage(message: Message): Promise<void> {
     this.kept.push(structuredClone(message));
     return Promise.resolve();
   }
   replaceAfterLastUserTurn(messages: Message[]): Promise<number> {
-    this.replaced.push(structuredClone(messages));
+    this.replaced.push({ messages: structuredClone(messages) });
     return Promise.resolve(messages.length);
+  }
+  replaceFrom(from: string, messages: Message[]): Promise<void> {
+    this.replaced.push({ from, messages: structuredClone(messages) });
+    return Promise.resolve();
   }
   currentRevision(): number {
     return 7;
@@ -58,7 +63,7 @@ function world(checks: { usage?: () => Promise<UsageBudgetWarningEvent[]>; plan?
     },
     notifier: {
       notify: (...args: unknown[]) => { notified.push(args); },
-      notifyMessageComplete: (...args: unknown[]) => { completed.push(args); },
+      notifyUnread: (...args: unknown[]) => { completed.push(args); },
     } as unknown as NotificationService,
     newlyCrossedUsageBudgetWarnings: checks.usage ?? (async () => []),
     newlyCrossedPlanLimitWarnings: checks.plan ?? (async () => []),
@@ -88,7 +93,6 @@ function params(overrides: Partial<PersistParams> = {}): PersistParams {
     request: { model: "claude-asked", messages: [{ role: "user", content: [{ type: "text", text: "Leave me a note" }] }] },
     keepaliveIntervalMs: undefined,
     toolIntermediateMessages: [],
-    wallClockMs: 10,
     ...overrides,
   };
 }
@@ -169,31 +173,47 @@ describe("a reply that is kept", () => {
     expect(events.flatMap((event) => event.type === "new_message" ? [[event.msg_id, event.images]] : [])).toEqual([["m_reply_1", [shown]]]);
   });
 
-  test("asked for again replaces what came after the user's message and is announced at the revision it made", async () => {
-    const thread = new Thread();
-    const { ctx, events } = world();
-    await persistAndNotify(ctx, thread, params({ replaceGeneratedTail: true }));
-    expect(thread.replaced.map((messages) => messages.map((message) => message.msg_id))).toEqual([["m_reply_1"]]);
-    expect(thread.kept).toEqual([]);
-    expect(events.flatMap((event) => event.type === "new_message" ? [[event.msg_id, event.revision, event.origin]] : [])).toEqual([["m_reply_1", 7, "assistant_reply"]]);
+  test("asked for again replaces the reply to the user's message, one with rounds already kept replaces only those, and each is announced at the revision it made", async () => {
+    const replacing = async (over: Partial<PersistParams>) => {
+      const thread = new Thread();
+      const { ctx, events } = world();
+      await persistAndNotify(ctx, thread, params(over));
+      expect(thread.kept).toEqual([]);
+      expect(events.flatMap((event) => event.type === "new_message" ? [[event.msg_id, event.revision, event.origin]] : [])).toEqual([["m_reply_1", 7, "assistant_reply"]]);
+      return thread.replaced.map(({ from, messages }) => [from, messages.map((message) => message.msg_id)]);
+    };
+    expect(await replacing({ regenAlt: { alternatives: [] } })).toEqual([[undefined, ["m_reply_1"]]]);
+    expect(await replacing({ keptFrom: "m_round" })).toEqual([["m_round", ["m_reply_1"]]]);
+    expect(await replacing({ regenAlt: { alternatives: [] }, keptFrom: "m_round" })).toEqual([[undefined, ["m_reply_1"]]]);
   });
 
-  test("whose last round holds what a tool returned shows that too, in the event and the notification", async () => {
+  test("whose last round holds what a tool returned shows that too in the event, and the notification has only what the character said", async () => {
     const { ctx, events, completed } = world();
     await persistAndNotify(ctx, new Thread(), params({
       result: result("claude-answered", [{ type: "text", text: "Here you go." }, { type: "tool_result", tool_use_id: "tool_read", content: "the file says hi" }]),
     }));
     expect(events.flatMap((event) => event.type === "new_message" ? [event.content] : [])).toEqual(["Here you go.\nthe file says hi"]);
-    expect(completed.map((args) => [args[0], args[2]])).toEqual([["ada", "Here you go.\nthe file says hi"]]);
+    expect(completed).toEqual([[["message_complete"], { character: "ada", thread: "main", body: "Here you go." }]]);
   });
 
-  test("that came back empty keeps nothing and tells the notification nothing", async () => {
+  test("is notified of by what the character said last, before a tool call when it said nothing after", async () => {
+    const speaking: Message = { ...call, content_blocks: [{ type: "text", text: "Let me look." }, ...call.content_blocks] };
+    const body = async (last: ContentBlock[]) => {
+      const { ctx, completed } = world();
+      await persistAndNotify(ctx, new Thread(), params({ toolIntermediateMessages: [speaking, answer], result: result("claude-answered", last) }));
+      return completed.map((args) => (args[1] as { body: string }).body);
+    };
+    expect(await body([{ type: "text", text: "It says hi." }])).toEqual(["It says hi."]);
+    expect(await body([{ type: "text", text: "  " }])).toEqual(["Let me look."]);
+  });
+
+  test("that came back empty keeps nothing and has no words to notify with", async () => {
     expect(completedResponseMessages(result("claude-answered", []))).toEqual([]);
     const thread = new Thread();
     const { ctx, completed } = world();
     await persistAndNotify(ctx, thread, params({ result: result("claude-answered", []) }));
     expect(thread.kept).toEqual([]);
-    expect(completed.map((args) => args[2])).toEqual([""]);
+    expect(completed.map((args) => args[1])).toEqual([{ character: "ada", thread: "main", body: "" }]);
   });
 
   test("that was cut off before it said anything is kept for the call it was writing, which isn't kept for the cache", async () => {
@@ -225,7 +245,9 @@ describe("a reply that is kept", () => {
       pictures: { workspace: new CharacterWorkspace(dir), dir: sent },
     }));
     expect(thread.kept.map((message) => message.images.map((image) => image.name))).toEqual([[], [], ["lamp.png"]]);
-    expect(completed.map((args) => [args[2], (args[4] as { name?: string } | undefined)?.name])).toEqual([["The lamp: [picture: lamp.png]", "lamp.png"]]);
+    const lamp = thread.kept.at(-1)?.images[0]?.path ?? "";
+    expect(lamp).toStartWith(sent);
+    expect(completed.map((args) => args[1])).toEqual([{ character: "ada", thread: "main", body: "The lamp: [picture: lamp.png]", picture: shownPicturePath(lamp) }]);
   });
 });
 

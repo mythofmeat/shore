@@ -5,7 +5,7 @@ import { mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
 
 import { CallStore, ZERO_USAGE } from "../src/call_store.ts";
-import { purge, type PurgeContext } from "../src/commands/purge.ts";
+import { purge as purgeNow, type PurgeContext } from "../src/commands/purge.ts";
 import { onPurge } from "../src/commands/purge_listeners.ts";
 import type { ConversationEngine } from "../src/engine/conversation.ts";
 import { HISTORY_DB_FILE, HistoryStore } from "../src/engine/history_store.ts";
@@ -23,6 +23,13 @@ import { rejectionOf } from "./support/outcome.ts";
 import { testTmp } from "./support/tmp.ts";
 
 afterEach(closeStorageConnections);
+
+async function purge(ctx: PurgeContext, args: Parameters<typeof purgeNow>[1]): ReturnType<typeof purgeNow> {
+  const foreseen = await purgeNow(ctx, { ...args, dry_run: true });
+  const result = await purgeNow(ctx, args);
+  expect(foreseen, "a dry run says beforehand what the purge then does").toStrictEqual({ dry_run: true, ...result });
+  return result;
+}
 
 const minute = (n: number): string => new Date(Date.UTC(2026, 11, 9, 12, n)).toISOString();
 const words = (text: string): ContentBlock[] => [{ type: "text", text }];
@@ -148,7 +155,7 @@ test("a reply goes with its sessions, their stored transcripts and Claude Code's
   const stop = onPurge((character) => told.push(character));
   const closed = spyOn(HistoryStore.prototype, "close");
   const result = await purge(w.ctx(main, [main, garden]), { refs: "r2b" });
-  const closes = closed.mock.calls.length;
+  const closes = closed.mock.calls.length / 2;
   closed.mockRestore();
   stop();
   expect([closes, garden.removed]).toEqual([1, [["g2"]]]);
@@ -220,6 +227,19 @@ test("a whole segment is emptied and kept out of search, and a rollback takes ev
   read.close();
   expect(garden.engine.messages().map((message) => message.msg_id)).toEqual(["g1", "g2"]);
   expect(withStorage(w.data, (db) => db.query("SELECT thread, attempt FROM reply_marks ORDER BY id").all())).toEqual([{ thread: "garden", attempt: "at_p2" }]);
+});
+
+test("a rollback takes what was said since in an archived thread too, and leaves what it said before", async () => {
+  const w = await world();
+  const store = HistoryStore.open(join(w.data, HISTORY_DB_FILE));
+  store.putSegment("ada/taxes", 0, { file: "0", compacted_at: minute(50) }, [user("t1", 10, "receipts"), reply("t2", 11, "filed"), user("t3", 30, "and these"), reply("t4", 31, "filed too")]);
+  store.close();
+  const main = fake("main", [user("u1", 20, "hello"), reply("r1", 21, "hi")], w.data);
+  const rolled = await purge(w.ctx(main, [main], { archived: ["taxes"] }), { since: minute(30) });
+  expect(rolled.threads).toEqual([{ thread: "taxes", deleted: ["t3", "t4"], segment: 0 }]);
+  const read = HistoryStore.open(join(w.data, HISTORY_DB_FILE));
+  expect(read.readSegment("ada/taxes", 0).map((message) => message.msg_id)).toEqual(["t1", "t2"]);
+  read.close();
 });
 
 test("a purge names the handovers written since the earliest it took in each thread, a segment it thins keeps its own, and one it empties loses it", async () => {
@@ -309,7 +329,11 @@ test("a sent picture goes with a purged reply or its other takes unless somethin
   const store = HistoryStore.open(join(w.data, HISTORY_DB_FILE));
   store.putSegment("ada", 0, { file: "0", compacted_at: minute(0) }, [user("o1", 0, "old"), { ...reply("o2", 1, "older"), images: [inSegment] }]);
   store.close();
-  withStorage(w.data, (db) => db.query("INSERT INTO conversation_lines VALUES ('ada', 'garden', 0, ?1)").run(pack(JSON.stringify({ images: [inThread] }))));
+  withStorage(w.data, (db) => {
+    const line = db.query("INSERT INTO conversation_lines VALUES ('ada', 'garden', ?1, ?2)");
+    line.run(0, pack(JSON.stringify({ images: [inThread] })));
+    line.run(1, pack(JSON.stringify({ msg_id: "g2", images: [only] })));
+  });
   const take = { content: "other", images: [otherTake], content_blocks: words("other"), timestamp: minute(3), attempt: "at_alt" };
   const main = fake("main", [user("u1", 2, "draw"), { ...reply("r1", 3, "here", "at_1"), images: [only, inSegment, inThread, { path: elsewhere }, noCopy, gone], alternatives: [take] }], w.data);
   const garden = fake("garden", [user("g1", 0, "seeds"), reply("g2", 4, "posted by the other take")], w.data);
@@ -319,6 +343,17 @@ test("a sent picture goes with a purged reply or its other takes unless somethin
   const files = (ref: ImageRef): boolean[] => [existsSync(ref.path), existsSync(join(sent, "display", `${ref.path.slice(-68, -4)}.webp`))];
   expect([only, inSegment, inThread, otherTake, noCopy].map(files)).toEqual([[false, false], [true, true], [true, true], [false, false], [false, false]]);
   expect([existsSync(elsewhere), garden.engine.messages().map((message) => message.msg_id)]).toEqual([true, ["g1"]]);
+});
+
+test("what a reply posted in another thread is counted once when both are taken, and one posted in a thread that is gone is passed over", async () => {
+  const w = await world();
+  const main = fake("main", [user("u1", 0, "hello"), reply("r1", 1, "hi", "at_1")], w.data);
+  const garden = fake("garden", [user("g1", 0, "seeds"), reply("g2", 2, "posted by the reply")], w.data);
+  for (const [thread, posted] of [["garden", "g2"], ["shed", "s1"]] as const) noteFootprint(w.data, { character: "ada", thread: "main", turn: "at_1" }, "message", messageFootprint(thread, posted), minute(2));
+  const warned = spyOn(shoreLog, "warn").mockImplementation(() => {});
+  const result = await purge(w.ctx(main, [main, garden]), { since: minute(0) });
+  warned.mockRestore();
+  expect([result.removed.messages, result.threads.map((each) => each.deleted)]).toEqual([4, [["u1", "r1"], ["g1", "g2"]]]);
 });
 
 test("a commit already pushed or changed since is left and listed, newest first, and a thread that can't be opened is passed over", async () => {
@@ -335,7 +370,7 @@ test("a commit already pushed or changed since is left and listed, newest first,
   const told = warned.mock.calls.map((call) => String(call[0]));
   warned.mockRestore();
   expect([result.pushed, result.moved, result.removed.commits]).toEqual([[commit("refs/remotes/origin/dev", 3), commit("refs/remotes/origin/main", 1)], [commit("refs/heads/main", 5)], 0]);
-  expect(told.filter((line) => line.includes('"broken"'))).toEqual(['shore: purge skipped thread "broken" (failed to open): Error: no thread broken']);
+  expect([...new Set(told.filter((line) => line.includes('"broken"')))]).toEqual(['shore: purge skipped thread "broken" (failed to open): Error: no thread broken']);
 });
 
 test("a thread that fails to delete fails the purge, and shore.db failing to compact afterwards only warns", async () => {
@@ -359,28 +394,61 @@ test("a thread that fails to delete fails the purge, and shore.db failing to com
   }
 });
 
-test("a dry run says what would go, copies elsewhere, what read it and the handovers since included, and takes nothing", async () => {
+test("a dry run says all that would go, what would be left and what read it, and takes nothing", async () => {
   const w = await world();
+  const sent = join(w.data, "pictures", "sent", `${"a".repeat(64)}.png`);
+  mkdirSync(join(sent, ".."), { recursive: true });
+  writeFileSync(sent, "png");
   const copy = user("u1", 0, "the spare key is under the third step");
-  const main = fake("main", [copy, reply("r1", 1, "noted", "at_1"), user("u2", 5, "later"), asked("r2", 6, "log", { ref: "u1" })], w.data);
-  const garden = fake("garden", [{ ...copy }, user("g1", 2, "seeds")], w.data);
+  const answer = { ...reply("r1", 1, "noted", "at_1"), images: [{ path: sent }] };
+  const main = fake("main", [copy, answer, user("u2", 5, "later"), asked("r2", 6, "log", { ref: "u1" }), answered("r2t", 6, "r2", "under the third step")], w.data);
+  const garden = fake("garden", [{ ...copy }, user("g1", 2, "seeds"), reply("g2", 3, "posted by the reply")], w.data);
+  withStorage(w.data, (db) => db.query("INSERT INTO conversation_lines VALUES ('ada', 'main', 0, ?1)").run(pack(JSON.stringify(answer))));
   const store = HistoryStore.open(join(w.data, HISTORY_DB_FILE));
-  store.putSegment("ada", 0, { file: "0.jsonl", compacted_at: minute(3), handover: "The key." }, [{ ...copy }, user("o1", 0, "older")]);
-  store.close();
+  store.putSegment("ada", 0, { file: "0.jsonl", compacted_at: minute(3), handover: "The key." }, [{ ...copy }, user("o1", 0, "older"), { ...answer }]);
+  store.putSegment("ada/garden", 0, { file: "0.jsonl", compacted_at: minute(4), handover: "Only the key." }, [{ ...copy }]);
+  store.putSegment("ada/garden", 1, { file: "1.jsonl", compacted_at: minute(9) }, [asked("o2", 8, "log", { ref: "u1" }), answered("o2t", 8, "o2", "under the third step")]);
+  const scope = { character: "ada", thread: "main", turn: "at_1" };
+  const pushed: TurnCommit = { repo: join(w.data, "nowhere"), ref: "refs/remotes/origin/main", from: "1".repeat(40), to: "2".repeat(40) };
+  const agyPath = join(w.data, "agy.json");
+  writeAgyStore(agyPath, { threads: { key: { sessionId: "agy", agent: "a", count: 3, chain: "c" } }, snapshots: {} });
+  noteFootprint(w.data, scope, "session", SESSION(2), minute(1));
+  noteFootprint(w.data, scope, "agy", agyTurnFootprint("key", 1), minute(1));
+  noteFootprint(w.data, scope, "message", messageFootprint("garden", "g2"), minute(3));
+  noteFootprint(w.data, scope, "commit", JSON.stringify(pushed), minute(1));
+  noteFootprint(w.data, scope, "commit", JSON.stringify({ ...pushed, ref: "refs/heads/main" }), minute(1));
+  writeBook(bookPathIn(w.data), { "ada\u0000shore.db": { version: 7, sessionId: SESSION(2), entries: [] } });
+  transcript(w, SESSION(2), 3);
+  const files = claudeFiles(w, SESSION(2));
   captured(w, "own", 1, "main", "at_1");
-  const told: string[] = [];
+  captured(w, "loose", 2, null, null);
+  const told: unknown[] = [];
   const stop = onPurge((character) => told.push(character));
-  const result = await purge(w.ctx(main, [main, garden]), { refs: "u1", dry_run: true });
-  stop();
+  const ctx = w.ctx(main, [main, garden], { agy: { path: agyPath, end: (id) => told.push(id) }, refreshIndex: async (rewritten) => { told.push(rewritten); } });
+  const kept = () => [
+    [main, garden].map((each) => each.engine.messages()), [store.readSegment("ada", 0), store.readSegment("ada/garden", 0), store.readSegment("ada/garden", 1)],
+    readBook(bookPathIn(w.data)), withStorage(w.data, (db) => db.query("SELECT count(*) FROM agent_transcripts").values()), readAgyStore(agyPath), [...files, sent].filter(existsSync),
+    callIds(w), httpIds(w), footprintsOf(w.data, { ...scope, turns: ["at_1"] }), told,
+  ];
+  const before = structuredClone(kept());
+  const result = await purgeNow(ctx, { refs: "u1", dry_run: true });
   expect(result).toStrictEqual({
     dry_run: true,
-    threads: [{ thread: "main", deleted: ["u1", "r1"], segment: null }, { thread: "garden", deleted: ["u1"], segment: null }, { thread: "main", deleted: ["u1"], segment: 0 }],
-    removed: { messages: 4, sessions: 0, transcript_entries: 0, claude_code_files: 0, captures: 0, pictures: 0, commits: 0, outputs: 0 },
-    pushed: [], moved: [], readers: [expect.objectContaining({ thread: "main", msg_id: "r2" }) as never], handovers: [{ thread: "main", segment: 0 }],
+    threads: [
+      { thread: "main", deleted: ["u1", "r1"], segment: null }, { thread: "garden", deleted: ["u1"], segment: null },
+      { thread: "main", deleted: ["u1", "r1"], segment: 0 }, { thread: "garden", deleted: ["u1"], segment: 0 },
+    ],
+    removed: { messages: 7, sessions: 2, transcript_entries: 3, claude_code_files: 3, captures: 4, pictures: 1, commits: 0, outputs: 2 },
+    pushed: [pushed], moved: [{ ...pushed, ref: "refs/heads/main" }],
+    readers: [expect.objectContaining({ thread: "main", msg_id: "r2" }) as never], handovers: [{ thread: "main", segment: 0 }],
   });
-  expect([main.removed, garden.removed, callIds(w), told]).toEqual([[], [], ["own"], []]);
-  expect((await purge(w.ctx(main, [main, garden]), { refs: "u1", dry_run: false })).threads).toHaveLength(3);
-  expect(main.engine.messages().map((message) => message.msg_id)).toEqual(["u2", "r2"]);
+  expect(kept()).toEqual(before);
+  withStorage(w.data, (db) => db.query("DELETE FROM conversation_lines").run());
+  expect(await purge(ctx, { refs: "u1" })).toEqual({ ...result, dry_run: undefined } as never);
+  stop();
+  expect(told).toEqual(["agy", ["main"], "ada"]);
+  expect([main.engine.messages().map((message) => message.msg_id), garden.engine.messages().map((message) => message.msg_id), existsSync(sent), files.filter(existsSync)]).toEqual([["u2", "r2", "r2t"], ["g1"], false, []]);
+  store.close();
 });
 
 test("what later lookups showed of it is emptied, and nothing else in those messages, the threads without one or the segments without one", async () => {

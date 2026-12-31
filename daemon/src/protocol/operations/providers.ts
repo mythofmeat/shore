@@ -90,6 +90,7 @@ export const ProviderStatus = Type.Object({
   ignore_models: Type.Array(Type.String()),
   subscription: Type.Boolean(),
   no_auth: Type.Boolean(),
+  shore_bash: Omittable(Type.Boolean()),
   selection: Ref(CredentialSelection),
   pinned: Nullable(Type.String()),
   credential_kind: Omittable(Ref(CredentialKind)),
@@ -133,6 +134,7 @@ export const UpdateProviderArgs = Type.Object({
   ignore_models: Omittable(Type.Array(Type.String())),
   subscription: Omittable(Type.Boolean()),
   no_auth: Omittable(Type.Boolean()),
+  shore_bash: Omittable(Type.Boolean()),
   setting: Omittable(Type.String()),
   value: Type.Optional(Nullable(Type.String())),
 }, { additionalProperties: false });

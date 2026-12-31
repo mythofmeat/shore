@@ -2,19 +2,20 @@ import { existsSync, readFileSync, rmSync } from "node:fs";
 import { atomicWriteSync } from "../engine/atomic.ts";
 import { join } from "node:path";
 
-import { discoverCharacters, type Env } from "../config/dirs.ts";
+import { CharacterConfigError } from "../characters.ts";
+import { discoverCharacters, MAIN_THREAD, type Env } from "../config/dirs.ts";
 import {
   ConfigError,
   loadCharacterConfig,
   loadConfig,
-  modelRefResolves,
   mainOnlyWarning,
   type LoadedConfig,
 } from "../config/loader.ts";
-import { NO_CHAT_MODELS_MESSAGE } from "../config/models.ts";
-import { findEffectiveModel } from "../config/effective_catalog.ts";
+import { NO_CHAT_MODELS_MESSAGE, type ResolvedModel } from "../config/models.ts";
+import { EffectiveCatalogError, findEffectiveModel } from "../config/effective_catalog.ts";
 import { configView } from "../config/preferences.ts";
-import { isSecretConfigPath, REDACTED, redactSecrets, serializeAppConfig, serializeConfigValue } from "../config/serialize.ts";
+import { REDACTED } from "../config/redacted.ts";
+import { isSecretConfigPath, redactSecrets, serializeAppConfig, serializeConfigValue } from "../config/serialize.ts";
 import { chatModelProfiles, defaultAppConfig, mcpBearerToken } from "../config/app.ts";
 import { configSchema, findSchemaEntry, type LiveInstances, type SchemaEntry } from "../config/schema.ts";
 import { schemaValueLiteral, SchemaValueError } from "../config/schema_value.ts";
@@ -25,13 +26,16 @@ import {
   TomlEditError,
 } from "../config/toml_edit.ts";
 import { restartRequiredChanges } from "../config/restart.ts";
-import { applyDeferredEdits, changedPromptFiles } from "../memory/deferred_edits.ts";
+import { previewThreadPrompt } from "../handler/context.ts";
+import { applyDeferredEdits } from "../memory/deferred_edits.ts";
 import { characterWorkspace } from "../tools/character_workspace.ts";
 import { ALL_TOOLS, toolEnabled } from "../tools/registry.ts";
 import { internalError, invalidRequest, notFound } from "./errors.ts";
+import { effectiveChatModel, sessionThread, type ModelsContext } from "./models.ts";
 import { credentialEntry } from "../handler/tool_context.ts";
 import { isCredentialBudget } from "../config/providers.ts";
 import { describeCandidateSource, isKeylessSdk, keyCandidatesFor, readCandidateEnv } from "../llm/credentials.ts";
+import { noEnabledKeys } from "../llm/errors.ts";
 import { formatConfigPath, parseConfigPath } from "../config/surface.ts";
 import type { OperationInput, OperationResult } from "../operations/types.ts";
 import type { ConfigSetResult, ConfigSources } from "../protocol/operations.ts";
@@ -43,7 +47,7 @@ export interface ConfigRuntime {
   notifyPromptSnapshotRefreshed(character: string): void;
 }
 
-export interface ConfigContext {
+export interface ConfigContext extends Pick<ModelsContext, "threadModel" | "projectModel"> {
   thread?: string;
   config: LoadedConfig;
   configPath: string;
@@ -92,14 +96,34 @@ export function tools(ctx: ConfigContext, mcpTools: readonly string[] = []): Ope
   return { tools: toolRows, mcp: [...mcpTools].sort(), warnings };
 }
 
+function modelNamed(ctx: ConfigContext, name: string): ResolvedModel | undefined {
+  try {
+    return findEffectiveModel(configView(ctx.config), ctx.config.dirs.cache, name, true);
+  } catch (e) {
+    if (e instanceof EffectiveCatalogError) return undefined;
+    throw e;
+  }
+}
+
+function characterWarnings(main: LoadedConfig): string[] {
+  return discoverCharacters(main.dirs.config).flatMap((name) => {
+    try {
+      const mainOnly = loadCharacterConfig(main, name, () => {})?.mainOnly;
+      return mainOnly === undefined ? [] : [mainOnlyWarning(mainOnly)];
+    } catch (e) {
+      return [new CharacterConfigError(name, e).message];
+    }
+  });
+}
+
 export function configCheck(ctx: ConfigContext, env: NodeJS.ProcessEnv = process.env): OperationResult<"config_check"> {
   const warnings: string[] = [];
   const info: string[] = [];
 
   const defaultModel = ctx.config.app.chat.model;
-  const defaultResolves =
-    defaultModel !== undefined &&
-    modelRefResolves(ctx.config.models, ctx.config.providers, defaultModel);
+  const used = defaultModel === undefined ? undefined : modelNamed(ctx, defaultModel);
+  const listed = [...ctx.config.models.chat.values()];
+  const needKeys = used === undefined || listed.some(({ qualifiedName }) => qualifiedName === used.qualifiedName) ? listed : [...listed, used];
 
   const providerCount = ctx.config.providers.size;
 
@@ -107,12 +131,12 @@ export function configCheck(ctx: ConfigContext, env: NodeJS.ProcessEnv = process
     info.push(`${ctx.config.models.chat.size} chat model(s) configured`);
   } else if (providerCount > 0) {
     info.push(`${providerCount} provider(s) configured; models come from discovery`);
-  } else if (!defaultResolves) {
+  } else if (used === undefined) {
     warnings.push(NO_CHAT_MODELS_MESSAGE);
   }
 
   if (defaultModel !== undefined) {
-    if (defaultResolves) info.push(`Default model: ${defaultModel}`);
+    if (used !== undefined) info.push(`Default model: ${defaultModel}`);
     else {
       warnings.push(`Default model "${defaultModel}" not found in catalog`);
     }
@@ -120,7 +144,7 @@ export function configCheck(ctx: ConfigContext, env: NodeJS.ProcessEnv = process
     warnings.push("No default model set. First chat model will be used.");
   }
 
-  for (const model of ctx.config.models.chat.values()) {
+  for (const model of needKeys) {
     if (isKeylessSdk(model.sdk)) continue;
     const entry = ctx.config.providers.get(model.providerKey);
     const candidates = keyCandidatesFor(model.sdk, model.providerKey, entry === undefined ? undefined : credentialEntry(entry), model.apiKeyEnv);
@@ -128,7 +152,7 @@ export function configCheck(ctx: ConfigContext, env: NodeJS.ProcessEnv = process
     const names = candidates.map((candidate) => candidate.stored === true ? describeCandidateSource(candidate) : `$${candidate.env}`).join(", ");
     warnings.push(
       candidates.length === 0
-        ? `Provider '${model.providerKey}' has no enabled keys (needed by model ${model.qualifiedName})`
+        ? `${noEnabledKeys(model.providerKey)} (needed by model ${model.qualifiedName})`
         : `API key ${names} not set (needed by model ${model.qualifiedName})`,
     );
   }
@@ -138,7 +162,7 @@ export function configCheck(ctx: ConfigContext, env: NodeJS.ProcessEnv = process
     }
   }
 
-  if (ctx.config.mainOnly !== undefined) warnings.push(mainOnlyWarning(ctx.config.mainOnly));
+  warnings.push(...characterWarnings(ctx.runtime.globalConfig?.() ?? ctx.config));
   const checked: OperationResult<"config_check"> = {
     valid: warnings.length === 0,
     warnings,
@@ -445,6 +469,18 @@ function preferredModelMask(ctx: ConfigContext, key: string): string | null {
 const loaderOptions = (ctx: ConfigContext): { env?: Env; deferEnvironment: boolean } =>
   ({ ...(ctx.env === undefined ? {} : { env: ctx.env }), deferEnvironment: true });
 
+async function editedPromptFiles(ctx: ConfigContext, fresh: LoadedConfig, character: string): Promise<string[]> {
+  const own = loadCharacterConfig(fresh, character, () => {}) ?? fresh;
+  const resolved = effectiveChatModel(own, character, sessionThread(ctx));
+  if (resolved === undefined) return [];
+  const params = { character, characterDataDir: join(ctx.config.dirs.data, character), config: own, resolved, thread: ctx.thread ?? MAIN_THREAD, refreshing: false };
+  try {
+    return [...(await previewThreadPrompt(params)).editedFiles];
+  } catch (e) {
+    throw invalidRequest(message(e));
+  }
+}
+
 export async function configReload(ctx: ConfigContext, args: OperationInput<"config_reload">): Promise<OperationResult<"config_reload">> {
   const apply = args.apply === true;
   const refreshPrompts = args.refresh_prompts === true;
@@ -467,7 +503,7 @@ export async function configReload(ctx: ConfigContext, args: OperationInput<"con
   const restart = restartRequiredChanges(ctx.runtime.globalConfig?.() ?? ctx.config, fresh);
   const character = ctx.characterName;
   const scope = character === undefined ? undefined : { character, dataDir: join(ctx.config.dirs.data, character), workspace: characterWorkspace(fresh, character) };
-  const changed = scope === undefined ? [] : await changedPromptFiles(scope.dataDir, scope.workspace, ctx.thread);
+  const changed = character === undefined ? [] : await editedPromptFiles(ctx, fresh, character);
 
   if (!apply) {
     return {

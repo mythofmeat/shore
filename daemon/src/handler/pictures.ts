@@ -1,11 +1,10 @@
-import { basename, extname } from "node:path";
+import { basename } from "node:path";
 
 import { embedsIn, type Embed } from "../engine/embeds.ts";
 import type { ContentBlock, ImageRef } from "../engine/types.ts";
-import { isSentVideo, keepSentPicture, keepSentVideo, shownPicturePath } from "../storage/sent_pictures.ts";
+import { isSentMedia, keepSentAudio, keepSentPicture, keepSentVideo, shownPicturePath } from "../storage/sent_pictures.ts";
 import type { CharacterWorkspace } from "../tools/character_workspace.ts";
-import type { PictureLookup } from "../tools/message_pictures.ts";
-import type { NotificationPicture } from "../notifications.ts";
+import type { FoundPicture, PictureLookup } from "../tools/message_pictures.ts";
 import { imageMime } from "../tools/read_image.ts";
 import { videoMime } from "../tools/video.ts";
 
@@ -50,7 +49,15 @@ async function firstFrame(path: string, sender: PictureSender, signal?: AbortSig
   }
 }
 
-async function keepBytes(path: string, bytes: Buffer, sender: PictureSender, signal?: AbortSignal): Promise<string> {
+async function keepSound(path: string, sender: PictureSender, signal?: AbortSignal): Promise<string> {
+  const { mime, data } = await sender.workspace.call("playableSound", { path, texts: sender.workspace.texts.overrides() }, signal);
+  return await keepSentAudio(sender.dir, Buffer.from(data, "base64"), mime);
+}
+
+async function keepPicture(path: string, sender: PictureSender, signal?: AbortSignal): Promise<string> {
+  const [read] = await sender.workspace.call("readFiles", { paths: [path] }, signal);
+  if (read === undefined || "error" in read) throw new Error(read?.error.message ?? sender.workspace.texts.always("picture_send_unreadable"));
+  const bytes = Buffer.from(read.data, "base64");
   const video = videoMime(bytes);
   if (video !== undefined) return await keepSentVideo(sender.dir, bytes, video, async () => await firstFrame(path, sender, signal));
   const mime = imageMime(bytes);
@@ -58,12 +65,9 @@ async function keepBytes(path: string, bytes: Buffer, sender: PictureSender, sig
   return await keepSentPicture(sender.dir, bytes, mime);
 }
 
-async function keep(embed: Embed, path: string, sender: PictureSender, signal?: AbortSignal): Promise<ImageRef> {
-  const [read] = await sender.workspace.call("readFiles", { paths: [path] }, signal);
-  if (read === undefined || "error" in read) throw new Error(read?.error.message ?? sender.workspace.texts.always("picture_send_unreadable"));
-  const bytes = Buffer.from(read.data, "base64");
+async function keep(embed: Embed, { path, sound }: FoundPicture, sender: PictureSender, signal?: AbortSignal): Promise<ImageRef> {
   return {
-    path: await keepBytes(path, bytes, sender, signal),
+    path: await (sound === true ? keepSound : keepPicture)(path, sender, signal),
     embed: embed.source,
     name: basename(path),
     ...(embed.label === undefined ? {} : { caption: embed.label }),
@@ -88,7 +92,7 @@ export async function sendPictures(texts: readonly string[], sender: PictureSend
       continue;
     }
     try {
-      images.push(await keep(embed, found.path, sender, signal));
+      images.push(await keep(embed, found, sender, signal));
     } catch (error) {
       signal?.throwIfAborted();
       images.push(unsent(embed, sender.workspace.texts.always("picture_send_failed", { error: message(error) })));
@@ -110,13 +114,6 @@ export function isSent(image: ImageRef): boolean {
   return image.embed !== undefined && image.problem === undefined && image.path !== "";
 }
 
-export function firstSentPicture(images: readonly ImageRef[]): NotificationPicture | undefined {
-  for (const image of images) {
-    if (!isSent(image)) continue;
-    const path = shownPicturePath(image.path);
-    if (isSentVideo(path)) continue;
-    const name = image.name ?? basename(path);
-    return { path, name: `${name.replace(/\.[^.]*$/, "")}${extname(path)}` };
-  }
-  return undefined;
+export function firstSentPicture(images: readonly ImageRef[]): string | undefined {
+  return images.filter(isSent).map((image) => shownPicturePath(image.path)).find((path) => !isSentMedia(path));
 }

@@ -29,7 +29,7 @@ describe("live pictures kept while a reply streams", () => {
 });
 
 describe("the conversation's picture gallery", () => {
-  test("lists attached pictures with their best caption, sent ones with their full size, then inline and live ones", () => {
+  test("lists attached pictures with their best caption, sent ones with their full size, then inline and live ones, and no audio", () => {
     const messages = [
       message("m_1", [picture("inline-a"), { type: "text", text: "x" }, result("t_1", [picture("nested"), { type: "text", text: "y" }]), result("t_2", "text only")], [
         { path: "/data/media/ada/sent/abc.png", embed: "![[lamp.png]]", name: "lamp.png", data: "lamp-data" },
@@ -39,6 +39,7 @@ describe("the conversation's picture gallery", () => {
         { path: "/plain/dog.png", name: "dog" },
         { path: "/", data: "root" },
         { path: "/cache/ab12.pdf", name: "plan.pdf", file: true, data: "pdf-data" },
+        { path: "/data/media/ada/sent/song.mp3", embed: "![[song.mp3]]", name: "song.mp3" },
       ]),
       message("m_2", [picture("lamp-data"), picture("live-data")]),
     ];

@@ -246,7 +246,7 @@ export const MODEL: CommandSpec = {
   name: "model",
   about: "List models, switch active model, or configure settings",
   options: [
-    { long: "all", help: "Include models hidden by discovery.ignore" },
+    { long: "all", help: "Include models hidden by ignore_models" },
     { long: "favorites", short: "f", help: "Show favorites only", conflicts: ["all"] },
     JSON_OPTION,
   ],
@@ -290,7 +290,7 @@ export const MODEL: CommandSpec = {
     {
       name: "fav",
       about: "Favorite or unfavorite a model",
-      more: "Favorites sort first across all characters and remain visible even if matched by discovery.ignore.",
+      more: "Favorites sort first across all characters and remain visible even if matched by ignore_models.",
       examples: ["shore model fav opus", "shore model fav opus --off"],
       args: [MODEL_NAME],
       options: [{ long: "off", help: "Remove from favorites" }, JSON_OPTION],

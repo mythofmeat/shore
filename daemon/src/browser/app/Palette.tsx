@@ -5,7 +5,7 @@ import { Dialog, type MenuItem } from "../ui/controls.tsx";
 import { Icon, type IconName } from "../ui/icons.tsx";
 import { pickStep } from "../ui/rows.ts";
 import { hideThread, pinThread, unarchiveThread } from "../chat/actions.ts";
-import { readOnlyThread, runningIn, threadLabel, threadsByCharacter, type Doing } from "../sidebar/order.ts";
+import { folderNames, liveProjects, readOnlyThread, runningIn, threadLabel, threadsByCharacter, type Doing } from "../sidebar/order.ts";
 import { UnreadBadge, Working } from "../sidebar/ThreadRow.tsx";
 import { previousVisit, recentThreads, switcherThreads, type SwitcherThread } from "./recent.ts";
 import { openConversationDialog, openThreadDialog, requestConfigSearch, type ThreadDialogKind } from "./intents.ts";
@@ -39,7 +39,7 @@ const PAGE_KEYWORDS: Readonly<Partial<Record<SettingsPage, string>>> = {
   appearance: "theme dark light text font size notifications push",
   keyboard: "keys bindings hotkeys vim enter",
   providers: "api key",
-  usage: "cost spending money tokens limits",
+  usage: "cost spending money tokens limits plan pause wakes",
   configuration: "config options",
   devices: "password sign in out qr automation key",
   diagnostics: "errors requests health",
@@ -66,7 +66,7 @@ function rowsOf(commands: readonly Command[]): { command: Command; index: number
   return commands.map((command, index) => ({ command, index }));
 }
 
-export function Palette({ state, view = "chat", page: about, close, act, newReminder, newProject, newCharacter, openCharacters }: { state: ChromeSnapshot; view?: Route["view"]; page?: { name: string; items: readonly MenuItem[] } | undefined; close: () => void; act: (action: GlobalAction) => void; newReminder: () => void; newProject: () => void; newCharacter: () => void; openCharacters: () => void }) {
+export function Palette({ state, view = "chat", page: about, close, act, newReminder, newProject, newCharacter, openCharacters }: { state: ChromeSnapshot; view?: Route["view"]; page?: { kind: string; name: string; items: readonly MenuItem[] } | undefined; close: () => void; act: (action: GlobalAction) => void; newReminder: () => void; newProject: () => void; newCharacter: () => void; openCharacters: () => void }) {
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const [keys, setKeys] = useState<readonly string[]>();
@@ -117,20 +117,21 @@ export function Palette({ state, view = "chat", page: about, close, act, newRemi
       ...(writing ? [dialog("model")] : []),
       ...(writing && textEditor() !== undefined ? [shortcut("text-editor", { icon: "edit", keywords: "external text draft write compose" }, "Thread")] : []),
       ...filing,
-      ...(inChat ? [dialog("compact")] : []),
+      ...(readOnly || !inChat ? [] : [dialog("compact")]),
       ...(current === null ? [] : [threadDialog("fork", current), threadDialog("edit", current)]),
       ...(inChat ? [dialog("gallery")] : []),
       ...(readOnly || !inChat ? [] : [dialog("system")]),
     ];
     const shownPage: Command[] = about === undefined ? [] : about.items.flatMap((item) => item === "separator" || item.disabled === true || item.label === "New thread" ? []
-      : [{ id: `page:${item.label}`, label: item.label, detail: about.name, keywords: "project", icon: item.icon ?? "folder", group: "Project", run: run(item.onSelect) }]);
+      : [{ id: `page:${item.label}`, label: item.label, detail: about.name, keywords: about.kind.toLowerCase(), icon: item.icon ?? "folder", group: about.kind, run: run(item.onSelect) }]);
     const pages: Command[] = state.character === null ? [] : [
       { id: "projects", label: "Projects", detail: `${state.character} · every project`, keywords: "open folders list all", icon: "folder", group: "Pages and projects", run: run(() => navigate({ view: "projects" })) },
-      { id: "activity", label: "Activity", detail: `${state.character} · reminders and wakes`, keywords: "open quiet", icon: "activity", group: "Pages and projects", run: run(() => navigate({ view: "activity" })) },
+      { id: "activity", label: "Activity", detail: `${state.character} · reminders and wakes`, keywords: "open quiet wakes", icon: "activity", group: "Pages and projects", run: run(() => navigate({ view: "activity" })) },
       { id: "archived", label: "Archived", detail: `${state.character} · archived threads and projects`, keywords: "open", icon: "archive", group: "Pages and projects", run: run(() => navigate({ view: "archived" })) },
       { id: "hidden", label: "Hidden", detail: `${state.character} · threads kept out of the sidebar`, keywords: "open", icon: "hide", group: "Pages and projects", run: run(() => navigate({ view: "hidden" })) },
       { id: "new-reminder", label: "New reminder", keywords: "schedule create wake trigger", icon: "reminder", group: "Pages and projects", run: run(newReminder) },
       { id: "new-project", label: "New project…", keywords: "start create", icon: "plus", group: "Pages and projects", run: run(newProject) },
+      ...folderNames(liveProjects(state.projects)).map((folder) => ({ id: `folder:${folder}`, label: folder, detail: "Folder", keywords: "open projects", icon: "folders" as const, group: "Pages and projects", run: run(() => navigate({ view: "projects", folder })) })),
       ...state.projects.filter((project) => project.archived === undefined).map((project) => ({ id: `project:${project.id}`, label: project.name, detail: project.folder === undefined ? "Project" : `Project in ${project.folder}`, keywords: "open", icon: "folder" as const, group: "Pages and projects", run: run(() => navigate({ view: "project", id: project.id })) })),
     ];
     const moves = MOVES.filter((move) => state.character !== null || ALWAYS.has(move.id)).map(({ id, ...move }) => shortcut(id, move, "Navigation"));

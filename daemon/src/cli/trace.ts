@@ -240,7 +240,7 @@ export const TRACE: CommandSpec = {
     },
     {
       name: "errors",
-      about: "Show recent daemon errors and credential failover events",
+      about: "Show recently failed replies and wakes, and credential failover events",
       more: "Stored in memory since daemon startup; cleared on restart.",
       options: [countOption("Maximum number of entries to show"), JSON_OPTION],
       run: (invocation) => show(invocation, "error_log", { count: counted(invocation) }, errorLogText),

@@ -74,8 +74,9 @@ async function compact(invocation: Invocation): Promise<void> {
   const { connection, character } = await connect(invocation);
   const keep = text(invocation, "keep_turns");
   const dry = flag(invocation, "dry-run");
-  if (!dry && terminal.errIsTerminal) terminal.err(`Generating handover with ${character}...\n`);
-  const data = await connection.operation("compact", { ...optional("keep_turns", keep === undefined ? undefined : Number(keep)), ...optional("focus", text(invocation, "focus")), ...optional("dry_run", dry || undefined) }, terminal);
+  const handover = flag(invocation, "no-handover") ? false : undefined;
+  if (!dry && handover !== false && terminal.errIsTerminal) terminal.err(`Generating handover with ${character}...\n`);
+  const data = await connection.operation("compact", { ...optional("keep_turns", keep === undefined ? undefined : Number(keep)), ...optional("handover", handover), ...optional("focus", text(invocation, "focus")), ...optional("dry_run", dry || undefined) }, terminal);
   if (flag(invocation, "json")) printJson(terminal, data);
   else terminal.out(compactText(screenOf(terminal), data));
 }
@@ -129,12 +130,13 @@ const INDEX: ArgSpec = { name: "INDEX", help: "Segment index from `shore segment
 export const COMPACT: CommandSpec = {
   name: "compact",
   about: "Generate a handover and archive older turns",
-  more: "Uses the thread's chat model to generate a handover summary, moves older turns into an archived segment, and prepends the handover to the current context. View or edit the handover with `shore handover`, and inspect archived segments with `shore log --segment INDEX`. Unread replies and subsequent messages are retained. If handover generation fails, no turns are compacted.",
-  examples: ["shore compact", "shore compact 5 --focus 'the plan for the garden'", "shore compact 0"],
+  more: "Uses the thread's chat model to generate a handover summary, moves older turns into an archived segment, and prepends the handover to the current context. View or edit the handover with `shore handover`, and inspect archived segments with `shore log --segment INDEX`. Unread replies and subsequent messages are retained. If handover generation fails, no turns are compacted. Pass --no-handover to archive older turns without one.",
+  examples: ["shore compact", "shore compact 5 --focus 'the plan for the garden'", "shore compact 0", "shore compact --no-handover"],
   readsThread: true,
   args: [{ name: "KEEP_TURNS", optional: true, check: wholeNumber(U32_MAX), help: "Number of recent turns to keep, or 0 for none (default: compaction.keep_recent_turns)" }],
   options: [
     { long: "focus", value: "TEXT", help: "Topics or details to emphasize in the handover" },
+    { long: "no-handover", conflicts: ["focus"], help: "Archive older turns without generating a handover" },
     { long: "dry-run", help: "Preview turn counts without compacting" },
     { long: "json", help: "Output raw JSON" },
   ],

@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { BudgetBlocked, generate, generateWithCredentialFallback, resolveModelForRequest, runGeneration, withResolvedCredential, type GenerateDeps, type GenerationOptions } from "../src/llm/generate.ts";
+import { BudgetBlocked, generate, generateWithCredentialFallback, generateViaStream, resolveModelForRequest, runGeneration, withResolvedCredential, type GenerateDeps, type GenerationOptions } from "../src/llm/generate.ts";
 import { defaultAppConfig, newUsageBudget } from "../src/config/app.ts";
 import { emptyCatalog } from "../src/config/models.ts";
 import { ProviderRegistry } from "../src/config/providers.ts";
@@ -12,7 +12,7 @@ import { Ledger } from "../src/ledger/store.ts";
 import { closeLedgers } from "../src/ledger/record.ts";
 import { openLedger, rowsIn } from "./support/ledger_fixture.ts";
 import type { GenerateResponse, ProviderOptions, SidecarProvider, SidecarRequest } from "../src/llm/types.ts";
-import { budgetStopIn, type LlmError } from "../src/llm/errors.ts";
+import { budgetStopIn, describeLlmError, type LlmError } from "../src/llm/errors.ts";
 import type { FallbackEvent } from "../src/llm/fallback.ts";
 import { GeminiProvider } from "../src/llm/providers/gemini.ts";
 import type { ToolPhase } from "../src/tools/execute.ts";
@@ -369,7 +369,16 @@ describe("which key and model a request resolves to", () => {
     };
     expect(missing(config())).toBe(PRIMARY);
     expect(missing(config(false))).toBe("ANTHROPIC_API_KEY");
-    expect(missing({ ...config(false), providers: ProviderRegistry.fromSection({ anthropic: { enabled: false, keys: [{ name: "primary", api_key_env: PRIMARY }] } }) })).toBe("anthropic");
+    expect(missing({ ...config(false), providers: ProviderRegistry.fromSection({ anthropic: { enabled: false, keys: [{ name: "primary", api_key_env: PRIMARY }] } }) })).toBe("Provider 'anthropic' has no enabled keys");
+  });
+
+  test("with every key of a provider turned off no call is made, though the environment has its default variable and the request a key", async () => {
+    const off = { ...config(false), providers: ProviderRegistry.fromSection({ anthropic: { keys: [{ name: "primary", api_key_env: PRIMARY, enabled: false }] } }) };
+    const env = { [PRIMARY]: "primary-secret", ANTHROPIC_API_KEY: "default-secret" };
+    const keys: string[] = [];
+    const failure = await rejectionOf(runGeneration(request(), { providerKey: "anthropic", apiKeyEnv: "ANTHROPIC_API_KEY" }, deps(recordingProvider(keys), { config: off, env })));
+    expect([describeLlmError(failure as LlmError), keys]).toEqual(["Provider 'anthropic' has no enabled keys. Enable or add one in Settings › Providers.", []]);
+    expect(() => withResolvedCredential(request(), off, env)).toThrow("Provider 'anthropic' has no enabled keys. Enable or add one in Settings › Providers.");
   });
 
   test("a keyless sdk never carries a key", () => {
@@ -423,6 +432,15 @@ describe("which key and model a request resolves to", () => {
     expect(outcome.response.model).toBe("claude-sonnet");
     const named = await generateWithCredentialFallback(request(), { providerKey: "anthropic" }, deps(recordingProvider([], () => ok("claude-sonnet-20260101"))));
     expect(named.response.model).toBe("claude-sonnet-20260101");
+  });
+
+  test("why the model refused comes with the reply, and a reply that wasn't refused has nothing of the kind", async () => {
+    const why = { type: "refusal", category: "cyber", explanation: "It could enable cyber harm." };
+    const response = async (reply: GenerateResponse) => (await generateViaStream(request(), { providerKey: "anthropic" }, deps(recordingProvider([], () => reply)))).response;
+    expect(await response({ ...ok(), finish_reason: "refusal", stop_details: why })).toMatchObject({ finish_reason: "refusal", stop_details: why });
+    expect(await response(ok())).not.toHaveProperty("stop_details");
+    const { result } = await runGeneration(request(), { providerKey: "anthropic" }, deps(recordingProvider([], () => ok())));
+    expect(result).not.toHaveProperty("stop_details");
   });
 
   test("a call through the credential fallback that is already cancelled never reaches the provider", async () => {

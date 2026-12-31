@@ -365,7 +365,7 @@ test("a chat turn's tools work in that turn's thread, and stop with its signal",
   });
 });
 
-test("releasing a deleted character forgets its keepalive, autonomy, cached request and captured calls, and deselects it in the sessions on it", async () => {
+test("releasing a deleted character forgets its keepalive, autonomy, cached request, captured calls and open threads, and leaves the sessions on it, so that they go to nobody else", async () => {
   await withDaemon({}, async ({ runtime, autonomy, router, assembly }) => {
     router.setSelectedCharacter(1, "ada");
     router.setSelectedCharacter(2, "bo");
@@ -374,9 +374,11 @@ test("releasing a deleted character forgets its keepalive, autonomy, cached requ
     runtime.cache.set("ada", cachedRequest, undefined, true, "side");
     runtime.callStore?.recordCall({ call_id: "c-1", ts: new Date(), character: "ada", usage: { input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0 }, request_body: "{}" });
     const seen = () => [runtime.keepalive.warmThread("ada"), runtime.autonomy.characters(), runtime.cache.cachedCharacters(), runtime.callStore?.callCount(), router.characterFor(1), router.characterFor(2)];
+    const open = await runtime.registry.getOrCreate("ada");
     expect(seen()).toEqual(["side", ["ada"], ["ada"], 1, "ada", "bo"]);
     await buildCommandPathDeps(assembly).commands.archive?.releaseCharacter?.("ada");
-    expect(seen()).toEqual([undefined, [], [], 0, null, "bo"]);
+    expect(seen()).toEqual([undefined, [], [], 0, "ada", "bo"]);
+    expect(await runtime.registry.getOrCreate("ada")).not.toBe(open);
     expect(autonomy.ensureState("ada", runtime.registry.effectiveConfig("ada"))).toBe(true);
   });
 });

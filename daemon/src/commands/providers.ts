@@ -23,6 +23,7 @@ import { defaultBaseUrl } from "../llm/request.ts";
 import { readLearnedContextSizes } from "../llm/context_sizes.ts";
 import { readLearnedImageSupport } from "../llm/image_support.ts";
 import { toRfc3339 } from "../ledger/zoned.ts";
+import { configuredModel } from "../config/effective_catalog.ts";
 import { defaultSdk } from "../config/models.ts";
 import type { LoadedConfig } from "../config/loader.ts";
 import { isVisible, toCredentialsEntry, type ProviderEntry } from "../config/providers.ts";
@@ -204,7 +205,7 @@ function discoveredToJson(m: DiscoveredModel, learned: Record<string, boolean>, 
     context_length: m.context_length ?? sizes[m.model_id] ?? null,
     max_output_tokens: m.max_output_tokens ?? null,
     supports_tools: m.supports_tools ?? null,
-    supports_images: m.supports_images ?? learned[m.model_id] ?? null,
+    supports_images: learned[m.model_id] ?? m.supports_images ?? null,
     supports_reasoning: m.supports_reasoning ?? null,
     supports_prompt_cache: m.supports_prompt_cache ?? null,
     ...(m.subscription_included === undefined
@@ -242,6 +243,7 @@ export function listProviderModels(ctx: ProvidersContext, args: OperationInput<"
 
   const staticModels = [...ctx.config.models.chat.values()]
     .filter((m) => m.providerKey === provider)
+    .map((m) => configuredModel(ctx.config, ctx.config.dirs.cache, m))
     .map((m): ProviderStaticModel => ({
       source: "static",
       name: m.name,

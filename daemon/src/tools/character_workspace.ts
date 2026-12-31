@@ -11,6 +11,7 @@ import {
   CharacterUserError,
   characterEnv,
   characterUser,
+  daemonUserEnv,
   hasAmbientCapabilities,
   missingCapabilities,
   runsWithNoNewPrivs,
@@ -22,7 +23,7 @@ import {
 import { ToolIoError } from "./errors.ts";
 import { helperCommand, WorkspaceHelper } from "./workspace_helper.ts";
 import { WORKSPACE_OPS, type OpArgs, type OpResult, type WorkspaceOp } from "./workspace_ops.ts";
-import { envWithoutInheritedGitRepo, runProcess, type ProcessOutput, type ProcessStreams } from "./process.ts";
+import { runProcess, type ProcessOutput, type ProcessStreams } from "./process.ts";
 import { Texts, type TextsSource } from "../texts/texts.ts";
 
 export interface CharacterTools {
@@ -185,7 +186,7 @@ export class CharacterWorkspace {
   async #launch(program: string, args: readonly string[], options: Pick<CharacterRunOptions, "cwd" | "env" | "pathFirst">): Promise<Launch> {
     const user = await this.user();
     if (user === undefined) {
-      const env = withChanges(envWithoutInheritedGitRepo(), options.env, options.pathFirst);
+      const env = withChanges(daemonUserEnv(process.env, this.tools.passEnv), options.env, options.pathFirst);
       return hasAmbientCapabilities()
         ? { command: setprivFor(env.PATH), args: [...setprivArgs(undefined), "--", program, ...args], cwd: options.cwd, env }
         : { command: program, args: [...args], cwd: options.cwd, env };
@@ -200,9 +201,10 @@ export class CharacterWorkspace {
     const limited = options.limitMs === undefined ? [] : ["timeout", `--kill-after=${String(SHELL_LINE_KILL_AFTER_SECS)}`, String(Math.ceil(options.limitMs / 1000))];
     if (user === undefined) {
       const bare = hasAmbientCapabilities() ? [setprivFor(process.env.PATH), ...setprivArgs(undefined), "--"] : [];
-      const carried = options.carried === true ? ["env", ...settingsOf(withChanges({ PATH: process.env.PATH }, options.env, options.pathFirst))] : [];
-      if (bare.length + carried.length + limited.length === 0) return undefined;
-      return launched([...bare, ...carried, ...limited].map(shellWord), [program, ...args]);
+      const env = withChanges(daemonUserEnv(process.env, this.tools.passEnv), options.env, options.pathFirst);
+      const given = settingsOf(options.carried === true ? env : Object.fromEntries(this.tools.passEnv.map((name) => [name, env[name]])));
+      const head = [...bare, ...(given.length === 0 ? [] : ["env", ...given]), ...limited];
+      return head.length === 0 ? undefined : launched(head.map(shellWord), [program, ...args]);
     }
     const env = withChanges(characterEnv(user, process.env, this.tools.passEnv), options.env, options.pathFirst);
     const head = [setprivFor(env.PATH), ...setprivArgs(user, this.tools.noNewPrivs), "--", "env", "-i"].map(shellWord);

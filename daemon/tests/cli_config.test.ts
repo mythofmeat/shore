@@ -6,6 +6,9 @@ import { candidates, daemonLookup } from "../src/cli/completion.ts";
 import { configCheck, configReloaded, configSchema, configToml, configView, textDetail, textList, toolAccess } from "../src/cli/config.ts";
 import type { Screen } from "../src/cli/drawing.ts";
 import { tomlDocument, tomlFrom, tomlKey, tomlNumber, tomlString, tomlValue, type TomlTable } from "../src/cli/toml_text.ts";
+import { appConfigShape } from "../src/config/app.ts";
+import { REDACTED } from "../src/config/redacted.ts";
+import { requiresRestart } from "../src/config/restart.ts";
 import type { ConfigCheckResult, ConfigResult, ConfigSchemaEntry, ConfigSetResult, TextEntry, ToolAccessResult } from "../src/protocol/operations.ts";
 import { captured, cliHome, shore, signInFile } from "./support/cli.ts";
 import { output, standIn, type Call, type StandIn } from "./support/cli_stand_in.ts";
@@ -16,7 +19,6 @@ const COLOURED: Screen = { coloured: true, decorated: true, width: 80 };
 const ESC = String.fromCharCode(27);
 const RULE = "─";
 const DIFFERS = "showing non-default values · pass -a for all settings";
-const HIDDEN = "secrets redacted · pass --json to view";
 
 afterEach(async () => {
   await Promise.all(running.splice(0).map((daemon) => daemon.stop()));
@@ -174,39 +176,32 @@ describe("the config folder", () => {
 });
 
 describe("the config view", () => {
-  const payload = (): ConfigResult => view({
-    mcp: {
-      whoop: { url: "http://mcp-whoop:3000/mcp", headers: { Authorization: "Bearer c78911b4d4502e957cbee6546" } },
-      search: { command: "tavily-mcp", env: { TAVILY_API_KEY: "tvly-5e1f0a99c3", REGION: "eu-west" } },
-    },
-    notes: { memory: { description: "Search the archive", prompt: "You are {{char}}.\nline two\nline three\nline four" } },
-    defaults: { display_name: "eve" },
-  });
-
-  test("a bearer token never reaches the screen", () => {
-    const drawn = configView(PLAIN, payload(), true);
-    expect(drawn).not.toContain("c78911b4");
-    expect(drawn).not.toContain("tvly-5e1f0a99c3");
-    expect(drawn).toContain("(set, redacted)");
-    expect(drawn).toContain("http://mcp-whoop:3000/mcp");
-    expect(drawn).toContain("eu-west");
+  test("a value that the daemon hides is said to be set, and everything else is shown, the name of a key and the path of a key file too", () => {
+    const drawn = configView(PLAIN, view({
+      mcp: {
+        whoop: { url: "http://mcp-whoop:3000/mcp", headers: { Authorization: REDACTED } },
+        search: { command: "tavily-mcp", env: { TAVILY_API_KEY: REDACTED, REGION: "" } },
+      },
+      notes: { memory: { description: "Search the archive", prompt: "You are {{char}}.\nline two\nline three\nline four" } },
+      daemon: { web: { tls_key: "/etc/shore/key.pem" } },
+      budgets: [{ name: "work", api_key: "work" }],
+    }), true);
     expect(shown(drawn)).toEqual([
-      "── config", "mcp:", "whoop:", "url http://mcp-whoop:3000/mcp", "headers:", "Authorization (set, redacted)", "search:", "command tavily-mcp", "env:", "TAVILY_API_KEY (set, redacted)", "REGION eu-west",
-      "notes:", "memory:", "description Search the archive", "prompt (4 lines)", "defaults:", "display_name eve", "", HIDDEN,
+      "── config", "mcp:", "whoop:", "url http://mcp-whoop:3000/mcp", "headers:", "Authorization (set, redacted)", "search:", "command tavily-mcp", "env:", "TAVILY_API_KEY (set, redacted)", "REGION (empty)",
+      "notes:", "memory:", "description Search the archive", "prompt (4 lines)", "daemon:", "web:", "tls_key /etc/shore/key.pem", "budgets:", "[0]:", "name work", "api_key work",
     ]);
   });
 
-  test("a secret is muted and anything else is not", () => {
-    const drawn = configView(COLOURED, view({ api_key: "sk-1", name: "eve" }), true);
+  test("a hidden value is muted and anything else is not", () => {
+    const drawn = configView(COLOURED, view({ KEY: REDACTED, name: "eve" }), true);
     expect(drawn).toContain(`${ESC}[38;5;8m(set, redacted)${ESC}[0m`);
     expect(drawn).toContain(`  eve\n`);
   });
 
-  test("reading one credential directly is still redacted, and an empty one says unset", () => {
-    expect(shown(configView(PLAIN, view("Bearer c78911b4d4502e957cbee6546", undefined, "mcp.whoop.headers.Authorization"), false))).toEqual(["── config · mcp.whoop.headers.Authorization", "Authorization (set, redacted)", "", HIDDEN]);
-    expect(shown(configView(PLAIN, view("", undefined, "notifications.ntfy.token"), false))).toEqual(["── config · notifications.ntfy.token", "token (unset)", "", HIDDEN]);
-    expect(shown(configView(PLAIN, view(null, undefined, "providers.x.api_key"), false))[1]).toBe("api_key (unset)");
-    expect(configView(COLOURED, view("sk", undefined, "a.token"), false)).toContain(`${ESC}[38;5;8m(set, redacted)${ESC}[0m`);
+  test("a hidden value that is asked for by its key is said to be set, and an empty one to be empty", () => {
+    expect(shown(configView(PLAIN, view(REDACTED, undefined, "mcp.whoop.headers.Authorization"), false))).toEqual(["── config · mcp.whoop.headers.Authorization", "Authorization (set, redacted)"]);
+    expect(shown(configView(PLAIN, view("", undefined, "mcp.whoop.env.KEY"), false))).toEqual(["── config · mcp.whoop.env.KEY", "KEY (empty)"]);
+    expect(configView(COLOURED, view(REDACTED, undefined, "mcp.whoop.env.KEY"), false)).toContain(`${ESC}[38;5;8m(set, redacted)${ESC}[0m`);
   });
 
   test("reading one plain setting shows it, and a value with no key says nothing is configured", () => {
@@ -215,17 +210,6 @@ describe("the config view", () => {
     expect(shown(configView(PLAIN, view("x".repeat(200), undefined, "chat.prompt"), false))[1]).toBe(`prompt ${"x".repeat(200)}`);
     expect(configView(COLOURED, view("opus", undefined, "chat.model"), false)).toContain(`  opus\n`);
     expect(shown(configView(PLAIN, view(null), false))).toEqual(["── config", "(nothing configured)"]);
-  });
-
-  test("the hidden-secrets note appears only when something was hidden", () => {
-    expect(configView(PLAIN, view({ defaults: { display_name: "eve" } }), true)).not.toContain("secrets redacted");
-    expect(configView(PLAIN, view({ providers: { anthropic: { api_key: "sk-1" } } }), true)).toContain(HIDDEN);
-    expect(configView(PLAIN, view({ providers: { anthropic: { openai_token: "sk-1" } } }), true)).toContain(HIDDEN);
-    expect(configView(PLAIN, view({ servers: [{ api_key: "sk-1" }] }), true)).not.toContain("secrets redacted");
-    expect(configView(PLAIN, view({ servers: [{ api_key: "sk-1" }] }), true)).toContain("api_key  (set, redacted)");
-    expect(configView(PLAIN, view({ keyring: "x", monkey: "y", passwords: "z", tokens: 1 }), true)).not.toContain("redacted");
-    expect(configView(PLAIN, view({ Key: "x" }), true)).toContain("Key  (set, redacted)");
-    expect(shown(configView(PLAIN, view({ mcp: { x: { headers: { "X-Trace": "abc" } } } }), true))).toEqual(["── config", "mcp:", "x:", "headers:", "X-Trace (set, redacted)", "", HIDDEN]);
   });
 
   test("everything is shown, with long text summed up and tables nested", () => {
@@ -281,15 +265,10 @@ describe("setting one value", () => {
     expect(shown(configView(PLAIN, setResult({ set: "chat.model", masked_by_preference: "anthropic:opus" }), false)).slice(-2)).toEqual(["", "overridden by character preference (anthropic:opus); run `shore model reset` to use the default"]);
   });
 
-  test("a secret is never echoed back, and the old one is hidden too", () => {
-    const fresh = configView(PLAIN, setResult({ set: "notifications.ntfy.token", value: "tk_9f3c1d55aa", previous: "" }), false);
-    expect(fresh).not.toContain("tk_9f3c1d55aa");
-    expect(shown(fresh).slice(1, 3)).toEqual(["previous (unset)", "current (set, redacted)"]);
-    const replaced = configView(PLAIN, setResult({ set: "notifications.ntfy.token", value: "tk_new_value", previous: "tk_old_value" }), false);
-    expect(replaced).not.toContain("tk_old_value");
-    expect(replaced.split("(set, redacted)").length).toBe(3);
-    expect(shown(configView(PLAIN, setResult({ set: "token", value: "a", previous: "a" }), false))[1]).toBe("unchanged (set, redacted)");
-    expect(shown(configView(PLAIN, setResult({ set: "ntfy.token", value: "tk_two_parts", previous: "" }), false))[2]).toBe("current (set, redacted)");
+  test("a hidden value is said to be set, and never to be unchanged, since only the daemon could tell", () => {
+    const set = (previous: unknown) => shown(configView(PLAIN, setResult({ set: "mcp.house.env.KEY", value: REDACTED, previous }), false)).slice(1, 3);
+    expect(set(null)).toEqual(["previous (none)", "current (set, redacted)"]);
+    expect(set(REDACTED)).toEqual(["previous (set, redacted)", "current (set, redacted)"]);
   });
 });
 
@@ -622,6 +601,12 @@ describe("config help", () => {
     expect(get).toEndWith("Examples:\n  shore config get chat.model\n  shore config get compaction\n");
     expect((await daemon.run(["config", "reload", "--help"])).stdout).toContain("  -y, --yes   Apply modified prompt files without prompting\n");
     expect(daemon.calls).toEqual([]);
+  });
+
+  test("`config set` names the sections that wait for a restart, and no others", async () => {
+    const waiting = Object.keys(appConfigShape().fields).filter((section) => requiresRestart(section)).map((section) => `[${section}]`);
+    const help = (await answering(() => ({})).run(["config", "set", "--help"])).stdout;
+    expect(help).toContain(`\n\nValues are type-checked. Keys under ${waiting.join(" and ")} require a daemon restart.\n\n`);
   });
 });
 

@@ -1,5 +1,8 @@
-import { spawn } from "node:child_process";
-import { electronCommand, exited, expect, test } from "./fixtures.ts";
+import { spawn, spawnSync } from "node:child_process";
+import { readdir, readFile, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createCharacter, electronCommand, exited, expect, signIn, test } from "./fixtures.ts";
 
 test("the menu bar has macOS's own menus, with Shore's commands in them", async ({ launch }) => {
   const { app } = await launch();
@@ -53,4 +56,32 @@ test("the page's notifications go to the main process, and the Dock badge follow
   await expect.poll(badge).toBe("3");
   await page.evaluate(() => { document.title = "Nova · Shore"; });
   await expect.poll(badge).toBe("");
+});
+
+test("Cmd+G asks for an app and opens the message box in it, and a save there comes back to the box", async ({ daemon, launch }) => {
+  const { app, page } = await launch({ address: daemon.origin });
+  await signIn(page);
+  await createCharacter(page, "Inkwell");
+  const choose = (...filePaths: string[]) => app.evaluate(({ dialog }, chosen) => {
+    dialog.showOpenDialog = async (...asked: unknown[]) => { Object.assign(globalThis, { asked: asked.at(-1) }); return { canceled: chosen.length === 0, filePaths: chosen }; };
+  }, filePaths);
+  const files = async () => (await readdir(tmpdir())).filter((name) => /^shore-\w{6}$/.test(name));
+  const box = page.getByLabel("Message", { exact: true });
+  await box.fill("a first thought");
+  await choose();
+  await box.press("Meta+g");
+  await expect.poll(() => app.evaluate(() => (globalThis as { asked?: unknown }).asked)).toEqual({ defaultPath: "/Applications", properties: ["openFile"], filters: [{ name: "Applications", extensions: ["app"] }] });
+  await expect.poll(files).toEqual([]);
+
+  await choose("/System/Applications/TextEdit.app");
+  try {
+    await box.press("Meta+g");
+    await expect.poll(() => spawnSync("/usr/bin/pgrep", ["-x", "TextEdit"]).status).toBe(0);
+    const file = join(tmpdir(), (await files())[0] ?? "", "message.md");
+    expect(await readFile(file, "utf8")).toBe("a first thought\n");
+    await writeFile(file, "and a second\n");
+    await expect(box).toHaveValue("and a second");
+  } finally {
+    spawnSync("/usr/bin/pkill", ["-x", "TextEdit"]);
+  }
 });

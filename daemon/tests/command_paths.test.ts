@@ -75,6 +75,17 @@ test("switching character answers with the switch, and a character that doesn't 
   });
 });
 
+test("a command that can do without a character is refused for one that doesn't exist, except in a browser, whose character may have been deleted since", async () => {
+  await world(async (dispatch) => {
+    const refusal: ServerMessage = { type: "error", rid: "r", code: "invalid_request", message: 'character "nobody" not found (available: ["ada"])' };
+    for (const name of ["config", "usage", "discover_operations"]) {
+      expect([name, await dispatch(name, {}, { selectedCharacter: "nobody", clientType: "http" })]).toEqual([name, refusal]);
+      expect([name, (await dispatch(name, {}, { selectedCharacter: "nobody", clientType: "web" })).type]).toEqual([name, "command_output"]);
+    }
+    expect(await dispatch("status", {}, { selectedCharacter: "nobody", clientType: "web" })).toEqual(refusal);
+  });
+});
+
 test("switching character can open one of its threads straight away; a thread it lacks is refused, and a history that won't load puts the session back where it was", async () => {
   const router = new SessionRouter();
   const sent: ServerMessage[] = [];

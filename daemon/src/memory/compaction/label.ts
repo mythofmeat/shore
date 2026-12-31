@@ -12,7 +12,7 @@ import { threadChatModel } from "../../engine/threads.ts";
 import type { Message } from "../../engine/types.ts";
 import { credentialEntry } from "../../handler/tool_context.ts";
 import { acceptsCacheTtl } from "../../llm/cache_capability.ts";
-import { buildRequestWithProviderKeys, providerOptionsFor, type ResolvedModel } from "../../llm/request.ts";
+import { buildRequestWithProviderKeys, providerOptionsFor, withoutThinking, type ResolvedModel } from "../../llm/request.ts";
 import { REASONING_OFF, type GenerateResponse, type SidecarRequest } from "../../llm/types.ts";
 import { shoreLog } from "../../log.ts";
 import { required } from "../../util/required.ts";
@@ -121,12 +121,12 @@ export async function shortReplyCall(
   const resolved = required(resolveChatModelForCharacter(view, character, find, pinned === undefined ? {} : { model: pinned }));
   const model = toRequestModel(resolved);
   const entry = effective.providers.get(resolved.providerKey);
-  const { reasoning_budget_tokens: _budget, cache_ttl: _ttl, ...unthinking } = model;
+  const { reasoning_budget_tokens: _budget, reasoning_effort: effort, cache_ttl: _ttl, ...unthinking } = model;
   const shortCache = acceptsCacheTtl(model.sdk, model.model_id) ? { cache_ttl: LABEL_CACHE_TTL } : {};
   const { request } = buildRequestWithProviderKeys(model, entry === undefined ? undefined : credentialEntry(entry), {
     texts: Texts.of(effective),
     messages: [{ role: "user", content: [...content] }],
-    providerOptions: required(providerOptionsFor({ ...unthinking, ...shortCache, reasoning_effort: REASONING_OFF })),
+    providerOptions: { ...providerOptionsFor({ ...unthinking, ...shortCache, ...(effort === REASONING_OFF ? { reasoning_effort: effort } : {}) }), ...withoutThinking(model) },
     replay: "none",
   }, env);
   return { request, model };

@@ -572,10 +572,10 @@ export class HistoryStore {
     })();
   }
 
-  imagesNamed(character: string, name: string): boolean {
-    return this.#db.query(`SELECT 1 FROM history_messages WHERE ${CHARACTER_ARCHIVES_SQL} AND instr(images, ?2) > 0
-      UNION ALL SELECT 1 FROM history_alternatives a JOIN history_messages m ON m.id = a.message_id WHERE ${CHARACTER_ARCHIVES_SQL.replaceAll("character", "m.character")} AND instr(a.images, ?2) > 0
-      LIMIT 1`).get(character, name) !== null;
+  messagesWithImage(character: string, name: string): { archiveKey: string; segment: number; msg_id: string }[] {
+    return this.#db.query(`SELECT character AS archiveKey, segment, msg_id FROM history_messages WHERE ${CHARACTER_ARCHIVES_SQL} AND instr(images, ?2) > 0
+      UNION SELECT m.character, m.segment, m.msg_id FROM history_alternatives a JOIN history_messages m ON m.id = a.message_id WHERE ${CHARACTER_ARCHIVES_SQL.replaceAll("character", "m.character")} AND instr(a.images, ?2) > 0`)
+      .all(character, name) as { archiveKey: string; segment: number; msg_id: string }[];
   }
 
   setExcluded(character: string, idx: number, excluded: boolean): boolean {

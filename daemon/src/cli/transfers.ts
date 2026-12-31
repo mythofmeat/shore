@@ -26,7 +26,7 @@ export function importText(data: ArchiveImported, archive: string): string {
   if (data.skipped.length > 0) lines.push(`Skipped (already exists): ${data.skipped.join(", ")}`);
   if (data.restored.length > 0) lines.push("Restored:", ...data.restored.map((path) => `  ${path}`));
   if (data.kept.length > 0) lines.push("Kept existing daemon files:", ...data.kept.map((path) => `  ${path}`));
-  if (data.secrets_left_out === true) lines.push("Provider API keys were excluded from this backup; add them with `shore provider auth add <provider>`");
+  if (data.secrets_left_out === true) lines.push("Provider API keys and .env were excluded from this backup; add keys with `shore provider auth add <provider>`");
   if (data.characters.length === 0 && data.restored.length === 0) lines.push(`Nothing to import: all items in ${archive} already exist`);
   return lines.map((line) => `${line}\n`).join("");
 }
@@ -61,7 +61,7 @@ async function backUp(invocation: Invocation): Promise<void> {
   }
   const names = manifest.characters.length === 0 ? "no characters" : manifest.characters.join(", ");
   terminal.out(`Backed up ${names} and global configuration to ${folder}\n${backupSummary(data, previous !== undefined)}\n`);
-  if (data.secrets_left_out === true) terminal.out("Provider API keys were excluded; pass --include-secrets to include them in plaintext\n");
+  if (data.secrets_left_out === true) terminal.out("Provider API keys and .env were excluded; pass --include-secrets to include them in plaintext\n");
 }
 
 async function uploadFile(connection: Connection, terminal: Terminal, path: string): Promise<string> {
@@ -101,7 +101,7 @@ export const EXPORT: CommandSpec = {
   options: [
     { long: "all", conflicts: ["character"], help: "Back up all characters and global configuration to a directory" },
     { long: "full", requires: "all", help: "Force a full backup instead of an incremental update (requires --all)" },
-    { long: "include-secrets", requires: "all", help: "Include stored provider API keys in plaintext (requires --all)" },
+    { long: "include-secrets", requires: "all", help: "Include stored provider API keys and .env in plaintext (requires --all)" },
     { long: "output", short: "o", value: "PATH", help: "Output file or directory path (default: <character>.shore.tar, or shore-backup with --all)" },
     { long: "json", help: "Output raw JSON" },
   ],

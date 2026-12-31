@@ -728,12 +728,17 @@ describe("keeping each character's chat log index up to date", () => {
     const w = await archive();
     w.put("main", 0, [message("u1", "the lighthouse", 0)]);
     const intervals = spyOn(globalThis, "setInterval");
+    const cleared = spyOn(globalThis, "clearInterval");
     const awake = new HistoryIndexService();
     try {
       await awake.start();
-      expect(intervals.mock.results.map((result) => (result.value as Timer).hasRef())).toEqual([false]);
+      const timers = intervals.mock.results.map((result) => result.value as Timer);
+      expect(timers.map((timer) => timer.hasRef())).toEqual([false]);
+      await awake.shutdown();
+      expect(timers.map((timer) => cleared.mock.calls.some(([stopped]) => stopped === timer))).toEqual([true]);
     } finally {
       intervals.mockRestore();
+      cleared.mockRestore();
       await awake.shutdown();
     }
     jest.useFakeTimers();
@@ -745,7 +750,6 @@ describe("keeping each character's chat log index up to date", () => {
     jest.advanceTimersByTime(1_000);
     await service.shutdown();
     expect(messagesIn(w.indexPath)).toBe(2);
-    expect(jest.getTimerCount()).toBe(0);
   });
 
   test("a character no longer registered has no record and is left out of passes", async () => {

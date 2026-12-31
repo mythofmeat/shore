@@ -5,6 +5,7 @@ import { Message } from "../types.ts";
 export const CompactArgs = Type.Object({
   dry_run: Type.Optional(Nullable(Type.Boolean())),
   keep_turns: Type.Optional(Nullable(U64({ maximum: Number.MAX_SAFE_INTEGER }))),
+  handover: Type.Optional(Nullable(Type.Boolean())),
   focus: Type.Optional(Nullable(Type.String())),
 }, { additionalProperties: false });
 export type CompactArgs = Static<typeof CompactArgs>;

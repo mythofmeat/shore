@@ -10,12 +10,12 @@ export async function atomicWrite(path: string, data: string | Uint8Array): Prom
   await rename(tmp, path);
 }
 
-export function atomicWriteSync(path: string, data: string): void {
+export function atomicWriteSync(path: string, data: string, mode = 0o666): void {
   const dir = dirname(path);
   mkdirSync(dir, { recursive: true });
   const tmp = join(dir, `.${crypto.randomUUID()}.tmp`);
   try {
-    writeFileSync(tmp, data, "utf8");
+    writeFileSync(tmp, data, { encoding: "utf8", mode });
     renameSync(tmp, path);
   } catch (e) {
     rmSync(tmp, { force: true });

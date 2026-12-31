@@ -24,8 +24,8 @@ export interface PriorContext {
 
 export const NO_PRIOR_CONTEXT: PriorContext = { archived: false };
 
-export function priorContextIn(history: HistoryStore, archive: string): PriorContext {
-  const latest = history.latestEntry(archive);
+export function priorContextIn(history: HistoryStore, archive: string, before?: number): PriorContext {
+  const latest = before === undefined ? history.latestEntry(archive) : history.entryBefore(archive, before);
   if (latest !== undefined) return { archived: true, lastAt: latest.last_message_at ?? undefined, handover: latest.handover };
   const handover = history.forkHandover(archive);
   return handover === undefined ? NO_PRIOR_CONTEXT : { archived: true, handover };

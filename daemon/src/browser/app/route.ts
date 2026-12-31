@@ -43,6 +43,10 @@ export function replaceRoute(route: Route, path = location.pathname): void {
   show(parseRoute(routeHash(route)));
 }
 
+export function routeNow(): Route {
+  return current;
+}
+
 export function onChat(): boolean {
   return current.view === "chat";
 }

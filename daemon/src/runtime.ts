@@ -10,7 +10,7 @@ import { shoreLog } from "./log.ts";
 import { mkdirSync, rmSync } from "node:fs";
 
 import { KeepaliveService, startKeepaliveTimer } from "./cache/keepalive.ts";
-import { LastRequestCache } from "./cache/last_request.ts";
+import { LastRequestCache, type KeepaliveReprime } from "./cache/last_request.ts";
 import { CachedRequestRefresher } from "./cache/refresh.ts";
 import { AutonomyService, startAutonomyTimer } from "./autonomy/service.ts";
 import { ReminderClock, type ReminderClockDeps } from "./autonomy/reminder_clock.ts";
@@ -30,12 +30,14 @@ import { moveToProjects } from "./engine/move_to_projects.ts";
 import { adoptAlarms } from "./engine/reminders.ts";
 import { wakeStanding } from "./engine/wake_standing.ts";
 import { HISTORY_DB_FILE } from "./engine/history_store.ts";
+import { latestNews, unreadSince } from "./engine/threads.ts";
 import { mcpBearerToken, type McpServerConfig } from "./config/app.ts";
 import type { LoadedConfig } from "./config/loader.ts";
 import type { HistoryListener } from "./engine/conversation.ts";
 import type { Message } from "./engine/types.ts";
 import type { ServerMessage } from "./protocol/server.ts";
 import type { ToolTurn } from "./handler/generation.ts";
+import { wakePause } from "./handler/wake_pause.ts";
 import type { ToolContextDeps } from "./handler/tool_context.ts";
 import { Diagnostics } from "./diagnostics.ts";
 import { closeWorkspaceHelpers } from "./tools/character_workspace.ts";
@@ -51,12 +53,12 @@ import { closeAgy } from "./llm/providers/agy_connection.ts";
 import { configureSecretStore } from "./llm/secret_store.ts";
 import { configureCredentialStanding } from "./llm/credential_standing.ts";
 import { captureProviders } from "./llm/capture.ts";
-import { withResolvedCredential, withWorkspaceDir } from "./llm/generate.ts";
+import { logCacheUse, withResolvedCredential, withWorkspaceDir } from "./llm/generate.ts";
 import type { SidecarProvider, SidecarRequest } from "./llm/types.ts";
 import { installWireCapture } from "./llm/wire_capture.ts";
 import { prefixFingerprint } from "./cache/keepalive.ts";
 import { McpClient, type McpServerSpec } from "./mcp/client.ts";
-import { NotificationService, realSink, type BrowserPushes, type SuppressPush } from "./notifications.ts";
+import { NotificationService, type Browsers } from "./notifications.ts";
 import {
   McpRegistry,
   type McpRegistryOptions,
@@ -64,6 +66,7 @@ import {
 } from "./tools/mcp_registry.ts";
 import { McpHolder, mcpServerKey, type WantedMcpServer } from "./tools/mcp_holder.ts";
 import { compareByCodePoint } from "./util/sort.ts";
+import { threadLabel } from "./util/thread_names.ts";
 import { historyIndexPath } from "./memory/history_index.ts";
 import { HistoryIndexService } from "./memory/history_index_service.ts";
 import { SnapshotGate } from "./snapshot_gate.ts";
@@ -90,9 +93,10 @@ export interface RuntimeOptions {
   connectMcp?: ((spec: McpServerSpec) => Promise<McpClient>) | undefined;
   mcpRegistryOptions?: Omit<McpRegistryOptions, "onToolsChanged"> | undefined;
   diagnostics?: Diagnostics | undefined;
-  pushes?: BrowserPushes | undefined;
-  suppressPush?: SuppressPush | undefined;
+  browsers?: Browsers | undefined;
 }
+
+type Waker = Pick<ReminderClockDeps, "wake" | "failed">;
 
 export interface ShoreRuntime {
   readonly config: LoadedConfig;
@@ -114,7 +118,7 @@ export interface ShoreRuntime {
   refreshHistoryIndexes(): Promise<void>;
   refreshMcpCaches(): Promise<void>;
   reconnectMcp(): Promise<boolean>;
-  wakeWith(wake: ReminderClockDeps["wake"]): void;
+  wakeWith(waker: Waker): void;
   shutdown(): Promise<void>;
 }
 
@@ -130,7 +134,15 @@ export async function createRuntime(options: RuntimeOptions): Promise<ShoreRunti
   evictCachedImages(config.dirs.cache);
   await moveCharactersToProjects(config);
 
-  const notifier = new NotificationService((character) => registry.effectiveConfig(character).app.notifications, realSink, options.pushes, options.suppressPush);
+  const notifier = new NotificationService({
+    settings: (character) => registry.effectiveConfig(character).app.notifications,
+    threads: {
+      name: ({ character, thread }) => threadLabel(registry.listThreads(character).find(({ id }) => id === thread) ?? { id: thread }),
+      latest: ({ character, thread }) => latestNews(config.dirs.data, character, thread),
+      unreadSince: ({ character, thread }, at) => unreadSince(config.dirs.data, character, thread, at),
+    },
+    browsers: options.browsers,
+  });
   const snapshotGate = new SnapshotGate();
   const callStore = openCallStore(config);
   const halt = Halt.load(config.dirs.data);
@@ -172,17 +184,13 @@ export async function createRuntime(options: RuntimeOptions): Promise<ShoreRunti
     for (const character of historyIndex?.registeredCharacters() ?? []) {
       if (!available.has(character)) historyIndex?.unregister(character);
     }
+    const { dirs } = registry.globalConfig();
     for (const character of available) {
-      const effective = registry.effectiveConfig(character);
       historyIndex?.register({
         character,
-        conversationDir: threadDataDir(
-          effective.dirs.data,
-          character,
-          MAIN_THREAD,
-        ),
-        dbPath: rustJoin(effective.dirs.data, HISTORY_DB_FILE),
-        indexPath: historyIndexPath(effective.dirs.cache, character),
+        conversationDir: threadDataDir(dirs.data, character, MAIN_THREAD),
+        dbPath: rustJoin(dirs.data, HISTORY_DB_FILE),
+        indexPath: historyIndexPath(dirs.cache, character),
       });
     }
   };
@@ -195,6 +203,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<ShoreRunti
       if (!provider) throw new Error(`unsupported sdk: ${req.sdk}`);
       const character = req.context?.character;
       const settings = character === undefined ? registry.globalConfig() : registry.effectiveConfig(character);
+      logCacheUse(req, settings);
       return provider.generate(
         withResolvedCredential(withWorkspaceDir(req, settings), settings, options.env ?? process.env),
       );
@@ -204,6 +213,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<ShoreRunti
       ledgerPath: rustJoin(config.dirs.data, "shore.db"),
       runActivity: async (run) => await snapshotGate.withActivity(run),
       paused: () => halt.halted,
+      rebuild: async (character, thread) => { await reprime(character, thread); },
     },
   );
   halt.onChange((state) => { if (state.halted) keepalive.disarmAll(); });
@@ -226,32 +236,32 @@ export async function createRuntime(options: RuntimeOptions): Promise<ShoreRunti
   });
   await reconnectMcp();
 
+  const reprime = async (character: string, thread: string | undefined): Promise<KeepaliveReprime> => await cache.reprimeFromDisk(
+    character,
+    config.dirs.data,
+    registry.effectiveConfig(character),
+    { mcpRegistry: mcp, thread, env: options.env },
+  );
+
   const cacheRefresh = new CachedRequestRefresher({
     disarm: (character) => { keepalive.disarm(character); },
     invalidate: (character, reason) => { cache.invalidate(character, reason); },
     changesTo: (character) => cache.changesTo(character),
-    rebuild: async (character, thread) => await snapshotGate.withActivity(async () => await cache.reprimeFromDisk(
-      character,
-      config.dirs.data,
-      registry.effectiveConfig(character),
-      {
-        mcpRegistry: mcp,
-        ...(thread === undefined ? {} : { thread }),
-        ...(options.env === undefined ? {} : { env: options.env }),
-      },
-    )),
+    rebuild: async (character, thread) => await snapshotGate.withActivity(async () => await reprime(character, thread)),
   });
 
-  let wake: ReminderClockDeps["wake"] | undefined;
+  let waker: Waker | undefined;
   const emitEvent = options.emitEvent;
   const reminders = new ReminderClock({
     config: (character) => registry.effectiveConfig(character),
     threads: (character) => registry.listThreads(character),
     createThread: async (character, id, threadOptions) => { await registry.createThread(character, id, threadOptions); },
+    paused: async (character, thread) => await wakePause(registry.effectiveConfig(character), character, thread, options.env),
     wake: async (character, thread, text, limitMs, again) => {
-      if (wake === undefined) throw new Error("Shore can't start a wake before it takes messages");
-      return await wake(character, thread, text, limitMs, again);
+      if (waker === undefined) throw new Error("Shore can't start a wake before it takes messages");
+      return await waker.wake(character, thread, text, limitMs, again);
     },
+    failed: (character, thread, why) => { waker?.failed(character, thread, why); },
     ready: async (character, thread, opener) => await (await registry.getOrCreate(character, thread)).readyForAnotherWake(opener),
     standing: async (character, thread) => wakeStanding((await registry.getOrCreate(character, thread)).messages()),
     wrote: async (character, thread) => {
@@ -263,7 +273,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<ShoreRunti
     },
     notice: async (character, thread, wrote) => {
       await registry.noticeThread(character, thread);
-      notifier.notify(character, "autonomous_message", `Shore - ${character}`, wrote);
+      notifier.notifyUnread(["autonomous_message"], { character, thread, body: wrote });
     },
     changed: (character, thread) => {
       if (thread === undefined) emitEvent?.({ type: "reminders_changed", character });
@@ -271,7 +281,9 @@ export async function createRuntime(options: RuntimeOptions): Promise<ShoreRunti
     },
     env: options.env,
   });
-  const autonomy = new AutonomyService({ ringReminders: async (character, now) => { await reminders.ring(character, now); } });
+  const autonomy = new AutonomyService({
+    ringReminders: async (character, now) => { if (registry.configProblem(character) === undefined) await reminders.ring(character, now); },
+  });
   autonomy.attachKeepalive(keepalive);
   autonomy.pauseWhile(() => halt.halted);
 
@@ -296,9 +308,10 @@ export async function createRuntime(options: RuntimeOptions): Promise<ShoreRunti
     refreshMcpCaches,
     reconnectMcp,
     wakeWith(next) {
-      wake = next;
+      waker = next;
     },
     async shutdown() {
+      notifier.close();
       await cacheRefresh.stop();
       closeSignIns();
       closeAgy();
@@ -468,12 +481,12 @@ export interface McpConnecting {
 
 export async function reconnectMcpServers(
   holder: McpHolder,
-  registry: Pick<CharacterRegistry, "globalConfig" | "availableCharacters" | "effectiveConfig">,
+  registry: Pick<CharacterRegistry, "globalConfig" | "configuredCharacters" | "effectiveConfig">,
   connecting: McpConnecting,
 ): Promise<boolean> {
   const global = registry.globalConfig();
   const wanted = wantedMcpServers(
-    [global, ...registry.availableCharacters().map((character) => registry.effectiveConfig(character))],
+    [global, ...registry.configuredCharacters().map((character) => registry.effectiveConfig(character))],
     connecting.env ?? process.env,
   );
   const running = holder.registries;
@@ -551,7 +564,7 @@ export function applySubscriptionProviders(registry: CharacterRegistry): void {
     }
     return providers;
   };
-  setSubscriptionProviders(policy(registry.globalConfig()), registry.availableCharacters().map(
+  setSubscriptionProviders(policy(registry.globalConfig()), registry.configuredCharacters().map(
     (character) => [character, policy(registry.effectiveConfig(character))] as const,
   ));
   const config = registry.globalConfig();

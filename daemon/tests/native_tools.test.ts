@@ -90,16 +90,13 @@ test("a command's workspace write is tracked from before it starts until Claude 
   });
 });
 
-test("a command is refused in a dry run, and one asked to run in the background, without running", async () => {
+test("a command is refused in a dry run, without running", async () => {
   await withWorkspace(async (_dir, make) => {
     const dry = make({ dryRun: true });
     expect(await nativeTools(dry.exec).begin({ id: "toolu_1", name: "bash", input: { command: "touch made" } })).toEqual({
       refused: new Texts().always("tool_dry_run", { tool: "bash" }),
     });
     expect(dry.frames.map((frame) => [frame["type"], frame["is_error"]])).toEqual([["tool_call", undefined], ["tool_result", true]]);
-    const { exec } = make();
-    const background = await nativeTools(exec).begin({ id: "toolu_2", name: "bash", input: { command: "sleep 100", run_in_background: true } });
-    expect(background).toEqual({ refused: expect.stringContaining("run_in_background") as string });
   });
 });
 
@@ -322,6 +319,25 @@ test("only the locale and who is running pass from the daemon's environment to a
     try {
       expect(shell.env["LANG"]).toBe("de_DE.UTF-8");
       expect(shell.env).not.toHaveProperty("SHORE_PRIVATE_PROBE");
+    } finally {
+      shell.close();
+    }
+  });
+});
+
+test("what a character's config passes on to its commands reaches them, and not the program that runs them", async () => {
+  await withWorkspace(async (dir, make) => {
+    daemonCapabilities(NO_CAPABILITIES);
+    setTestEnv("ANTHROPIC_API_KEY", "sk-passed-on");
+    const { exec } = make({ workspace: new CharacterWorkspace(dir, { user: undefined, passEnv: ["ANTHROPIC_API_KEY"], noNewPrivs: true, checkLimitMs: 60_000 }) });
+    const tools = nativeTools(exec);
+    const shell = await tools.shell();
+    try {
+      expect(shell.env).not.toHaveProperty("ANTHROPIC_API_KEY");
+      const start = finishing(await tools.begin({ id: "toolu_1", name: "bash", input: { command: "echo \"$ANTHROPIC_API_KEY $SHORE_TURN\"" } }));
+      const ran = Bun.spawnSync(["bash", "-c", required(start.command)], { cwd: dir, env: { ...shell.env, PATH: process.env["PATH"] } });
+      expect(ran.stdout.toString()).toBe(`sk-passed-on ${String(shell.env["SHORE_TURN"])}\n`);
+      await start.finish({ output: "", isError: false });
     } finally {
       shell.close();
     }

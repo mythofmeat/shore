@@ -58,15 +58,17 @@ test("picture text names what was sent and what was not, by position", () => {
   expect(embedName(embedsIn("![[art/sea/gull.png]]")[0] ?? { source: "", target: "", label: undefined, wikilink: true, at: 0 })).toBe("gull.png");
 });
 
-test("picture text calls a video a video, however it was named", () => {
-  const text = "![[clip]] ![[loop.webm]] ![[too-big.mp4]] ![[gone]]";
+test("picture text calls a video a video and audio audio, however it was named", () => {
+  const text = "![[clip]] ![[loop.webm]] ![[too-big.mp4]] ![[gone]] ![[song]] ![[broken.ogg]]";
   const images = [
     { path: "/data/media/q/sent/a.mp4", embed: "![[clip]]", name: "clip.bin" },
     { path: "/data/media/q/sent/b.webm", embed: "![[loop.webm]]", name: "loop.webm" },
     { path: "", embed: "![[too-big.mp4]]", problem: "over the limit" },
     { path: "", embed: "![[gone]]", problem: "no file matches" },
+    { path: "/data/media/q/sent/c.mp3", embed: "![[song]]", name: "song.ogg" },
+    { path: "", embed: "![[broken.ogg]]", problem: "failed to transcode" },
   ];
-  expect(pictureText(text, images)).toBe("[video: clip.bin] [video: loop.webm] [video not sent: too-big.mp4] [picture not sent: gone]");
+  expect(pictureText(text, images)).toBe("[video: clip.bin] [video: loop.webm] [video not sent: too-big.mp4] [picture not sent: gone] [audio: song.ogg] [audio not sent: broken.ogg]");
 });
 
 test("the notice lists each unsent picture once", () => {

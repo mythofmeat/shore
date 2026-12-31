@@ -458,6 +458,7 @@ function ProviderCard({ state, provider, sdks, refreshed }: { state: ChromeSnaps
   const [editing, setEditing] = useState(false);
   const [dialog, setDialog] = useState<CredentialDialog>();
   const { busy, run } = useAction();
+  const bash = useAction();
   const off = !provider.enabled;
   const standing = providerStanding(provider);
   const own = provider.sdk === OWN_SIGN_IN;
@@ -486,6 +487,9 @@ function ProviderCard({ state, provider, sdks, refreshed }: { state: ChromeSnaps
         {provider.no_auth && !own ? <div className="kv-row"><dt>Auth</dt><dd>None</dd></div> : provider.credentials.length < 2 ? null : <div className="kv-row"><dt>Selection</dt><dd>{selectionLine(provider)}</dd></div>}
         <div className="kv-row"><dt>Models</dt><dd>{modelsLine(provider)}</dd></div>
         {provider.ignore_models.length === 0 ? null : <div className="kv-row"><dt>Ignored models</dt><dd className="mono">{provider.ignore_models.join(", ")}</dd></div>}
+        {provider.shore_bash === undefined ? null : <div className="kv-row"><dt>Use Shore's bash</dt><dd><Switch checked={provider.shore_bash} disabled={bash.busy} label="Use Shore's bash" change={(shoreBash) => void bash.run(async () => {
+          const result = await workspace.actions.run("update_provider", { provider: provider.name, shore_bash: shoreBash }); refreshed(); return result.message;
+        })} /></dd></div>}
       </dl>
       {provider.no_auth && !own ? null : <ul className="credential-list" aria-label={`${provider.name} ${logins ? "logins" : own ? "sign-in" : "keys"}`}>
         {provider.credentials.map((credential, index) => <CredentialRow key={credential.name} provider={provider} credential={credential} index={index} count={keyCount} open={setDialog} refreshed={refreshed} />)}

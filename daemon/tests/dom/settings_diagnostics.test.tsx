@@ -73,13 +73,18 @@ describe("the diagnostics page's answers", () => {
     const checked = { ...reminder(3, "2026-11-18T12:10:00+00:00", "New mail."), check: "./mail", every: "10m" };
     const triggered = await diagnose({ ...report, reminders: [checked, reminder(1, "2026-11-19T09:00:00+00:00", "Later.")] });
     expect(triggered.lines("Current status").slice(1), "a trigger isn't due at any time").toEqual([[`1 reminder scheduled. Next at ${at("2026-11-19T09:00:00+00:00")}: “Later.”`, ""], ["1 reminder on a trigger.", ""]]);
+    const waiting = { ...reminder(4, "2026-11-18T11:00:00+00:00", "Water."), wake_paused: "the plan is full" };
+    const paused = await diagnose({ ...report, reminders: [waiting, { ...checked, wake_paused: "the plan is full" }, reminder(1, "2026-11-19T09:00:00+00:00", "Later.")] });
+    expect(paused.lines("Current status").slice(1), "a paused reminder isn't what comes next").toEqual([[`2 reminders scheduled. Next at ${at("2026-11-19T09:00:00+00:00")}: “Later.”`, ""], ["1 reminder on a trigger.", ""], ["2 reminders paused.", ""]]);
+    const all = await diagnose({ ...report, reminders: [waiting] });
+    expect(all.lines("Current status").slice(1)).toEqual([["1 reminder scheduled.", ""], ["1 reminder paused.", ""]]);
     const none = await diagnose({ ...report, reminders: [] });
     expect(none.lines("Current status")).toEqual([["Idle (no active replies, wakes, or compactions).", ""], ["No reminders scheduled.", ""]]);
     const unknown = await diagnose({ ...report });
     expect(unknown.lines("Current status")).toEqual([["Idle (no active replies, wakes, or compactions).", ""], ["No reminders scheduled.", ""]]);
   });
 
-  test("the recent calls say what each was for, how long it took and how it ended, with failures and problems marked", async () => {
+  test("the recent calls say what each was for, how long it took and how it ended, with failures marked and keys given up on, and each failure is there once", async () => {
     const view = await diagnose({ ...report }, {
       calls: { enabled: true, entries: [
         call(1), call(2, { call_type: "tool_loop", finish_reason: "tool_use", duration_ms: 61_000 }), call(3, { call_type: "wake", finish_reason: "max_tokens", duration_ms: null }),
@@ -99,8 +104,10 @@ describe("the diagnostics page's answers", () => {
       ["", at(STARTED), "Subagent", "opus", "2.4 s", "Max tokens reached"],
       ["", at(STARTED), "Reply", "opus", "2.4 s", "Tool call"],
     ]);
-    expect(view.section("Recent model calls")?.querySelector("tr.bad-row td:last-child")?.className).toBe("form-error");
-    expect(view.lines("Recent model calls")).toEqual([[`${at(STARTED)}: The provider was down`, "status-text bad"], [`${at(STARTED)}: anthropic key “main” failed for opus (it was over its limit). No fallback key available.`, ""]]);
+    const [cells, heads] = ["tr.bad-row td", "th"].map((each) => [...(view.section("Recent model calls")?.querySelectorAll(each) ?? [])]);
+    expect(cells?.at(-1)?.className).toContain("form-error");
+    expect(cells?.slice(1).map((cell) => cell.getAttribute("data-label")), "on a phone each value stands under the name of its column").toEqual(heads?.slice(1).map((head) => head.textContent) ?? []);
+    expect(view.lines("Recent model calls")).toEqual([[`${at(STARTED)}: anthropic key “main” failed for opus (it was over its limit). No fallback key available.`, ""]]);
     const empty = await diagnose({ ...report });
     expect([empty.section("Recent model calls")?.querySelector(".settings-empty")?.textContent, empty.lines("Recent model calls")]).toEqual(["No calls yet.", []]);
     const off = await diagnose({ ...report }, { calls: { enabled: false, entries: [] }, errors: { errors: { count: 0, recent: [] }, key_fallbacks: { count: 1, recent: [{ timestamp: STARTED, provider: "openai", model: "gpt", character: "ada", from_key: "a", to_key: "b", kind: "quota", reason: "full" }] } } });
@@ -122,10 +129,10 @@ describe("the diagnostics page's answers", () => {
       [`mail is retrying: refused. Retrying at ${at(STARTED)}.`, "status-text bad"],
       ["odd is misconfigured.", "status-text bad"],
       [`Cache keepalive for opus halted at ${at(STARTED)}: the cache went cold`, "status-text bad"],
-      ["2 deferred edits waiting for the active reply to finish: notes.md, plan.md.", ""],
+      ["2 edits to prompt files aren't in this thread's prompt yet: notes.md, plan.md.", ""],
     ]);
     const one = await diagnose({ ...report, pending_deferred_edit_count: 1 });
-    expect(one.lines("Tools and connections")).toEqual([["No MCP servers configured.", ""], ["1 deferred edit waiting for the active reply to finish.", ""]]);
+    expect(one.lines("Tools and connections")).toEqual([["No MCP servers configured.", ""], ["1 edit to a prompt file isn't in this thread's prompt yet.", ""]]);
   });
 
   test("the page asks for the status, the last ten calls and the last five problems, refreshes them together, and asks again for the status when the thread changes", async () => {

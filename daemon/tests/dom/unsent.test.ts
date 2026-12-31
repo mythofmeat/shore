@@ -32,7 +32,7 @@ function rig(requests: () => WebRequestInfo[] | Promise<WebRequestInfo[]>) {
   const listeners = new Set<(update: ConnectionUpdate) => void>();
   const connection = { subscribe: (listener: (update: ConnectionUpdate) => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; } } as unknown as BrowserConnection;
   let listed = 0;
-  const restored: [string, number][] = [];
+  const restored: string[] = [];
   const emit = (update: ConnectionUpdate) => { for (const listener of listeners) listener(update); };
   const list = async (): Promise<WebRequestList> => { listed += 1; return { requests: await requests(), max_records: 50, max_result_bytes: 1024 }; };
   return { connection, list, restored, emit, listed: () => listed };
@@ -65,14 +65,14 @@ describe("messages that never reached the daemon", () => {
     await sent("r_accepted");
     await sent("r_running");
     const link = rig(() => [request("r_saved", "completed"), request("r_accepted", "failed", true), request("r_running", "running"), request("r_failed", "failed")]);
-    const unsent = new UnsentMessages(link.connection, link.list, (message, dropped) => { link.restored.push([message.rid, dropped]); });
+    const unsent = new UnsentMessages(link.connection, link.list, (message) => { link.restored.push(message.rid); });
     expect(unsent.list).toBe(link.list);
     link.emit({ kind: "status", status: "connecting", detail: "" });
     await settled();
     expect(link.listed()).toBe(0);
     link.emit({ kind: "status", status: "ready", detail: "" });
     await until(async () => (await unclaimedSending()).length === 1);
-    expect(link.restored).toEqual([["r_lost", 0]]);
+    expect(link.restored).toEqual(["r_lost"]);
     expect(browserDraft("ada/main").current?.text).toBe("lost words");
     expect((await unclaimedSending()).map((message) => message.rid)).toEqual(["r_running"]);
   });
@@ -83,7 +83,7 @@ describe("messages that never reached the daemon", () => {
     await sent("r_1");
     let phase: WebRequestInfo["phase"] = "running";
     const link = rig(() => [request("r_1", phase)]);
-    new UnsentMessages(link.connection, link.list, (message) => { link.restored.push([message.rid, 0]); });
+    new UnsentMessages(link.connection, link.list, (message) => { link.restored.push(message.rid); });
     link.emit({ kind: "status", status: "ready", detail: "" });
     await until(() => link.listed() === 1);
     await settled();

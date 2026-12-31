@@ -47,6 +47,31 @@ test("Back returns to the thread before and Forward comes back, and the tab name
   await finish();
 });
 
+test("two tabs can show two threads, and a thread opened in a new tab has an empty message box while the first tab keeps what was typed there", async ({ page, context }) => {
+  const finish = await watchPage(page);
+  await signIn(page);
+  await createCharacter(page, "wren");
+  await createThread(page, "wren", "garden");
+  const box = page.getByLabel("Message", { exact: true });
+  await box.fill("Water the beans");
+
+  const other = await context.newPage();
+  await other.goto(page.url());
+  await expect(other.locator(".topbar-thread")).toHaveText("garden");
+  await expect(other.locator("article.message.assistant")).toHaveCount(1);
+  await expect(other.getByLabel("Message", { exact: true })).toHaveValue("");
+
+  await threadIn(other.getByRole("navigation", { name: "wren threads" }), "main").click();
+  await expect(other.locator(".topbar-thread")).toHaveText("main");
+  await expect(other).toHaveURL(/\/workspace\/wren\/main$/);
+  await send(other, "A message for main");
+  await expect(page.locator(".topbar-thread")).toHaveText("garden");
+  await expect(page).toHaveURL(/\/workspace\/wren\/garden$/);
+  await expect(page.locator("article.message.user")).toContainText(["garden"]);
+  await expect(box).toHaveValue("Water the beans");
+  await finish();
+});
+
 interface Edges { left: number; right: number; top: number; bottom: number }
 
 async function edgesOf(part: Locator): Promise<Edges> {

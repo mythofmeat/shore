@@ -10,7 +10,6 @@ interface StoredDraft extends KeepsFiles {
 export interface SentMessage { rid: string; conversation: string; tab: string | null; text: string; sent: number }
 interface SendingMessage extends SentMessage { images: Attachment[] }
 interface StoredMessage extends SentMessage, KeepsFiles { images?: InlineFile[] }
-const MAX_DRAFTS = 64;
 const IDLE_FILES_MS = 30 * 24 * 60 * 60_000;
 const TAB_LOCK = "shore.draft.tab.";
 const OWNER = "shore.draft.owner.v2.";
@@ -227,21 +226,21 @@ export class BrowserDraft {
     return this.#save({ ...sent, text: "", images: [] }, { put: message });
   }
 
-  async restore(rid: string, held?: DraftContent, kept = true): Promise<{ restored: boolean; dropped: number }> {
+  async restore(rid: string, held?: DraftContent, kept = true): Promise<boolean> {
     const loaded = await this.load();
     const stored = kept ? await readSending(rid) : undefined;
     const sent = kept && stored === undefined ? undefined : held ?? stored;
-    if (sent === undefined) { sendingHere.delete(rid); return { restored: false, dropped: 0 }; }
+    if (sent === undefined) { sendingHere.delete(rid); return false; }
     const before = this.#current ?? loaded;
-    const { content, dropped } = restoredDraft(sent, before);
+    const content = restoredDraft(sent, before);
     try { await this.#save(content, stored === undefined ? undefined : { take: rid }); } catch (error) {
       if (!(error instanceof SendingTaken)) throw error;
       sendingHere.delete(rid);
       if (this.#current === content) await this.#save(before);
-      return { restored: false, dropped: 0 };
+      return false;
     }
     sendingHere.delete(rid);
-    return { restored: true, dropped };
+    return true;
   }
 
   #save(content: DraftContent, sending?: Sending): Promise<void> {
@@ -314,9 +313,6 @@ export class BrowserDraft {
           const id = conflict ? randomUUID() : this.#id;
           const others = rows.filter((row) => row.id !== id);
           if (content.text !== "" || content.images.length > 0 || Object.keys(content.options ?? {}).length > 0) {
-            if (others.length >= MAX_DRAFTS) {
-              throw new Error("Draft storage is full. Discard a saved draft to save this one; your current text and attachments remain open.");
-            }
             next = { id, conversation: this.conversation, revision: conflict ? 1 : this.#revision + 1,
               text: content.text, files: keep(content.images), updated: Date.now(), ...(content.options === undefined ? {} : { options: content.options }) };
             drafts.put(next);

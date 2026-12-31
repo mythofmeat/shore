@@ -21,10 +21,10 @@ import { DATA_DIRECTORY_LEASE_FILE } from "../src/daemon/data_directory_lease.ts
 import type { InstanceInfo } from "../src/daemon/instances.ts";
 import type { SidecarProvider, SidecarRequest } from "../src/llm/types.ts";
 import { writeReminders } from "../src/engine/reminders.ts";
-import { threadActivityNow } from "../src/engine/threads.ts";
+import { readThreadsIndex, threadActivityNow } from "../src/engine/threads.ts";
 import { shoreLog } from "../src/log.ts";
 import { CharacterWorkspace } from "../src/tools/character_workspace.ts";
-import { resolveShoreDirs } from "../src/config/dirs.ts";
+import { resolveShoreDirs, threadDataDir } from "../src/config/dirs.ts";
 import { OutdatedDatabaseError } from "../src/storage/database.ts";
 import * as runtimeModule from "../src/runtime.ts";
 import * as turnModule from "../src/handler/turn.ts";
@@ -130,6 +130,15 @@ function scriptedProvider(text: string): SidecarProvider {
   } as unknown as SidecarProvider;
 }
 
+const refusal = (): Error => Object.assign(new Error("the model went away"), { status: 400 });
+
+async function notifying(place: Awaited<ReturnType<typeof layout>>, config = ""): Promise<() => Promise<string[]>> {
+  const [script, notified] = [join(place.root, "notify.sh"), join(place.root, "notified")];
+  await writeFile(script, `printf '%s: %s\\n' "$1" "$2" >> '${notified}'\n`);
+  await writeFile(place.configPath, `${MODEL_CONFIG}[notifications]\nvia = "command"\ncommand = ["sh", "${script}", "{title}", "{body}"]\nevents = ["message_complete", "error"]\n${config}`);
+  return async () => existsSync(notified) ? (await readFile(notified, "utf8")).trim().split("\n").sort() : [];
+}
+
 function heldProvider(
   held: Promise<void>,
   text: string,
@@ -206,19 +215,26 @@ class Client {
   }
 }
 
+async function runCommand(client: Client, name: string, args: unknown): Promise<Record<string, unknown>> {
+  client.frames.length = 0;
+  client.send({ type: "command", name, args });
+  return await client.awaitFrame("command_output");
+}
+
+async function answer(client: Client, name: string, args: unknown): Promise<Record<string, unknown>> {
+  client.frames.length = 0;
+  client.send({ type: "command", name, args });
+  await until(() => client.frames.some((frame) => frame["type"] === "command_output" || frame["type"] === "error"), `an answer to ${name}`);
+  return required(client.frames.find((frame) => frame["type"] === "command_output" || frame["type"] === "error"));
+}
+
+async function finishTurn(client: Client, text: string): Promise<void> {
+  client.frames.length = 0;
+  client.send({ type: "message", rid: text, text, stream: true, images: [] });
+  await client.awaitFrame("request_finished");
+}
+
 describe("archiving a conversation", () => {
-  async function runCommand(client: Client, name: string, args: unknown): Promise<Record<string, unknown>> {
-    client.frames.length = 0;
-    client.send({ type: "command", name, args });
-    return await client.awaitFrame("command_output");
-  }
-
-  async function finishTurn(client: Client, text: string): Promise<void> {
-    client.frames.length = 0;
-    client.send({ type: "message", rid: text, text, stream: true, images: [] });
-    await client.awaitFrame("request_finished");
-  }
-
   const homeArrival = (client: Client): Record<string, unknown> | undefined =>
     client.frames.find((frame) => frame["type"] === "history" && frame["selected_thread"] === "main");
 
@@ -274,6 +290,35 @@ describe("archiving a conversation", () => {
     } finally {
       release();
       for (const client of clients) client.close();
+    }
+  });
+
+  test("stops a reply that is being written in it, which isn't a failed one, so nobody is notified and nothing is left of the thread's folder", async () => {
+    const place = await layout();
+    const notified = await notifying(place);
+    const untilStopped = {
+      ...scriptedProvider(""),
+      async *stream(req: SidecarRequest, signal?: AbortSignal) {
+        yield { type: "start", model: req.model };
+        await new Promise((_resolve, reject) => { signal?.addEventListener("abort", () => { reject(signal.reason as Error); }, { once: true }); });
+      },
+    } as unknown as SidecarProvider;
+    const daemon = await start(place, [], { anthropic: untilStopped });
+    const client = await Client.open(daemon, "ada", ["request-lifecycle"]);
+    try {
+      await client.awaitFrame("history");
+      await runCommand(client, "create_thread", { name: "side" });
+      await runCommand(client, "switch_thread", { name: "side" });
+      client.send({ type: "message", rid: "cut off", text: "hi", stream: true, images: [] });
+      await client.awaitFrame("stream_start");
+      const folder = threadDataDir(daemon.runtime.config.dirs.data, "ada", "side");
+      expect(existsSync(folder)).toBe(true);
+      await runCommand(client, "archive_thread", { name: "side" });
+      await until(() => client.frames.some((frame) => frame["type"] === "request_finished" && frame["rid"] === "cut off"), "the reply being stopped");
+      await daemon.shutdown();
+      expect([await notified(), existsSync(folder)]).toEqual([[], false]);
+    } finally {
+      client.close();
     }
   });
 
@@ -424,6 +469,145 @@ describe("what a client gets", () => {
     expect(engine.messages().map((message) => [message.role, message.origin ?? null, message.role === "assistant" ? message.content : null])).toEqual([["user", "autonomous", null], ["assistant", null, "The sky is clear."]]);
   });
 
+  test("a wake that fails notifies the user of why, under the name of its thread, only the first time it is tried", async () => {
+    const place = await layout();
+    const notified = await notifying(place, "\n[wakes]\nenabled = true\n");
+    let tries = 0;
+    const daemon = await start(place, [], { anthropic: { ...scriptedProvider(""), stream: () => { tries += 1; throw refusal(); } } });
+    const { config, reminders } = daemon.runtime;
+    const now = Date.now();
+    writeReminders(config.dirs.data, "ada", { version: 1, next_id: 2, reminders: [{ id: 1, at: new Date(now - 60_000).toISOString(), note: "Look at the sky", created_at: new Date(now - 3_600_000).toISOString(), created_by: "character" }] });
+    for (const later of [0, 3_600_000]) await reminders.ring("ada", now + later);
+    await daemon.shutdown();
+    expect([tries, await notified()]).toEqual([2, ["Look at the sky · ada: Response failed: HTTP 400: the model went away"]]);
+  });
+
+  test("a wake that runs out of time before the model has answered notifies the user as one that fails does, and is listed among the errors", async () => {
+    const place = await layout();
+    const notified = await notifying(place, '\n[wakes]\nenabled = true\ntime_limit = "1s"\n');
+    const daemon = await start(place, [], { anthropic: {
+      ...scriptedProvider(""),
+      async *stream(request: SidecarRequest, signal?: AbortSignal) {
+        yield { type: "start", model: request.model };
+        await new Promise((_resolve, reject) => { signal?.addEventListener("abort", () => { reject(new DOMException("stopped", "AbortError")); }); });
+      },
+    } });
+    const client = await Client.open(daemon, "ada");
+    try {
+      await client.awaitFrame("history");
+      const now = Date.now();
+      writeReminders(daemon.runtime.config.dirs.data, "ada", { version: 1, next_id: 2, reminders: [{ id: 1, at: new Date(now - 60_000).toISOString(), note: "Look at the sky", created_at: new Date(now - 3_600_000).toISOString(), created_by: "character", every: "1d" }] });
+      await daemon.runtime.reminders.ring("ada", now);
+      expect((await runCommand(client, "error_log", {}))["data"]).toMatchObject({ errors: { count: 1, recent: [{ error_type: "wake", message: "Timed out before the character responded", context: "ada/look-at-the-sky" }] } });
+    } finally {
+      client.close();
+    }
+    await daemon.shutdown();
+    expect(await notified()).toEqual(["Look at the sky · ada: Response failed: Timed out before the character responded"]);
+  });
+
+  test("a reply that fails and a wake that does are listed among the errors until the daemon restarts, with where and why, and one that was stopped isn't", async () => {
+    const place = await layout(`${MODEL_CONFIG}\n[wakes]\nenabled = true\n`);
+    const nothing = { errors: { count: 0, recent: [] }, key_fallbacks: { count: 0, recent: [] } };
+    const daemon = await start(place, [], { anthropic: {
+      ...scriptedProvider(""),
+      async *stream(request: SidecarRequest, signal?: AbortSignal) {
+        yield { type: "start", model: request.model };
+        if (!JSON.stringify(request.messages.at(-1)).includes("take your time")) throw refusal();
+        await new Promise((_resolve, reject) => { signal?.addEventListener("abort", () => { reject(new DOMException("stopped", "AbortError")); }); });
+      },
+    } });
+    const client = await Client.open(daemon, "ada", ["request-lifecycle"]);
+    try {
+      await client.awaitFrame("history");
+      const listed = async () => (await runCommand(client, "error_log", {}))["data"];
+      expect(await listed()).toEqual(nothing);
+      client.send({ type: "message", rid: "stopped", text: "take your time", stream: true, images: [] });
+      await client.awaitFrame("stream_start");
+      client.send({ type: "cancel", rid: "stopped" });
+      await client.awaitFrame("request_finished");
+      await finishTurn(client, "hi");
+      const now = Date.now();
+      writeReminders(daemon.runtime.config.dirs.data, "ada", { version: 1, next_id: 2, reminders: [{ id: 1, at: new Date(now - 60_000).toISOString(), note: "Look at the sky", created_at: new Date(now - 3_600_000).toISOString(), created_by: "character" }] });
+      await daemon.runtime.reminders.ring("ada", now);
+      expect(await listed()).toMatchObject({ errors: { count: 2, recent: [
+        { error_type: "reply", message: "HTTP 400: the model went away", context: "ada/main" },
+        { error_type: "wake", message: "HTTP 400: the model went away", context: "ada/look-at-the-sky" },
+      ] } });
+    } finally {
+      client.close();
+    }
+    daemon.stop();
+    await daemon.done;
+    const later = await Client.open(await start(place, [], { anthropic: scriptedProvider("") }), "ada");
+    try {
+      await later.awaitFrame("history");
+      expect((await runCommand(later, "error_log", {}))["data"]).toEqual(nothing);
+    } finally {
+      later.close();
+    }
+  });
+
+  test("a key that was refused is listed with the one used instead, until the daemon restarts", async () => {
+    const keys = ["primary", "spare"].map((name) => `[[providers.anthropic.keys]]\nname = "${name}"\napi_key_env = "SHORE_TEST_${name.toUpperCase()}_KEY"\n`).join("");
+    const place = await layout(MODEL_CONFIG.replace('api_key_env = "SHORE_TEST_KEY"\n', keys));
+    Object.assign(place.env, { SHORE_TEST_PRIMARY_KEY: "sk-primary", SHORE_TEST_SPARE_KEY: "sk-spare" });
+    const answering = scriptedProvider("hello back");
+    const provider = { ...answering, async *stream(request: SidecarRequest) {
+      if (request.api_key === "sk-primary") throw Object.assign(new Error("unauthorized"), { status: 401 });
+      yield* answering.stream(request);
+    } } as SidecarProvider;
+    const fallbacks = async (daemon: RunningDaemon, said: string | undefined): Promise<unknown> => {
+      const client = await Client.open(daemon, "ada", ["request-lifecycle"]);
+      try {
+        await client.awaitFrame("history");
+        if (said !== undefined) await finishTurn(client, said);
+        return ((await runCommand(client, "error_log", {}))["data"] as { key_fallbacks: unknown }).key_fallbacks;
+      } finally {
+        client.close();
+      }
+    };
+    const daemon = await start(place, [], { anthropic: provider });
+    expect(await fallbacks(daemon, "hi")).toMatchObject({ count: 1, recent: [{ provider: "anthropic", from_key: "primary", to_key: "spare", character: "ada", status: 401 }] });
+    daemon.stop();
+    await daemon.done;
+    expect(await fallbacks(await start(place, [], { anthropic: provider }), undefined)).toEqual({ count: 0, recent: [] });
+  });
+
+  test("a message in another thread leaves the reply under way in the first alone, and both are written at the same time", async () => {
+    const place = await layout(MODEL_CONFIG);
+    let release = (): void => {};
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const writing: string[] = [];
+    const daemon = await start(place, [], { anthropic: {
+      ...scriptedProvider(""),
+      async *stream(request: SidecarRequest) {
+        const about = JSON.stringify(request.messages.at(-1)).includes("the roof") ? "the roof" : "the garden";
+        writing.push(about);
+        await held;
+        yield* scriptedProvider(`About ${about}.`).stream(request);
+      },
+    } });
+    const client = await Client.open(daemon, "ada", ["request-lifecycle"]);
+    try {
+      await client.awaitFrame("history");
+      await runCommand(client, "create_thread", { name: "garden" });
+      await runCommand(client, "switch_thread", { name: "main" });
+      client.send({ type: "message", rid: "first", text: "How is the roof?", stream: true, images: [] });
+      await until(() => writing.length === 1, "the first reply to be under way");
+      await runCommand(client, "switch_thread", { name: "garden" });
+      client.send({ type: "message", rid: "second", text: "How is the garden?", stream: true, images: [] });
+      await until(() => writing.length === 2, "the second reply to be under way beside the first");
+      release();
+      await until(() => client.frames.filter((frame) => frame["type"] === "request_finished").length === 2, "both replies to end");
+      const said = async (thread: string): Promise<string[]> => (await daemon.runtime.registry.getOrCreate("ada", thread)).historySnapshot({}).messages.map((message) => message.content);
+      expect([await said("main"), await said("garden")]).toEqual([["How is the roof?", "About the roof."], ["How is the garden?", "About the garden."]]);
+    } finally {
+      release();
+      client.close();
+    }
+  });
+
   test("a chat turn is recorded in the call store", async () => {
     const place = await layout(MODEL_CONFIG);
     const daemon = await start(place, [], { anthropic: scriptedProvider("hello back") });
@@ -496,8 +680,8 @@ describe("a browser opening a thread", () => {
       const history = await browser.frame("history") as Extract<ServerMessage, { type: "history" }>;
       const block = history.messages[0]?.content_blocks[1];
       const get = async (path: string | undefined) => {
-        const answer = await fetch(`${origin}${required(path)}`, { headers: { cookie } });
-        return answer.ok ? sha256Hex(new Uint8Array(await answer.arrayBuffer())) : answer.status;
+        const found = await fetch(`${origin}${required(path)}`, { headers: { cookie } });
+        return found.ok ? sha256Hex(new Uint8Array(await found.arrayBuffer())) : found.status;
       };
       const link = block?.type === "image" ? required(block.source.url) : "";
       expect(await get(link)).toBe(sha256Hex(open));
@@ -526,6 +710,32 @@ describe("hot reload", () => {
       });
     }
   }
+
+  test("a reload that is told to takes an edited prompt file of the config folder into a thread on a Claude model, which otherwise keeps the prompt it started with", async () => {
+    const place = await layout(`${MODEL_CONFIG}\n[[prompt]]\nfile = "house.md"\n`);
+    const house = join(place.root, "config", "house.md");
+    await writeFile(house, "House, first.");
+    const systems: string[] = [];
+    const daemon = await start(place, [], { anthropic: {
+      ...scriptedProvider(""),
+      stream: (request: SidecarRequest) => { systems.push(JSON.stringify(request.system)); return scriptedProvider("Hello.").stream(request); },
+    } });
+    const client = await Client.open(daemon, "ada", ["request-lifecycle"]);
+    try {
+      await client.awaitFrame("history");
+      await finishTurn(client, "hi");
+      await writeFile(house, "House, second.");
+      await finishTurn(client, "still there?");
+      const reload = async (args: object) => (await runCommand(client, "config_reload", args))["data"];
+      expect(await reload({})).toMatchObject({ applied: false, changed_prompt_files: ["house.md"] });
+      expect(await reload({ apply: true, refresh_prompts: true })).toMatchObject({ applied: true, changed_prompt_files: ["house.md"], prompts_refreshed: true });
+      await finishTurn(client, "and now?");
+      expect(systems.map((system) => /House, (first|second)/.exec(system)?.[1])).toEqual(["first", "first", "second"]);
+      expect(await reload({})).toMatchObject({ changed_prompt_files: [] });
+    } finally {
+      client.close();
+    }
+  });
 
   test("a config that will not parse changes nothing", async () => {
     const place = await layout();
@@ -612,12 +822,12 @@ describe("going down", () => {
       const reader = required(events.body).pipeThrough(new TextDecoderStream()).getReader();
       let text = "";
       const told = () => text.split("\n").filter((line) => line !== "").map((line) => (JSON.parse(line) as Record<string, unknown>)["type"]);
-      daemon.server.broadcast({ type: "cache_warning", message: "cold", expected_tokens: 1 });
-      while (!told().includes("cache_warning")) text += (await reader.read()).value ?? "";
+      daemon.server.broadcast({ type: "config_warning", path: "chat.model", message: "gone" });
+      while (!told().includes("config_warning")) text += (await reader.read()).value ?? "";
       daemon.stop();
       await daemon.done;
       for (let next = await reader.read(); !next.done; next = await reader.read()) text += next.value;
-      expect(told()).toEqual(["ping", "cache_warning", "shutdown"]);
+      expect(told()).toEqual(["ping", "config_warning", "shutdown"]);
       expect(await instances(place)).toEqual([]);
       expect(
         existsSync(join(daemon.runtime.config.dirs.data, DATA_DIRECTORY_LEASE_FILE)),
@@ -680,17 +890,45 @@ describe("going down", () => {
     try {
       client.send({ type: "message", text: "hi", stream: true, images: [] });
       await client.awaitFrame("stream_start");
-      expect(settled, "the turn is parked mid-stream before the daemon stops").toBe(false);
+      expect([settled, daemon.leftWorkRunning()], "the turn is parked mid-stream before the daemon stops").toEqual([false, false]);
 
-      daemon.stop();
+      void daemon.shutdown();
       setTimeout(release, 100);
       await daemon.done;
       running.length = 0;
 
-      expect(settled).toBe(true);
+      expect([settled, daemon.leftWorkRunning()]).toEqual([true, false]);
     } finally {
       client.close();
     }
+  });
+
+  test("a command that is under way is finished first, though no work is running and the daemon is told to stop at once", async () => {
+    const place = await layout();
+    const daemon = await start(place);
+    const client = await Client.open(daemon, "ada");
+    const taking = Promise.withResolvers<void>();
+    const taken = Promise.withResolvers<void>();
+    const snapshot = daemon.runtime.snapshotGate.withSnapshot(async () => {
+      taking.resolve();
+      await taken.promise;
+    });
+    await taking.promise;
+    let stopped = false;
+    try {
+      await client.peer.send(decodeClientMessage({ type: "command", name: "create_thread", args: { name: "Garden" } }));
+      daemon.stop();
+      void daemon.done.then(() => { stopped = true; });
+      await Bun.sleep(300);
+      expect(stopped).toBe(false);
+    } finally {
+      taken.resolve();
+      await snapshot;
+      await daemon.done;
+      running.length = 0;
+      client.close();
+    }
+    expect((await readThreadsIndex(daemon.runtime.config.dirs.data, "ada"))?.threads.map(({ id }) => id)).toEqual(["main", "Garden"]);
   });
 
   test("a shutdown stops anyway once the grace period runs out", async () => {
@@ -712,6 +950,30 @@ describe("going down", () => {
     }
   });
 
+  test("a shutdown first notifies of what nobody has read, a reply and one that failed, which leaves its thread unread", async () => {
+    const place = await layout("", ["ada", "bea"]);
+    const notified = await notifying(place);
+    const answers = scriptedProvider("hello back");
+    const daemon = await start(place, [], {
+      anthropic: { ...answers, stream: (request, ...rest) => {
+        if (JSON.stringify(request.messages).includes("please fail")) throw refusal();
+        return answers.stream(request, ...rest);
+      } },
+    });
+    const [ada, bea] = [await Client.open(daemon, "ada"), await Client.open(daemon, "bea")];
+    try {
+      ada.send({ type: "message", text: "hi", stream: true, images: [] });
+      await ada.awaitFrame("stream_end");
+      bea.send({ type: "message", text: "please fail", stream: true, images: [] });
+      await until(() => bea.frames.some((frame) => frame["type"] === "thread_unread" && frame["character"] === "bea" && frame["unread"] === 1), "the failed reply counting as unread");
+      await daemon.shutdown();
+      expect(await notified()).toEqual(["main · ada: hello back", "main · bea: Response failed: HTTP 400: the model went away"]);
+    } finally {
+      ada.close();
+      bea.close();
+    }
+  });
+
   test("web UI settings a browser saved are there when the daemon starts again", async () => {
     const place = await layout('[daemon.web]\nenabled = true\nbind_addr = "127.0.0.1:0"\n');
     const page = async (daemon: RunningDaemon, save?: Record<string, string>) => {
@@ -728,6 +990,50 @@ describe("going down", () => {
     await first.done;
     running.length = 0;
     expect(await page(await start(place))).toEqual({ values: { "shore.theme": "fog" } });
+  });
+
+  test("a cache that was being kept warm is pinged when it would have been, unless what the character is sent has changed", async () => {
+    for (const [change, config, pings] of [["nothing", "", 1], ["the tools", "[tools]\nenabled = [\"read\"]\n", 0]] as const) {
+      const place = await layout(MODEL_CONFIG);
+      const sent: SidecarRequest[] = [];
+      const provider = scriptedProvider("hello back");
+      const pinged: SidecarProvider = {
+        stream: (request) => { sent.push(request); return provider.stream(request); },
+        generate: async (request) => {
+          if (request.context?.call_type === "keepalive") sent.push(request);
+          return { model: request.model, content: "", content_blocks: [], finish_reason: "end_turn", usage: { input_tokens: 1, output_tokens: 1, cache_read_tokens: 4096, cache_creation_tokens: 0 }, timing: { total_ms: 1, time_to_first_token_ms: 1 } };
+        },
+      };
+      const before = await start(place, [], { anthropic: pinged });
+      const client = await Client.open(before, "ada", ["request-lifecycle"]);
+      await client.awaitFrame("history");
+      await runCommand(client, "set_model_setting", { key: "cache_keepalive", value: "55m" });
+      await finishTurn(client, "hi");
+      await runCommand(client, "create_thread", { name: "side" });
+      await finishTurn(client, "still in the first one");
+      const due = required(before.runtime.keepalive.nextPingAt("ada"));
+      client.close();
+      before.stop();
+      await before.done;
+
+      await writeFile(place.configPath, MODEL_CONFIG + config);
+      const { keepalive } = (await start(place, [], { anthropic: pinged })).runtime;
+      const restored = required(keepalive.nextPingAt("ada"));
+      expect([keepalive.warmThread("ada"), due - restored < 1000], change).toEqual(["main", true]);
+      const [, reply] = sent.splice(0);
+      const clock = spyOn(Date, "now").mockReturnValue(restored);
+      try {
+        await keepalive.tick();
+      } finally {
+        clock.mockRestore();
+      }
+      expect(sent.map((request) => [request.context?.call_type, request.context?.thread]), change).toEqual(Array.from({ length: pings }, () => ["keepalive", "main"]));
+      for (const ping of sent) {
+        expect([ping.system, ping.tools]).toEqual([required(reply).system, required(reply).tools]);
+        expect(ping.messages.slice(0, required(reply).messages.length)).toEqual(required(reply).messages);
+        expect(JSON.stringify(ping.messages)).toContain("still in the first one");
+      }
+    }
   });
 
   test("the port is free afterwards", async () => {
@@ -1177,6 +1483,85 @@ describe("a daemon coming up with characters", () => {
     await until(() => lines.includes("warn: Could not start a character's init script"), "the init script failing to start");
   });
 
+  test("one with a mistake in its own config is held back, with the reason, while the others work, and is there again once it is corrected", async () => {
+    const place = await layout(`${MODEL_CONFIG}\n[wakes]\nenabled = true\n`, ["ada", "bo"]);
+    const own = join(dirname(place.configPath), "characters", "ada", "config.toml");
+    await writeFile(own, "[chat]\nmodle = \"x\"\n");
+    const why = `invalid config for character "ada": failed to parse config.toml: ${own}: unknown field \`chat.modle\``;
+    const [info, warn, error] = [spyOn(shoreLog, "info"), spyOn(shoreLog, "warn"), spyOn(shoreLog, "error")];
+    const logged = (level: typeof warn, text: string): string[] => level.mock.calls.map(([line]) => String(line)).filter((line) => line.includes(text));
+    try {
+      const daemon = await start(place, [], { anthropic: scriptedProvider("Here.") });
+      expect(logged(warn, "can't be used")).toEqual([`shore: ada can't be used until its config is corrected: ${why}`]);
+      const { config, autonomy, registry } = daemon.runtime;
+      const now = Date.now();
+      writeReminders(config.dirs.data, "ada", { version: 1, next_id: 2, reminders: [{ id: 1, at: new Date(now - 60_000).toISOString(), note: "Look at the sky", created_at: new Date(now - 3_600_000).toISOString(), created_by: "character" }] });
+
+      const say = async (character: string): Promise<unknown[]> => {
+        const client = await Client.open(daemon, character, ["request-lifecycle"]);
+        try {
+          client.send({ type: "message", rid: "said", text: "hello", stream: true, images: [] });
+          await client.awaitFrame("request_finished");
+          return client.frames.filter((frame) => frame["type"] === "stream_end").map((frame) => frame["content"]);
+        } finally { client.close(); }
+      };
+      expect(await say("bo")).toEqual(["Here."]);
+      const opening = await Client.open(daemon, "ada");
+      expect([opening.peer.session.selectedCharacter, (await opening.awaitFrame("error"))["message"]]).toEqual([null, why]);
+      opening.close();
+      const asking = await daemon.server.attachLocal({ clientType: "http", clientName: "test", history: false, broadcasts: false, character: "ada" });
+      await asking.send(decodeClientMessage({ type: "command", rid: "status", name: "status", args: {} }));
+      expect((await asking.events().next()).value).toMatchObject({ type: "error", code: "invalid_request", message: why });
+      await asking.detach();
+      await autonomy.runDue();
+      expect([registry.listThreads("ada").map((thread) => thread.id), logged(error, "ada")]).toEqual([["main"], []]);
+
+      await writeFile(own, "[chat]\nmax_retries = 1\n");
+      await until(() => logged(info, "config hot reload applied").length === 1, "the corrected config to be taken up");
+      expect(await say("ada")).toEqual(["Here."]);
+      await autonomy.runDue();
+      expect(registry.listThreads("ada").map((thread) => thread.id)).toContain("look-at-the-sky");
+    } finally {
+      for (const spy of [info, warn, error]) spy.mockRestore();
+    }
+  });
+
+  test("can be looked at and have its prompt changed while no character is chosen, if it is named", async () => {
+    const place = await layout(MODEL_CONFIG, ["ada", "bo"]);
+    const daemon = await start(place, []);
+    const client = await Client.open(daemon, null);
+    try {
+      expect(await answer(client, "character_info", { name: "bo" })).toMatchObject({ data: { name: "bo", active: false, prompt_files: ["SOUL.md"], pending_deferred_edits: [] } });
+      expect(await answer(client, "character_prompt", { name: "bo", content: "You are Bo." })).toMatchObject({ data: { character: "bo", exists: true } });
+      expect(await answer(client, "character_prompt", { name: "bo" })).toMatchObject({ data: { character: "bo", content: "You are Bo." } });
+      for (const name of ["character_info", "character_prompt"]) {
+        expect(await answer(client, name, { name: "" })).toMatchObject({ type: "error", message: 'multiple characters available (["ada", "bo"]) — specify one with --character or SHORE_CHARACTER' });
+      }
+      expect(await answer(client, "character_info", { name: "cy" })).toMatchObject({ type: "error", message: "Character not found: cy" });
+    } finally { client.close(); }
+  });
+
+  test("starts the init script of one that was held back as soon as its config loads, and of nobody a second time", async () => {
+    const place = await layout('[tools]\nuser = "nobody"\n', ["ada", "bo"]);
+    const own = join(dirname(place.configPath), "characters", "ada", "config.toml");
+    await writeFile(own, "[tools]\nusr = \"ada-tools\"\n");
+    const users: unknown[] = [];
+    const log: Logger = { warn: (message, given) => { if (message === "Could not start a character's init script") users.push(given?.["user"]); } };
+    const info = spyOn(shoreLog, "info");
+    const reloads = () => info.mock.calls.filter(([line]) => String(line).startsWith("shore: config hot reload applied")).length;
+    try {
+      running.push(await startDaemon({ argv: ["--config", place.configPath, "--addr", "127.0.0.1:0"], env: place.env, providers: {}, instancesPath: place.instancesPath, log, autoDiscovery: false }));
+      await until(() => users.length > 0, "bo's init script failing to start");
+      await writeFile(own, "[tools]\nuser = \"ada-tools\"\n");
+      await until(() => users.length > 1, "ada's init script failing to start");
+      await writeFile(own, "[tools]\nuser = \"other-tools\"\n");
+      await until(() => reloads() === 2, "the next change to be taken up");
+      await writeFile(own, "[tools]\nuser = \"ada-tools\"\n");
+      await until(() => reloads() === 3, "the last change to be taken up");
+      expect(users).toEqual(["nobody", "ada-tools"]);
+    } finally { info.mockRestore(); }
+  });
+
   test("registers every character's autonomy, and says so, before their activity has been read from history", async () => {
     const place = await layout("", ["ada", "bo"]);
     const { log, fields } = recorder();
@@ -1195,6 +1580,36 @@ describe("a daemon coming up with characters", () => {
 });
 
 describe("the web UI while a long reply runs", () => {
+  test("deleting a character leaves another browser that has it open without one, and what is still sent from there goes to nobody else", async () => {
+    const place = await layout(`${MODEL_CONFIG}[daemon.web]\nenabled = true\nbind_addr = "127.0.0.1:0"\n`, ["ada", "bo"]);
+    const daemon = await start(place, [], { anthropic: scriptedProvider("noted") });
+    const origin = required(daemon.web).origin;
+    const authorization = `Bearer ${await signedInCli(origin)}`;
+    const request = async (path: string, body: unknown = {}): Promise<unknown> =>
+      await (await fetch(`${origin}${path}`, { method: "POST", headers: { authorization, "content-type": "application/json" }, body: JSON.stringify(body) })).json();
+    const { code } = await request("/api/login-code") as { code: string };
+    const cookie = (await fetch(`${origin}/api/login`, { method: "POST", headers: { origin, "content-type": "application/json" }, body: JSON.stringify({ code }) }))
+      .headers.get("set-cookie")?.split(";", 1)[0] ?? "";
+    const here = new BrowserSocket(origin, cookie);
+    const elsewhere = new BrowserSocket(origin, cookie);
+    try {
+      for (const browser of [here, elsewhere]) await browser.attach("bo", "main", ["history-deltas", "request-lifecycle"]);
+      await request("/api/op/message?character=ada", { text: "for ada", stream: false });
+      here.send({ type: "command", rid: "delete", name: "delete_character", args: { character: "bo", confirm: "bo" } });
+      expect(await here.frame("request_finished", "delete")).toMatchObject({ outcome: "completed" });
+      await until(() => elsewhere.messages.some((frame) => frame.type === "history" && frame.selected_character === undefined), "the other browser to hear that its character is gone");
+
+      elsewhere.send({ type: "message", rid: "late", text: "for bo", stream: true, images: [] });
+      expect(await elsewhere.frame("request_finished", "late")).toMatchObject({ outcome: "failed", error: { message: 'character "bo" not found (available: ["ada"])' } });
+      elsewhere.send({ type: "command", rid: "settings", name: "config", args: {} });
+      expect(await elsewhere.frame("request_finished", "settings"), "its settings still open").toMatchObject({ outcome: "completed" });
+      const kept = await request("/api/op/log?character=ada") as { messages: { content: string }[] };
+      expect(kept.messages.map((message) => message.content)).toEqual(["for ada", "noted"]);
+    } finally {
+      for (const browser of [here, elsewhere]) await browser.close();
+    }
+  });
+
   test("a browser that opens the thread mid-reply, or switches into it, gets everything said so far and stays connected", async () => {
     const place = await layout(`${MODEL_CONFIG}[daemon.web]\nenabled = true\nbind_addr = "127.0.0.1:0"\n`);
     let parked = (): void => {};
@@ -1322,13 +1737,6 @@ describe("stopping everything", () => {
     } as unknown as SidecarProvider;
   }
 
-  async function answer(client: Client, name: string, args: unknown): Promise<Record<string, unknown>> {
-    client.frames.length = 0;
-    client.send({ type: "command", name, args });
-    await until(() => client.frames.some((frame) => frame["type"] === "command_output" || frame["type"] === "error"), `an answer to ${name}`);
-    return required(client.frames.find((frame) => frame["type"] === "command_output" || frame["type"] === "error"));
-  }
-
   test("cuts off a reply mid-stream and tells every client, then no message or command reaches a model, through a restart, until it is resumed", async () => {
     const calls: (AbortSignal | undefined)[] = [];
     const place = await layout(MODEL_CONFIG);
@@ -1359,6 +1767,7 @@ describe("stopping everything", () => {
       expect(await answer(writer, "keepalive_ping_now", {})).toMatchObject({ type: "error", message: HALTED_MESSAGE });
       expect(await answer(writer, "compact", { keep_turns: 0 })).toMatchObject({ type: "error", message: HALTED_MESSAGE });
       expect(await answer(writer, "compact", { dry_run: true })).not.toMatchObject({ message: HALTED_MESSAGE });
+      expect(await answer(writer, "finish_sign_in", { provider: "claude_agent", credential: "ren", code: "code#state" })).toMatchObject({ type: "error", code: "not_found" });
       expect(await answer(writer, "status", {})).toMatchObject({ data: { halted_since: since } });
       expect(calls).toHaveLength(1);
     } finally {

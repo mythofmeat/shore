@@ -143,13 +143,13 @@ export function targetLabel(target: ModelTarget, character: string | null): stri
   }
 }
 
-async function applyModel(state: ChromeSnapshot, target: ModelTarget, { model, effort }: ModelChoice, usual: string | undefined, includeHidden: boolean): Promise<void> {
+async function applyModel(state: ChromeSnapshot, target: ModelTarget, { model, effort }: ModelChoice, usual: string | undefined): Promise<void> {
   switch (target.kind) {
-    case "thread": await workspace.actions.run("thread_model", { name: target.id ?? state.thread ?? "", model, effort }); break;
-    case "project": workspace.noteProjects((await workspace.actions.run("edit_project", { id: target.id, model, effort })).projects); break;
+    case "thread": await workspace.actions.run("thread_model", { name: target.id ?? state.thread ?? "", model, include_hidden: true, effort }); break;
+    case "project": workspace.noteProjects((await workspace.actions.run("edit_project", { id: target.id, model, include_hidden: true, effort })).projects); break;
     case "character":
       if (model === null) await workspace.actions.run("reset_model", {});
-      else await workspace.actions.run("switch_model", { name: model, include_hidden: includeHidden, ...(effort === null || effort === usual ? {} : { effort }) });
+      else await workspace.actions.run("switch_model", { name: model, include_hidden: true, ...(effort === null || effort === usual ? {} : { effort }) });
       break;
   }
 }
@@ -217,7 +217,7 @@ export function ModelPicker({ state, close, target: initial, changed, scopes = t
   const usesIt = thread?.chat_model === undefined && project?.chat_model === undefined;
   const forChat = (target.kind === "thread" && (target.id ?? state.thread) === state.thread) || (target.kind === "project" && thread?.chat_model === undefined) || (target.kind === "character" && usesIt);
   const apply = async () => {
-    await applyModel(state, target, choice, offered.usual, hidden);
+    await applyModel(state, target, choice, offered.usual);
     if (forChat) await workspace.refreshThreads();
     await changed?.();
     toasts.show(`${targetLabel(target, state.character)} now uses ${withEffort(choice.model === null ? "the default model" : shortModel(choice.model), choice.effort)}`);

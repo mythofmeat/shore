@@ -77,7 +77,7 @@ export function agyPlanBlockFor(request: SidecarRequest, now: number = Date.now(
   if (request.sdk !== "agy" || context === undefined) return undefined;
   const zone = zoneFor(context.usage?.timezone ?? "local");
   for (const group of agyPlanLimitsReport(context.usage, now, request.model)?.groups ?? []) {
-    const limit = group.windows.find((item) => item.over_limit && actionBlocks(item.action, context));
+    const limit = group.windows.findLast((item) => item.over_limit && actionBlocks(item.action, context));
     if (limit !== undefined) return planLimitBlock(agyLimitName(group.name, limit.window), "agy", limit, zone);
   }
   return undefined;

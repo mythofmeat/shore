@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
 
-import { imageSupportFor, isImageRejection, learnedImageSupportPath, readLearnedImageSupport, recordImageRejection } from "../src/llm/image_support.ts";
+import { isImageRejection, learnedImageSupportPath, readLearnedImageSupport, recordImageRejection } from "../src/llm/image_support.ts";
 import { shoreLog } from "../src/log.ts";
 import { testTmp } from "./support/tmp.ts";
 
@@ -65,15 +65,6 @@ describe("what's been learned about a provider's models and pictures", () => {
     } finally {
       warned.mockRestore();
     }
-  });
-
-  test("a model's declared support comes first, then what discovery found, then what was learned", () => {
-    const cache = freshCache();
-    learned(cache, JSON.stringify({ version: 1, models: { m: false } }));
-    const support = (declared?: boolean, discovered?: boolean) =>
-      imageSupportFor({ providerKey: "openrouter", modelId: "m", ...(declared === undefined ? {} : { declared }), ...(discovered === undefined ? {} : { discovered }) }, cache);
-    expect([support(true, false), support(undefined, true), support(undefined, undefined)]).toEqual([true, true, false]);
-    expect(imageSupportFor({ providerKey: "openrouter", modelId: "unknown" }, cache)).toBeUndefined();
   });
 });
 

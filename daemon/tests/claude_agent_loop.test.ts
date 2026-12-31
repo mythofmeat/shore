@@ -20,6 +20,7 @@ import type { ToolUseEvent } from "../src/engine/tool_loop.ts";
 import type { ContentBlock, Message, Role } from "../src/engine/types.ts";
 import type { GenerateResponse, SidecarRequest, StreamEvent, ToolDefinition, ToolLoopOptions } from "../src/llm/types.ts";
 import { until } from "./support/until.ts";
+import { required } from "../src/util/required.ts";
 
 const SCHEMA: Record<string, unknown> = { type: "object" };
 
@@ -152,7 +153,8 @@ describe("the tool budget", () => {
     expect(agent.toolOutcomes[1]?.allowed).toBe(false);
     expect(agent.toolOutcomes[1]?.denial).toContain("Tool call limit reached");
     expect(done(events)).toMatchObject({ content: "what I have is enough", finish_reason: "end_turn" });
-    expect(tools.recorded.map((entry) => entry.role)).toEqual(["assistant", "user", "assistant"]);
+    expect(tools.recorded.map((entry) => entry.role)).toEqual(["assistant", "user", "assistant", "user"]);
+    expect(tools.recorded[3]?.blocks).toEqual([{ type: "tool_result", tool_use_id: "toolu_1_0", content: required(agent.toolOutcomes[1]?.denial), is_error: true }]);
     expect(tools.finishedTurns).toHaveLength(3);
   });
 
@@ -214,7 +216,6 @@ describe("Claude Code's own Bash and Read", () => {
     expect(options?.tools).toEqual(["Bash", "Read"]);
     expect(options?.env).toMatchObject({ SHORE_TURN: "turn-1", CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1" });
     expect(Object.keys(options?.mcpServers ?? {})).toEqual(["shore"]);
-    expect(await options?.canUseTool?.("Bash", {}, { signal: new AbortController().signal, toolUseID: "toolu_x", requestId: "req_x" })).toEqual({ behavior: "allow" });
     expect(tools.began).toEqual([{ id: "toolu_0_0", name: "bash", input: { command: "echo \"$SHORE_TURN\"" } }]);
     expect(tools.dispatched.map((use) => use.name)).toEqual(["search_web"]);
     expect(tools.outcomes).toEqual([{ output: "turn-1", isError: false }]);
@@ -224,6 +225,27 @@ describe("Claude Code's own Bash and Read", () => {
     ]);
     expect(tools.shells).toEqual({ opened: 1, closed: 1 });
     expect(done(events)).toMatchObject({ content: "Done." });
+  });
+
+  test("leave bash to Shore when Shore is set to run it, and keep read", async () => {
+    const tools = nativePhase();
+    const { agent } = await drive({ rounds: [
+      { blocks: [], toolCalls: [{ name: "bash", input: { command: "ls" } }] },
+      { blocks: [{ kind: "text", text: "Done." }] },
+    ] }, tools, request({ tools: [{ ...def("bash"), shore_runs: true }, def("read")] }));
+    const options = agent.calls[0]?.options;
+    expect(options?.tools).toEqual(["Read"]);
+    expect(options?.env).not.toHaveProperty("BASH_DEFAULT_TIMEOUT_MS");
+    expect(Object.keys(options?.mcpServers ?? {})).toEqual(["shore"]);
+    expect([tools.began, tools.dispatched]).toEqual([[], [{ id: "toolu_0_0", name: "bash", input: { command: "ls" } }]]);
+    expect(tools.recorded[1]).toEqual({ role: "user", blocks: [result("toolu_0_0", "ok")] });
+    expect(tools.shells).toEqual({ opened: 1, closed: 1 });
+  });
+
+  test("leave the turn's shell alone when neither of them is offered", async () => {
+    const tools = nativePhase();
+    await drive({ rounds: [{ blocks: [{ kind: "text", text: "Done." }] }] }, tools, request({ tools: [def("search_web")] }));
+    expect(tools.shells).toEqual({ opened: 0, closed: 0 });
   });
 
   test("run the command Shore hands back in place of the one asked for, and a failing one is answered as an error", async () => {
@@ -250,6 +272,19 @@ describe("Claude Code's own Bash and Read", () => {
     expect(tools.recorded[1]).toEqual({ role: "user", blocks: [{ type: "tool_result", tool_use_id: "toolu_0_0", content: "not in a dry run", is_error: true }] });
   });
 
+  test("a command Claude Code turns down after Shore let it through is closed as failed, with Claude Code's reason as its result", async () => {
+    const tools = nativePhase();
+    const { events } = await drive({ rounds: [
+      { blocks: [], toolCalls: [{ name: "bash", input: { command: "touch made" }, turnedDown: "Approve only if you have read the script." }, { name: "bash", input: { command: "echo fine" } }] },
+      { blocks: [{ kind: "text", text: "One of them ran." }] },
+    ] }, tools, request({ tools: SHELL_TOOLS }));
+    expect(tools.outcomes).toEqual([{ output: "fine", isError: false }, { output: "Approve only if you have read the script.", isError: true }]);
+    expect(tools.recorded[1]).toEqual({ role: "user", blocks: [
+      { type: "tool_result", tool_use_id: "toolu_0_0", content: "Approve only if you have read the script.", is_error: true }, result("toolu_0_1", "fine"),
+    ] });
+    expect(done(events).content).toBe("One of them ran.");
+  });
+
   test("a spent tool budget refuses them before Shore is asked", async () => {
     const tools = nativePhase();
     const { agent } = await drive({ rounds: [
@@ -264,7 +299,6 @@ describe("Claude Code's own Bash and Read", () => {
   test("are left to Shore's server for a tool phase that can't hand them over", async () => {
     const { agent } = await drive({ rounds: [{ blocks: [{ kind: "text", text: "Hi." }] }] }, phase(), request({ tools: SHELL_TOOLS }));
     expect(agent.calls[0]?.options.tools).toEqual([]);
-    expect(agent.calls[0]?.options.hooks).toBeUndefined();
     expect(agent.calls[0]?.options.env).not.toHaveProperty("CLAUDE_CODE_DISABLE_BACKGROUND_TASKS");
   });
 
@@ -280,7 +314,7 @@ describe("Claude Code's own Bash and Read", () => {
     expect(open?.env).toMatchObject({ BASH_DEFAULT_TIMEOUT_MS: "86400000", BASH_MAX_TIMEOUT_MS: "86400000" });
     expect(open?.settings).not.toHaveProperty("bashOutputMaxChars");
     expect(Object.values(open?.hooks ?? {}).map((matchers) => matchers.map((matcher) => [matcher.matcher, matcher.timeout]))).toEqual([
-      [["^(Bash|Read)$", 7200]], [["^(Bash|Read)$", 7200]], [["^(Bash|Read)$", 7200]],
+      [[undefined, 7200]], [["^(Bash|Read)$", 7200]], [["^(Bash|Read)$", 7200]],
     ]);
   });
 
@@ -452,19 +486,35 @@ describe("a turn that runs tools", () => {
     expect(plain.record()?.entries.map((entry) => entry.uuid)).toEqual([undefined]);
   });
 
-  test("a round whose calls are only partly allowed records the answers it got once the next round starts, or once the run ends", async () => {
+  test("a round whose calls are only partly answered records the answers it got once the next round starts, or once the run ends", async () => {
     for (const answered of [true, false]) {
       const tools = phase();
       await drive({ rounds: [
-        { blocks: [], toolCalls: [{ name: "read" }, { name: "rm" }] },
+        {
+          blocks: [{ kind: "tool_use", id: "toolu_lost", name: "mcp__shore__read", input: { path: "b" } }], toolCalls: [{ name: "read" }],
+          frames: [{ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_lost", content: "never ran here" }] }, parent_tool_use_id: null, uuid: "answered", session_id: "session-fake" }],
+        },
         ...(answered ? [{ blocks: [{ kind: "text" as const, text: "Only read." }] }] : []),
       ] }, tools);
       expect(tools.recorded).toEqual([
-        { role: "assistant", blocks: [call("toolu_0_0", "read", {}), call("toolu_0_1", "mcp__shore__rm", {})] },
+        { role: "assistant", blocks: [call("toolu_lost", "read", { path: "b" }), call("toolu_0_0", "read", {})] },
         { role: "user", blocks: [result("toolu_0_0", "ok")] },
       ]);
       expect(tools.finishedTurns).toHaveLength(answered ? 2 : 1);
     }
+  });
+
+  test("a call that is turned down has the reason as its result, beside those of the calls that ran", async () => {
+    const tools = phase();
+    await drive({ rounds: [
+      { blocks: [], toolCalls: [{ name: "rm" }, { name: "read" }] },
+      { blocks: [{ kind: "text", text: "Only read." }] },
+    ] }, tools);
+    expect(tools.recorded).toEqual([
+      { role: "assistant", blocks: [call("toolu_0_0", "mcp__shore__rm", {}), call("toolu_0_1", "read", {})] },
+      { role: "user", blocks: [{ type: "tool_result", tool_use_id: "toolu_0_0", content: "mcp__shore__rm is not one of shore's tools", is_error: true }, result("toolu_0_1", "ok")] },
+    ]);
+    expect(tools.finishedTurns).toHaveLength(2);
   });
 
   test("a call that comes before its round has finished waits for it, in later rounds too", async () => {
@@ -957,7 +1007,7 @@ describe("an account that refuses partway through a tool turn", () => {
   ] satisfies [string, FakeScript["rounds"]][])("%s, ends the turn with the refusal and lets the login go, without trying another", async (_name, rounds) => {
     await twoAccounts();
     const { events, agent } = await drive([{ rounds }, { rounds: [{ blocks: [{ kind: "text", text: "Never said." }] }] }], phase(), request({ context: { character: "ada", call_type: "message", thinking_enabled: false } }));
-    expect(failure(events).message).toBe("claude_agent: usage limit reached: You've hit your limit.");
+    expect(failure(events).message).toBe("HTTP 429: usage limit reached: You've hit your limit.");
     expect(failure(events).cause).toMatchObject({ name: "ClaudeAccountRefusal", status: 429 });
     expect(events.filter((event) => event.type === "provider_warning")).toEqual([]);
     expect(agent.calls).toHaveLength(1);
@@ -992,7 +1042,7 @@ describe("an account that refuses partway through a tool turn", () => {
       return events;
     };
     expect(done(await turn({ rounds: [{ blocks: [], toolCalls: [{ name: "read" }] }, { blocks: [{ kind: "text", text: "Done." }] }], modelUsage: usage(1_000_000) })).content).toBe("Done.");
-    expect(failure(await turn({ rounds: [REFUSED], modelUsage: usage(300_000) })).message).toBe("claude_agent: usage limit reached: You've hit your limit.");
+    expect(failure(await turn({ rounds: [REFUSED], modelUsage: usage(300_000) })).message).toBe("HTTP 429: usage limit reached: You've hit your limit.");
     expect(sizes).toStrictEqual([["claude_agent", "claude-opus-5", 1_000_000], ["claude_agent", "claude-opus-5", 300_000]]);
   });
 });

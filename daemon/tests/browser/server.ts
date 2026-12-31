@@ -19,10 +19,15 @@ import { PROMPT_LIST_TOML } from "../support/prompt_list.ts";
 import { PasswordStore } from "../../src/web/password.ts";
 import { base64Bytes } from "../../src/util/base64.ts";
 
+const WAV_HEADER_30_SECONDS = String.raw`RIFF\xa4\xa9\x03\x00WAVEfmt \x10\x00\x00\x00\x01\x00\x01\x00\x40\x1f\x00\x00\x40\x1f\x00\x00\x01\x00\x08\x00data\x80\xa9\x03\x00`;
+
 answerPricingCatalogsWithNoModels();
 const root = await mkdtemp(join(tmpdir(), "shore-gui-test-"));
 const agy = process.env["SHORE_BROWSER_AGY"] === "true" ? standInAgy(join(root, "agy"), { turns: [{ steps: [{ text: "Still thinking" }, { hold: true }] }] }) : undefined;
-if (agy !== undefined) signAgyIn(agy.home, "ada@example.com");
+if (agy !== undefined) {
+  signAgyIn(agy.home, "ada@example.com");
+  agy.usage.set("ada@example.com", { code: 0, out: `Gemini Models\tWeekly Limit Remaining\t45%\t${new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString()}\n`, err: "" });
+}
 await mkdir(join(root, "config"));
 const configPath = join(root, "config", "shore.toml");
 setTestEnv("SHORE_BROWSER_DISCOVERY_KEY", "private-discovery-fixture-key");
@@ -188,6 +193,19 @@ const provider: SidecarProvider = {
         return;
       }
       const text = "Two loops from the send video fixture\n\n![[square.webm]]\n\n![[strip.webm]]";
+      yield { type: "text", text };
+      yield { type: "done", content: text, finish_reason: "end_turn", usage, timing: { total_ms: 1, time_to_first_token_ms: 1 } };
+      return;
+    }
+    const recorded = request.messages.at(-1)?.content.some((block) => block.type === "tool_result" && block.tool_use_id === "record-song") === true;
+    if (question.includes("send audio fixture") || recorded) {
+      const usage = { input_tokens: 4, output_tokens: 2, cache_read_tokens: 0, cache_creation_tokens: 0 };
+      if (!recorded) {
+        yield { type: "tool_use", id: "record-song", name: "bash", input: { command: `mkdir -p art && printf '${WAV_HEADER_30_SECONDS}' > art/song.wav && head -c 240000 /dev/zero | tr '\\0' '\\200' >> art/song.wav && printf OggS > art/broken.ogg` } };
+        yield { type: "done", content: "", finish_reason: "tool_use", usage, timing: { total_ms: 1, time_to_first_token_ms: 1 } };
+        return;
+      }
+      const text = "A song from the send audio fixture\n\n![a rather long name for a song of thirty quiet seconds](art/song.wav)\n\nand ![[broken.ogg]] went astray";
       yield { type: "text", text };
       yield { type: "done", content: text, finish_reason: "end_turn", usage, timing: { total_ms: 1, time_to_first_token_ms: 1 } };
       return;

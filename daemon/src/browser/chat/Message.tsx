@@ -6,7 +6,7 @@ import { copyText } from "../clipboard.ts";
 import { pictureSource } from "../media.ts";
 import { metadataLabel } from "../metadata.ts";
 import { CopyCode, Markdown } from "../markdown.tsx";
-import { AttachedFile, Pictures, SentPicture, unplacedPictures } from "../pictures.tsx";
+import { AttachedFile, pictureCaption, PictureNames, Pictures, SentPicture, unplacedPictures } from "../pictures.tsx";
 import { Avatar, UserAvatar } from "../ui/avatar.tsx";
 import { Dialog, IconButton, Menu, Spinner, type MenuItem } from "../ui/controls.tsx";
 import { Icon } from "../ui/icons.tsx";
@@ -22,6 +22,7 @@ import { requestQuote } from "./QuoteButton.tsx";
 import { shownAttempt } from "./reply_marks.ts";
 import { editsIn, messageText } from "./text_editor.ts";
 import { INTERRUPTED_REPLY_NOTE } from "../../engine/interrupted_note.ts";
+import { mediaKind } from "../../util/media_kind.ts";
 import { EndFollower } from "./end_follower.ts";
 import { activityHeadline, blockViews, bodyItems, chatLogMessageId, cutOffText, formatToolInput, isChatLogTool, messageCopyLabel, swipeState, timeLabel, toolSummary, type BlockView, type StepView } from "./transcript.ts";
 import { showWorkspaceNote, swipe as swipeTo } from "./actions.ts";
@@ -77,7 +78,7 @@ function CutOffCall({ call }: { call: UnfinishedCall }) {
   </div>;
 }
 
-function ToolChip({ view, openImage }: { view: Extract<BlockView, { kind: "tool" }>; openImage: OpenImage }) {
+function ToolChip({ view, openImage, showImages }: { view: Extract<BlockView, { kind: "tool" }>; openImage: OpenImage; showImages: boolean }) {
   const [chosen, setOpen] = useState<boolean>();
   const writing = view.writing === true;
   const open = chosen ?? writing;
@@ -95,7 +96,7 @@ function ToolChip({ view, openImage }: { view: Extract<BlockView, { kind: "tool"
     {open ? <div className="tool-body">
       {input === "" ? null : <><div className="tool-label">Input</div>{writing ? <WrittenInput text={input} /> : <pre className="mono">{input}</pre>}</>}
       {view.output === null ? <div className="tool-label">{writing ? "Writing…" : "Running…"}</div> : <><div className="tool-label">{view.error ? "Error" : "Output"}</div>{!view.error && view.output !== "" && isChatLogTool(view.name) ? <ChatLogOutput output={view.output} /> : <pre className="mono">{view.output === "" ? "(no output)" : view.output}</pre>}</>}
-      {view.images.length === 0 ? null : <div className="images">{view.images.map((source, index) => <ImageThumb key={index} source={source} caption={`${view.name} image ${String(index + 1)}`} open={openImage} />)}</div>}
+      <Images images={view.images.map((source, index) => ({ source, caption: `${view.name} image ${String(index + 1)}` }))} open={openImage} shown={showImages} />
     </div> : null}
   </div>;
 }
@@ -139,15 +140,16 @@ function ChatLogOutput({ output }: { output: string }) {
   })}</pre>;
 }
 
-export function ImageThumb({ source, caption, open }: { source: string; caption: string; open: OpenImage }) {
-  return <button type="button" className="image-thumb" onClick={() => open(source, caption)} aria-label={`Open ${caption}`}><img src={source} alt={caption} loading="lazy" /></button>;
+function Images({ images, open, shown }: { images: readonly { source: string; caption: string }[]; open: OpenImage; shown: boolean }) {
+  if (!shown) return <PictureNames pictures={images} />;
+  return images.length === 0 ? null : <div className="images">{images.map(({ source, caption }, index) => <button key={index} type="button" className="image-thumb" onClick={() => open(source, caption)} aria-label={`Open ${caption}`}><img src={source} alt={caption} loading="lazy" /></button>)}</div>;
 }
 
-function Step({ step, live, openImage }: { step: StepView; live: boolean; openImage: OpenImage }) {
-  return step.kind === "thinking" ? <ReasoningChip text={step.text} redacted={step.redacted} live={live} /> : <ToolChip view={step} openImage={openImage} />;
+function Step({ step, live, openImage, showImages }: { step: StepView; live: boolean; openImage: OpenImage; showImages: boolean }) {
+  return step.kind === "thinking" ? <ReasoningChip text={step.text} redacted={step.redacted} live={live} /> : <ToolChip view={step} openImage={openImage} showImages={showImages} />;
 }
 
-function Activity({ steps, live, openImage, expanded }: { steps: StepView[]; live: boolean; openImage: OpenImage; expanded: boolean }) {
+function Activity({ steps, live, openImage, showImages, expanded }: { steps: StepView[]; live: boolean; openImage: OpenImage; showImages: boolean; expanded: boolean }) {
   const [chosen, setOpen] = useState<boolean>();
   const open = chosen ?? (expanded || live);
   const { label, detail } = activityHeadline(steps, live);
@@ -160,34 +162,35 @@ function Activity({ steps, live, openImage, expanded }: { steps: StepView[]; liv
       {failed === 0 ? null : <span className="tool-status error"><Icon name="alert" size={14} />{failed} failed</span>}
       {live ? <span className="spinner" aria-label="Working" /> : null}
     </button> : null}
-    {steps.length === 1 || open ? <div className={steps.length === 1 ? undefined : "activity-steps"}>{steps.map((step, index) => <Step key={step.key} step={step} live={live && index === steps.length - 1} openImage={openImage} />)}</div> : null}
+    {steps.length === 1 || open ? <div className={steps.length === 1 ? undefined : "activity-steps"}>{steps.map((step, index) => <Step key={step.key} step={step} live={live && index === steps.length - 1} openImage={openImage} showImages={showImages} />)}</div> : null}
   </div>;
 }
 
 export function MessageBody({ message, display, openImage, live = false, writing, expanded = false, embeds = false }: { message: Pick<Message, "content" | "content_blocks" | "images">; display: ViewValues; openImage: OpenImage; live?: boolean; writing?: string | undefined; expanded?: boolean; embeds?: boolean }) {
   const views = message.content_blocks.length === 0 ? [{ kind: "text" as const, key: "content", text: message.content }] : blockViews(message.content_blocks, writing);
-  const shown = views.filter((view) => view.kind === "thinking" ? display.thinking !== "off" : view.kind === "tool" ? display.tools !== "off" : view.kind !== "image" || display.images !== "off");
+  const shown = views.filter((view) => view.kind === "thinking" ? display.thinking !== "off" : view.kind !== "tool" || display.tools !== "off");
+  const showImages = display.images !== "off";
   const items = bodyItems(shown);
   const sent = useMemo(() => embeds ? message.images.filter((image) => typeof image.embed === "string") : [], [embeds, message.images]);
-  const images = display.images === "off" ? [] : message.images.flatMap((image) => {
+  const images = message.images.flatMap((image) => {
     const source = image.file === true || (typeof image.embed === "string" && embeds) ? undefined : pictureSource(image);
-    return source === undefined ? [] : [{ source, caption: image.caption ?? image.path.split(/[\\/]/).at(-1) ?? "Image" }];
+    return source === undefined ? [] : [{ source, caption: pictureCaption(image) }];
   });
   const files = message.images.filter((image) => image.file === true);
-  const unplaced = display.images === "off" ? [] : unplacedPictures(sent, views.flatMap((view) => view.kind === "text" ? [view.text] : []));
-  const pictures = useMemo(() => ({ images: sent, open: openImage, live, shown: display.images !== "off" }), [sent, openImage, live, display.images]);
+  const unplaced = unplacedPictures(sent, views.flatMap((view) => view.kind === "text" ? [view.text] : []));
+  const pictures = useMemo(() => ({ images: sent, open: openImage, live, shown: showImages }), [sent, openImage, live, showImages]);
   const body = <>
     {items.map((item, index): ReactNode => {
       const latest = live && index === items.length - 1;
       switch (item.kind) {
         case "text": return <Markdown key={item.key} text={item.text} live={latest} className={latest ? "prose streaming-text" : "prose"} />;
-        case "image": return <div key={item.key} className="images"><ImageThumb source={item.source} caption="Image" open={openImage} /></div>;
-        case "activity": return <Activity key={item.key} steps={item.steps} live={latest} openImage={openImage} expanded={expanded} />;
+        case "image": return <Images key={item.key} images={[{ source: item.source, caption: "Image" }]} open={openImage} shown={showImages} />;
+        case "activity": return <Activity key={item.key} steps={item.steps} live={latest} openImage={openImage} showImages={showImages} expanded={expanded} />;
       }
     })}
-    {images.length === 0 ? null : <div className="images">{images.map((image, index) => <ImageThumb key={index} source={image.source} caption={image.caption} open={openImage} />)}</div>}
+    <Images images={images} open={openImage} shown={showImages} />
     {files.length === 0 ? null : <div className="attached-files">{files.map((image, index) => <AttachedFile key={index} image={image} />)}</div>}
-    {unplaced.map((image) => <SentPicture key={image.embed ?? image.path} image={image} open={openImage} />)}
+    {showImages ? unplaced.map((image) => <SentPicture key={image.embed ?? image.path} image={image} open={openImage} />) : <PictureNames pictures={unplaced.map((image) => ({ caption: image.name ?? pictureCaption(image), kind: mediaKind(image.path) }))} />}
   </>;
   return embeds ? <Pictures.Provider value={pictures}>{body}</Pictures.Provider> : body;
 }
@@ -255,7 +258,7 @@ function DeleteConfirm({ message, done }: { message: Message; done: () => void }
 }
 
 
-function AlternativesDialog({ message, scope, close }: { message: Message; scope: string; close: () => void }) {
+function AlternativesDialog({ message, scope, busy: replying, close }: { message: Message; scope: string; busy: boolean; close: () => void }) {
   const attempts = replyMarks.attempts(message);
   const editing = replyMarks.editing();
   const [listing, setListing] = useState<AlternativeListing>();
@@ -279,7 +282,7 @@ function AlternativesDialog({ message, scope, close }: { message: Message; scope
         const attempt = attempts?.find((candidate) => candidate.position === item.position);
         const open = editing !== null && editing.place === "dialog" && editing.ref === message.msg_id && editing.position === item.position ? editing : null;
         return <div key={item.index} role="listitem" className={`alternative ${item.active ? "on" : ""}`}>
-          <button type="button" className="alternative-pick" aria-current={item.active} aria-label={`Response ${String(item.position)}${item.active ? ", active" : ". Select"}`} disabled={busy} onClick={() => void choose(item.position)}>
+          <button type="button" className="alternative-pick" aria-current={item.active} aria-label={`Response ${String(item.position)}${item.active ? ", active" : ". Select"}`} disabled={busy || replying} onClick={() => void choose(item.position)}>
             <span className="alternative-head"><span>Response {item.position}</span>{item.active ? <span className="tag">active</span> : null}{typeof item.failed === "string" ? <span className="tag">failed</span> : null}<time dateTime={item.timestamp}>{timeLabel(item.timestamp)}</time></span>
             <span className="alternative-text">{item.content}</span>
           </button>
@@ -307,7 +310,7 @@ function Swipe({ message, busy, scope }: { message: Message; busy: boolean; scop
     <IconButton icon="chevronLeft" label="Previous response" size={16} disabled={busy || moving || !swipe.canPrevious} onClick={() => move("prev")} />
     <button type="button" className="swipe-count" aria-live="polite" aria-label={`Response ${String(swipe.position)} / ${String(swipe.count)}. Show all responses`} title="Show all responses" onClick={() => setListing(true)}><span className="swipe-current">{swipe.position}</span> / {swipe.count}</button>
     <IconButton icon="chevronRight" label="Next response" size={16} disabled={busy || moving || swipe.atLast} onClick={() => move("next")} />
-    {listing ? <AlternativesDialog message={message} scope={scope} close={() => { replyMarks.edit(null); setListing(false); }} /> : null}
+    {listing ? <AlternativesDialog message={message} scope={scope} busy={busy} close={() => { replyMarks.edit(null); setListing(false); }} /> : null}
   </div>;
 }
 
@@ -446,7 +449,7 @@ export const MessageRow = memo(function MessageRow({ message, character, avatar,
       <Notes notes={notes} places={["start", "instead"]} />
       {mode === "edit" ? <EditBox message={message} answered={lastUser && !last} busy={busy} done={() => setMode("view")} /> : <div className="message-body" ref={body}>
         {live !== undefined && message.content_blocks.length === 0 ? <div className="typing" aria-label="Waiting for the response"><span /><span /><span /></div> : <MessageBody message={message} display={display} openImage={openImage} live={live?.finishing === false} writing={live?.writing} embeds={assistant} />}
-        {live === undefined || live.images.length === 0 || display.images === "off" ? null : <div className="images">{live.images.map((image, index) => <ImageThumb key={index} source={image.source} caption={image.caption} open={openImage} />)}</div>}
+        {live === undefined ? null : <Images images={live.images} open={openImage} shown={display.images !== "off"} />}
         {live?.partial === true ? <p className="notice-inline">Showing only the most recent portion of a long response.</p> : null}
       </div>}
       {display.tools === "off" ? null : message.cut_off?.map((call, index) => <CutOffCall key={index} call={call} />)}

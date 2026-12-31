@@ -29,15 +29,20 @@ function middleSteps(before: readonly string[], after: readonly string[]): Step[
   return [...steps, ...before.slice(row).map((line): Step => ["-", line]), ...after.slice(column).map((line): Step => ["+", line])];
 }
 
+export function sharedEnds(before: ArrayLike<string>, after: ArrayLike<string>): [start: number, end: number] {
+  const shorter = Math.min(before.length, after.length);
+  let start = 0;
+  while (start < shorter && before[start] === after[start]) start += 1;
+  let end = 0;
+  while (end < shorter - start && before[before.length - 1 - end] === after[after.length - 1 - end]) end += 1;
+  return [start, end];
+}
+
 export function lineChanges(before: string, after: string): string | undefined {
   if (before === after) return undefined;
   const old = before === "" ? [] : before.split("\n");
   const now = after === "" ? [] : after.split("\n");
-  let start = 0;
-  while (old[start] === now[start]) start += 1;
-  const room = Math.min(old.length, now.length) - start;
-  let end = 0;
-  while (end < room && old.at(-1 - end) === now.at(-1 - end)) end += 1;
+  const [start, end] = sharedEnds(old, now);
   const steps: Step[] = [
     ...(start === 0 ? [] : [[" ", required(old[start - 1])] as const]),
     ...middleSteps(old.slice(start, old.length - end), now.slice(start, now.length - end)),

@@ -38,7 +38,7 @@ interface World {
   root: string;
   started: (string | undefined)[];
   closed: string[];
-  signingInAs: { email: string };
+  signingInAs: { email: string; unsaid?: boolean };
   claude: { down?: string | undefined; clears?: boolean };
 }
 
@@ -57,7 +57,7 @@ async function world(toml: string = CONFIG, checks: Record<string, ClaudePlanChe
   await mkdir(home, { recursive: true });
   const started: (string | undefined)[] = [];
   const closed: string[] = [];
-  const signingInAs = { email: "work@example.com" };
+  const signingInAs: World["signingInAs"] = { email: "work@example.com" };
   const claude: { down?: string | undefined; clears?: boolean } = {};
   let flows = 0;
   const signIn = (configDir: string | undefined): Promise<SignInFlow> => {
@@ -74,10 +74,10 @@ async function world(toml: string = CONFIG, checks: Record<string, ClaudePlanChe
       submit: (code: string) => {
         if (code === "refused") return Promise.reject(new Error("Request failed with status code 400"));
         if (configDir !== undefined) {
-          writeFileSync(join(configDir, ".claude.json"), JSON.stringify({ oauthAccount: { emailAddress: signingInAs.email } }));
-          writeFileSync(join(configDir, ".credentials.json"), JSON.stringify({ claudeAiOauth: { accessToken: "secret-token" } }));
+          writeFileSync(join(configDir, ".claude.json"), JSON.stringify({ firstStart: "just now", oauthAccount: { emailAddress: signingInAs.email } }), { mode: 0o600 });
+          writeFileSync(join(configDir, ".credentials.json"), JSON.stringify({ claudeAiOauth: { accessToken: "secret-token" } }), { mode: 0o600 });
         }
-        return Promise.resolve({ email: signingInAs.email, plan: "pro" });
+        return Promise.resolve({ ...(signingInAs.unsaid === true ? {} : { email: signingInAs.email }), plan: "pro" });
       },
       close: () => { closed.push(state); },
     });
@@ -171,13 +171,19 @@ describe("signing a login in", () => {
     expect(readdirSync(join(w.root, ".signing-in"))).toEqual([]);
   });
 
-  test("a signed-out login signs back in where it is, and shore can't be sent outside its logins folder", async () => {
+  test("a folder that isn't signed in leaves the daemon's own login in use, signs in where it is, and shore can't be sent outside its logins folder", async () => {
     const w = await world();
     mkdirSync(join(w.root, "expired"), { recursive: true });
-    await startSignIn(w.ctx, { provider: "claude_agent", credential: "expired" });
-    expect(w.started).toEqual([join(w.root, "expired")]);
+    expect(logins(w).map((login) => [login.name, login.standing, login.in_use])).toEqual([["expired", "signed_out", false], ["subscription", "not_checked", true]]);
+    expect(using()).toBe("subscription");
+    const started = await startSignIn(w.ctx, { provider: "claude_agent", credential: "expired" });
+    expect(started.message).toBe('Open this URL, sign in to the Claude account for "expired", and paste the authorization code');
+    expect(w.started).toEqual([join(w.root, ".signing-in", "expired")]);
     const finished = await finishSignIn(w.ctx, { provider: "claude_agent", credential: "expired", code: "the-code#state-1" });
-    expect(finished.provider.credentials.map((login) => login.name)).toEqual(["work@example.com"]);
+    expect(finished.message).toBe(`Signed in "work@example.com" (pro); claude_agent now uses managed logins in ${w.root} instead of the daemon's default login`);
+    expect(finished.provider.credentials.map((login) => [login.name, login.in_use])).toEqual([["work@example.com", true]]);
+    expect(readdirSync(w.root).sort()).toEqual([".signing-in", "expired"]);
+    expect(readdirSync(join(w.root, "expired")).sort()).toEqual([".claude.json", ".credentials.json"]);
 
     for (const name of ["../outside", "a/b", ".hidden", "..", "subscription"]) {
       expect(await outcomeOf(startSignIn(w.ctx, { provider: "claude_agent", credential: name, add: true }))).toThrow();
@@ -186,6 +192,76 @@ describe("signing a login in", () => {
     for (const key of [{ name: "x", dir: "../outside" }, { name: "../outside" }, { name: "x", dir: "a/b" }, { name: ".signing-in" }]) {
       expect(() => ProviderRegistry.fromSection({ claude_agent: { keys: [key] } })).toThrow("must name a folder");
     }
+  });
+
+  test("signing a login in again renews its sign-in, and leaves its name and the rest of its folder as they are", async () => {
+    const w = await world(`${CONFIG}\n[[providers.claude_agent.keys]]\nname = "work"\n`);
+    signedIn(w, "work", "work@example.com");
+    const dir = join(w.root, "work");
+    writeFileSync(join(dir, ".claude.json"), JSON.stringify({ firstStart: "long ago", oauthAccount: { emailAddress: "work@example.com", organization: "old" } }));
+    writeFileSync(join(dir, ".credentials.json"), "the sign-in that ran out");
+    mkdirSync(join(dir, "projects"));
+    const started = await startSignIn(w.ctx, { provider: "claude_agent", credential: "work" });
+    expect(started.message).toBe("Open this URL, sign in to work@example.com, and paste the authorization code");
+    expect(readFileSync(join(dir, ".credentials.json"), "utf8")).toBe("the sign-in that ran out");
+
+    w.signingInAs.email = "Work@Example.com";
+    const finished = await finishSignIn(w.ctx, { provider: "claude_agent", credential: "work", code: "the-code#state-1" });
+    expect(finished.message).toBe('Signed in "work" (Work@Example.com, pro)');
+    expect(finished.provider.credentials.map((login) => [login.name, login.standing, login.in_use])).toEqual([["work", "works", true]]);
+    expect(readFileSync(join(dir, ".claude.json"), "utf8")).toBe('{\n  "firstStart": "long ago",\n  "oauthAccount": {\n    "emailAddress": "Work@Example.com"\n  }\n}');
+    expect(readFileSync(join(dir, ".credentials.json"), "utf8")).toContain("secret-token");
+    expect([".claude.json", ".credentials.json"].map((file) => statSync(join(dir, file)).mode & 0o777)).toEqual([0o600, 0o600]);
+    expect(readdirSync(dir).sort()).toEqual([".claude.json", ".credentials.json", "projects"]);
+    expect(readdirSync(join(w.root, ".signing-in"))).toEqual([]);
+  });
+
+  test("a login can't be signed in again as another account, and stays as it was", async () => {
+    const w = await world(`${CONFIG}\n[[providers.claude_agent.keys]]\nname = "work"\ndir = "keysmash"\n`);
+    signedIn(w, "keysmash", "work@example.com");
+    signedIn(w, "b", "b@example.com");
+    selectCredential(w.ctx, { provider: "claude_agent", credential: "work" });
+    w.signingInAs.email = "roof@example.com";
+    const files = () => ["keysmash", "b"].map((folder) => [".claude.json", ".credentials.json"].map((file) => readFileSync(join(w.root, folder, file), "utf8")));
+    const before = files();
+    const again = async (credential: string) => {
+      const { url } = await startSignIn(w.ctx, { provider: "claude_agent", credential });
+      return await finishSignIn(w.ctx, { provider: "claude_agent", credential, code: `the-code#${new URL(url).searchParams.get("state") ?? ""}` });
+    };
+    expect(await outcomeOf(again("work"))).toThrow(
+      'Signed in to roof@example.com, but "work" is work@example.com; no changes made. Choose work@example.com on Claude\'s page, or add roof@example.com as another login',
+    );
+    expect(await outcomeOf(again("b@example.com"))).toThrow(
+      "Signed in to roof@example.com, not b@example.com; no changes made. Choose b@example.com on Claude's page, or add roof@example.com as another login",
+    );
+    expect(files()).toEqual(before);
+    expect(readdirSync(join(w.root, ".signing-in"))).toEqual([]);
+    expect(logins(w).map((login) => [login.name, login.hint, login.in_use])).toEqual([["b@example.com", "b@example.com", false], ["work", "work@example.com", true]]);
+    w.signingInAs.unsaid = true;
+    expect((await again("work")).message, "Claude didn't say which account it is").toBe('Signed in "work" (pro)');
+  });
+
+  test("a folder signed in to an account that is a login already is told of by the login that is listed", async () => {
+    const w = await world();
+    signedIn(w, "b", "work@example.com");
+    mkdirSync(join(w.root, "x"));
+    mkdirSync(join(w.root, "y"));
+    await startSignIn(w.ctx, { provider: "claude_agent", credential: "x" });
+    expect((await finishSignIn(w.ctx, { provider: "claude_agent", credential: "x", code: "the-code#state-1" })).message).toBe('Signed in "work@example.com" (pro)');
+    w.signingInAs.unsaid = true;
+    await startSignIn(w.ctx, { provider: "claude_agent", credential: "y" });
+    expect((await finishSignIn(w.ctx, { provider: "claude_agent", credential: "y", code: "the-code#state-2" })).message).toBe('Signed in "y" (pro); claude_agent still uses "work@example.com"');
+  });
+
+  test("the daemon's own login is signed in again where Claude Code keeps it, as whichever account is chosen", async () => {
+    const w = await world(CONFIG, { subscription: { status: "ok", email: "own@example.com", poll: { subscription_type: "pro", five_hour: null, seven_day: null } } });
+    await testCredential(w.ctx, { provider: "claude_agent", credential: "subscription" });
+    expect(logins(w).map((login) => login.hint)).toEqual(["own@example.com"]);
+    const started = await startSignIn(w.ctx, { provider: "claude_agent", credential: "subscription" });
+    expect(started.message).toBe('Open this URL, sign in to the Claude account for "subscription", and paste the authorization code');
+    expect(w.started).toEqual([undefined]);
+    expect((await finishSignIn(w.ctx, { provider: "claude_agent", credential: "subscription", code: "the-code#state-1" })).message).toBe('Signed in "subscription" (work@example.com, pro)');
+    expect(existsSync(w.root)).toBe(false);
   });
 
   test("a login the config names but whose folder is gone shows as signed out, gets no calls, and signs back in to the same folder", async () => {
@@ -318,7 +394,7 @@ describe("signing a login in", () => {
     expect(logins(w).map((login) => login.name)).toEqual(["a@example.com", "work@example.com"]);
   });
 
-  test("a signed-out login signed back in keeps its name, and one whose folder is gone isn't taken for a login it shares an email with", async () => {
+  test("a login of the config signed back in keeps its name, though it shares an email with another, and one that isn't in the config goes by its email", async () => {
     const w = await world(`${CONFIG}\n[[providers.claude_agent.keys]]\nname = "work"\n`);
     signedIn(w, "other", "work@example.com");
     await startSignIn(w.ctx, { provider: "claude_agent", credential: "work" });
@@ -326,7 +402,7 @@ describe("signing a login in", () => {
     mkdirSync(join(w.root, "expired"));
     await startSignIn(w.ctx, { provider: "claude_agent", credential: "expired" });
     w.signingInAs.email = "expired@example.com";
-    expect((await finishSignIn(w.ctx, { provider: "claude_agent", credential: "expired", code: "the-code#state-2" })).message).toBe('Signed in "expired" (expired@example.com, pro); claude_agent still uses "work@example.com"');
+    expect((await finishSignIn(w.ctx, { provider: "claude_agent", credential: "expired", code: "the-code#state-2" })).message).toBe('Signed in "expired@example.com" (pro); claude_agent still uses "work@example.com"');
   });
 
   test("a sign-in code stays out of the browser's request history", () => {
@@ -509,6 +585,16 @@ describe("removing a login", () => {
     await removeCredential(w.ctx, { provider: "claude_agent", credential: "fresh" });
     expect(readdirSync(join(w.root, ".removed")).map((folder) => folder.slice(0, folder.indexOf("-"))).sort()).toEqual(["b", "fresh"]);
     expect(logins(w).map((login) => [login.name, login.in_use])).toEqual([["a@example.com", true]]);
+  });
+
+  test("removing the only login that is signed in moves calls to the daemon's own, beside those that aren't signed in", async () => {
+    const w = await world();
+    signedIn(w, "a", "a@example.com");
+    mkdirSync(join(w.root, "fresh"));
+    const removed = await removeCredential(w.ctx, { provider: "claude_agent", credential: "a@example.com" });
+    expect(removed.message).toEndWith('; active login switched to "subscription"');
+    expect(removed.provider.credentials.map((login) => [login.name, login.in_use])).toEqual([["fresh", false], ["subscription", true]]);
+    expect((await removeCredential(w.ctx, { provider: "claude_agent", credential: "fresh" })).message).toEndWith(`; no managed logins remain in ${w.root}, falling back to the daemon's default Claude login`);
   });
 
   test("a login the config names whose folder is gone, or isn't a folder, is only taken out of the config", async () => {

@@ -8,7 +8,7 @@ import {
 } from "@modelcontextprotocol/sdk/types.js";
 
 import type { ContentBlock } from "../../engine/types.ts";
-import { HARNESS_TOOLS, harnessToolsOf, servedByShore } from "../harness.ts";
+import { HARNESS_TOOLS, harnessToolFor, harnessToolsOf, servedByShore } from "../harness.ts";
 import type { ToolDefinition } from "../types.ts";
 import { required } from "../../util/required.ts";
 
@@ -60,7 +60,7 @@ export class ToolNames {
 
   constructor(defs: readonly ToolDefinition[], native = true) {
     for (const def of defs) {
-      const wire = (native ? NATIVE_TOOLS.get(def.name) : undefined) ?? `mcp__${SHORE_MCP_SERVER}__${sanitize(def.name)}`;
+      const wire = (native ? harnessToolFor(NATIVE_TOOLS, def) : undefined) ?? `mcp__${SHORE_MCP_SERVER}__${sanitize(def.name)}`;
       if (wire.length > MAX_MCP_NAME) throw new ToolNameTooLong(def.name, wire);
       const clash = this.#bareOf.get(wire);
       if (clash !== undefined) throw new DuplicateToolName(wire, clash, def.name);

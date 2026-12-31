@@ -53,6 +53,7 @@ export const CreateProjectArgs = Type.Object({
   instructions: Type.Optional(Nullable(Type.String())),
   files: Type.Optional(Nullable(Type.Array(Type.String()))),
   model: Type.Optional(Nullable(Type.String())),
+  include_hidden: Type.Optional(Nullable(Type.Boolean())),
   effort: Type.Optional(Nullable(Type.String())),
 }, { additionalProperties: false });
 export type CreateProjectArgs = Static<typeof CreateProjectArgs>;
@@ -64,6 +65,7 @@ export const EditProjectArgs = Type.Object({
   instructions: Type.Optional(Nullable(Type.String())),
   files: Type.Optional(Nullable(Type.Array(Type.String()))),
   model: Type.Optional(Nullable(Type.String())),
+  include_hidden: Type.Optional(Nullable(Type.Boolean())),
   effort: Type.Optional(Nullable(Type.String())),
   archived: Type.Optional(Nullable(Type.Boolean())),
 }, { additionalProperties: false });
@@ -96,6 +98,7 @@ export const ReminderView = Type.Object({
   changed_by: Omittable(Ref(ProjectAuthor)),
   failed: Omittable(Ref(ReminderFailure)),
   wake_failed: Omittable(Ref(ReminderWakeFailure)),
+  wake_paused: Omittable(Type.String()),
 });
 export type ReminderView = Static<typeof ReminderView>;
 

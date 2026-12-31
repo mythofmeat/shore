@@ -215,6 +215,29 @@ test("changing the model answers before the rebuild runs, and the rebuild then r
   });
 });
 
+test("a refresh rebuilds the request of the thread it is for, though the character has written elsewhere since", async () => {
+  await withAda(async (config, env) => {
+    const runtime = await createRuntime({ config, providers: {}, env });
+    try {
+      await runtime.registry.createThread("ada", "roof", {});
+      for (const [index, thread] of ["main", "roof"].entries()) {
+        const engine = await runtime.registry.getOrCreate("ada", thread);
+        const at = (second: number) => new Date(Date.now() - 60_000 + index * 10_000 + second * 1000).toISOString();
+        await engine.appendMessage({ ...message(`m_${thread}_1`, "user", `hello from ${thread}`), timestamp: at(1) });
+        await engine.appendMessage({ ...message(`m_${thread}_2`, "assistant", "hi"), timestamp: at(2) });
+      }
+      expect(runtime.registry.latestThread("ada")).toBe("roof");
+      runtime.cacheRefresh.refresh("ada", "prompt_reload", "main");
+      await until(() => runtime.cache.get("ada") !== undefined, "the rebuild");
+      expect(runtime.keepalive.warmThread("ada")).toBe("main");
+      expect(JSON.stringify(runtime.cache.get("ada")?.messages)).toContain("hello from main");
+    } finally {
+      await runtime.autonomy.shutdown();
+      await runtime.shutdown();
+    }
+  });
+});
+
 test("a rebuild that starts the moment a turn arms its keepalive finds the turn's reply already written, so the keepalive stays armed", async () => {
   await withAda(async (config, env) => {
     config.app.tools.enabled = [];
@@ -254,8 +277,8 @@ test("a rebuild that starts the moment a turn arms its keepalive finds the turn'
 
 test("a message sent right after a model change uses the new model, with the rebuild not yet done", async () => {
   await withAda(async (config, env) => {
-    config.models.chat.set("chat.other", {
-      name: "other", qualifiedName: "chat.other", category: "chat", providerKey: "anthropic",
+    config.models.chat.set("anthropic:claude-other", {
+      name: "other", qualifiedName: "anthropic:claude-other", category: "chat", providerKey: "anthropic",
       sdk: "anthropic", modelId: "claude-other", apiKeyEnv: KEY_ENV,
       maxContextTokens: 200_000, maxOutputTokens: 4096,
     });
@@ -358,7 +381,7 @@ describe("a refresher on its own clock", () => {
       jest.advanceTimersByTime(wait - 1);
       seen.push(rebuilds.length);
       jest.advanceTimersByTime(1);
-      jest.advanceTimersByTime(0);
+      jest.advanceTimersByTime(1);
       seen.push(rebuilds.length);
       await release();
     }

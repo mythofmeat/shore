@@ -70,22 +70,6 @@ export function recordImageRejection(
   );
 }
 
-export interface ImageSupportInputs {
-  declared?: boolean;
-  discovered?: boolean;
-  providerKey: string;
-  modelId: string;
-}
-
-export function imageSupportFor(
-  inputs: ImageSupportInputs,
-  cacheDir: string,
-): boolean | undefined {
-  if (inputs.declared !== undefined) return inputs.declared;
-  if (inputs.discovered !== undefined) return inputs.discovered;
-  return readLearnedImageSupport(cacheDir, inputs.providerKey)[inputs.modelId];
-}
-
 const REJECTION_PATTERNS: readonly RegExp[] = [
   /messages\.content\.type is invalid/i,
   /does not support (image|vision)/i,

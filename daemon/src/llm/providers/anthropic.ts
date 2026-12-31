@@ -22,11 +22,13 @@ import type {
   SidecarRequest,
   StreamEvent,
   SystemContent,
+  ThinkingOff,
   ToolDefinition,
   Usage,
   WireMessage,
 } from "../types.ts";
-import { streamErrorEvent } from "../types.ts";
+import { REASONING_OFF, streamErrorEvent, withStopDetails } from "../types.ts";
+import type { LlmError } from "../errors.ts";
 import {
   ANTHROPIC_CACHE_CONTROL_LIMIT,
   recordCacheCall,
@@ -102,6 +104,7 @@ export class AnthropicProvider implements SidecarProvider {
       content: textAccum,
       content_blocks,
       finish_reason: message.stop_reason ?? "end_turn",
+      ...withStopDetails(message.stop_details),
       usage,
       timing: { total_ms: total, time_to_first_token_ms: total },
       model: req.model,
@@ -116,12 +119,14 @@ type AccumState =
 
 export interface TurnAccumulator {
   text: string;
+  stopped: boolean;
   stopReason: string;
+  stopDetails?: object | null;
   usage: Usage;
 }
 
 export function newTurnAccumulator(): TurnAccumulator {
-  return { text: "", stopReason: "end_turn", usage: emptyUsage() };
+  return { text: "", stopped: false, stopReason: "end_turn", usage: emptyUsage() };
 }
 
 export async function* anthropicContentEvents(
@@ -173,7 +178,11 @@ export async function* anthropicContentEvents(
         };
       }
     } else if (event.type === "message_delta") {
-      if (event.delta.stop_reason) acc.stopReason = event.delta.stop_reason;
+      if (event.delta.stop_reason) {
+        acc.stopped = true;
+        acc.stopReason = event.delta.stop_reason;
+        acc.stopDetails = event.delta.stop_details;
+      }
       acc.usage = mergeAnthropicUsage(acc.usage, event.usage);
     }
   }
@@ -198,6 +207,7 @@ export async function* anthropicStreamEvents(
       if (firstTokenAt === 0 && marksFirstToken(event)) firstTokenAt = now();
       yield event;
     }
+    if (!acc.stopped) throw { kind: "incomplete_stream" } satisfies LlmError;
   } catch (err) {
     yield streamErrorEvent(err, acc.usage, startedAt, firstTokenAt, now);
     return;
@@ -208,6 +218,7 @@ export async function* anthropicStreamEvents(
     type: "done",
     content: acc.text,
     finish_reason: acc.stopReason,
+    ...withStopDetails(acc.stopDetails),
     usage: acc.usage,
     timing: {
       total_ms: total,
@@ -614,7 +625,8 @@ function clampEnabledBudget(requested: number, maxTokens: number): number | unde
 
 type ThinkingParam =
   | { type: "adaptive"; display: ThinkingDisplay }
-  | { type: "enabled"; budget_tokens: number };
+  | { type: "enabled"; budget_tokens: number }
+  | { type: ThinkingOff };
 
 export function buildThinkingParams(
   opts: ProviderOptions,
@@ -623,7 +635,11 @@ export function buildThinkingParams(
   display: ThinkingDisplay = "summarized",
 ): { thinking?: ThinkingParam; outputConfig?: { effort: NonNullable<OutputConfig["effort"]> } } {
   const effort = opts.reasoning_effort;
-  const namedEffort = effort !== undefined && effort !== "adaptive" && effort !== "off"
+  if (opts.thinking_enabled === false) {
+    const type = opts.thinking_off ?? (effort === REASONING_OFF ? "disabled" : undefined);
+    return type === undefined ? {} : { thinking: { type } };
+  }
+  const namedEffort = effort !== undefined && effort !== "adaptive"
     ? effort as NonNullable<OutputConfig["effort"]>
     : undefined;
   const wantsAdaptive = effort === "adaptive" || namedEffort !== undefined;

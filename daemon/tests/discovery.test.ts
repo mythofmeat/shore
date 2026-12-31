@@ -12,6 +12,7 @@ import {
   isStale,
   readCache,
   readCacheSync,
+  truncateForLog,
   writeCache,
   type DiscoveredModel,
   type DiscoveryResult,
@@ -84,7 +85,7 @@ test("an error page from a provider is kept to its first 512 bytes as sent, neve
     return "err" in result && result.err.kind === "http_status" ? result.err.body : result;
   };
   expect(await errorBody(`${"a".repeat(511)}éz`)).toBe(`${"a".repeat(511)}…`);
-  expect(await errorBody(`﻿${"a".repeat(600)}`)).toBe(`﻿${"a".repeat(509)}…`);
+  expect(truncateForLog(`﻿${"a".repeat(600)}`)).toBe(`﻿${"a".repeat(509)}…`);
   expect(await errorBody(`b${"a".repeat(512)}`)).toBe(`b${"a".repeat(511)}…`);
   expect(await errorBody("a".repeat(512))).toBe("a".repeat(512));
   expect(await errorBody("Bad gateway")).toBe("Bad gateway");
@@ -95,7 +96,7 @@ test("a version 2 catalog in the cache is read back with everything it says abou
     provider_key: "on", model_id: "vendor/full", display_name: "Full", sdk: "openai", base_url: BASE,
     created_at: 1700000000, owned_by: "vendor", description: "Does it all", context_length: 200000, max_output_tokens: 64000,
     supports_tools: true, supports_images: false, supports_reasoning: true, supports_prompt_cache: false,
-    support: { supported_parameters: ["tools"], effort: { supported: true, levels: ["low", "high"] }, thinking: { adaptive: true, enabled: false } },
+    support: { supported_parameters: ["tools"], effort: { supported: true, levels: ["low", "high"] }, thinking: { adaptive: true, enabled: false, disabled: false, between_tools: true } },
     subscription_included: false, subscription_input_multiplier: 2,
     raw_provider_metadata: { id: "vendor/full", subscription: { included: true, inputTokenMultiplier: 0.5 } },
     discovered_at: AT,
@@ -133,6 +134,8 @@ test("what a cached model says it supports is kept only where it is well formed"
     [null, undefined],
     [{}, undefined],
     [{ effort: { supported: true }, thinking: {} }, undefined],
+    [{ thinking: null }, undefined],
+    [{ thinking: "adaptive" }, undefined],
     [{ supported_parameters: ["tools", 5] }, { supported_parameters: ["tools"] }],
     [{ effort: { supported: true, levels: ["low", "high"] } }, { effort: { supported: true, levels: ["low", "high"] } }],
     [{ effort: { supported: "yes", levels: ["low"] }, thinking: { adaptive: true } }, { thinking: { adaptive: true } }],
@@ -270,7 +273,7 @@ test("the efforts and kinds of thinking an Anthropic model offers are the ones i
   setSystemTime(new Date(AT));
   const mixed = { id: "claude-a", display_name: "Claude A", capabilities: {
     effort: { supported: true, low: { supported: true }, high: { supported: false }, medium: { supported: "yes" }, max: null, xhigh: [], minimal: true },
-    thinking: { supported: true, types: { adaptive: { supported: true }, enabled: { supported: false } } },
+    thinking: { supported: true, types: { adaptive: { supported: true }, enabled: { supported: false }, disabled: { supported: false }, between_tools: { supported: true }, sometimes: { supported: true } } },
   } };
   const unthinking = { id: "claude-b", capabilities: { effort: { low: { supported: true } }, thinking: { supported: false } } };
   const effortless = { id: "claude-c", capabilities: { effort: { supported: false }, thinking: { types: null } } };
@@ -280,8 +283,8 @@ test("the efforts and kinds of thinking an Anthropic model offers are the ones i
   const plain = { id: "claude-g" };
 
   expect(await modelsListed([mixed, unthinking, effortless, unsaid, adaptive, enabled, plain], discoverAnthropic)).toStrictEqual([
-    found(mixed, { display_name: "Claude A", support: { effort: { supported: true, levels: ["low"] }, thinking: { adaptive: true, enabled: false } } }, "anthropic"),
-    found(unthinking, { support: { effort: { supported: true, levels: ["low"] }, thinking: { adaptive: false, enabled: false } } }, "anthropic"),
+    found(mixed, { display_name: "Claude A", support: { effort: { supported: true, levels: ["low"] }, thinking: { adaptive: true, enabled: false, disabled: false, between_tools: true } } }, "anthropic"),
+    found(unthinking, { support: { effort: { supported: true, levels: ["low"] }, thinking: { adaptive: false, enabled: false, disabled: false, between_tools: false } } }, "anthropic"),
     found(effortless, { support: { effort: { supported: false, levels: [] } } }, "anthropic"),
     found(unsaid, {}, "anthropic"),
     found(adaptive, { support: { thinking: { adaptive: true } } }, "anthropic"),

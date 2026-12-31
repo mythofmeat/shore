@@ -285,6 +285,10 @@ const EXCLUSIVE_COMMANDS = new Set([
   "fork_thread",
 ]);
 
+function failedBecause(why: string): string {
+  return `Response failed: ${why}`;
+}
+
 export function buildMessageHandlerDeps(a: HandlerAssembly): MessageHandlerDeps {
   async function runGenerationInForeground(params: GenerationParams): Promise<void> {
     await a.runtime.snapshotGate.withActivity(async () => {
@@ -297,6 +301,10 @@ export function buildMessageHandlerDeps(a: HandlerAssembly): MessageHandlerDeps 
     });
   }
 
+  const noteFailure = (what: "reply" | "wake", character: string, thread: string, why: string): void => {
+    a.diagnostics.errors.push({ timestamp: new Date().toISOString(), error_type: what, message: why, context: `${character}/${thread}` });
+  };
+
   const runGeneration = buildRunGeneration(a);
   const dispatchCommand = makeDispatchCommand(buildCommandPathDeps(a));
   return {
@@ -305,7 +313,17 @@ export function buildMessageHandlerDeps(a: HandlerAssembly): MessageHandlerDeps 
     commandChangesState,
     commandOnlyReads,
     halted: () => a.runtime.halt.halted,
-    notifier: a.runtime.notifier,
+    failures: {
+      reply: (character, thread, why) => {
+        noteFailure("reply", character, thread, why);
+        a.reads?.replyFailed(character, thread);
+        a.runtime.notifier.notifyUnread(["message_complete", "error"], { character, thread, body: failedBecause(why) });
+      },
+      wake: (character, thread, why) => {
+        noteFailure("wake", character, thread, why);
+        a.runtime.notifier.notifyOf("error", { character, thread, body: failedBecause(why) });
+      },
+    },
     dispatchCommand: async (command, meta, signal) => {
       const run = async () => {
         signal.throwIfAborted();
@@ -461,7 +479,7 @@ export async function applyReloadedConfig(
   config.adoptEnvironment?.();
   applySubscriptionProviders(a.runtime.registry);
   await a.runtime.refreshHistoryIndexes();
-  await sharePictureFolders(config, a.runtime.registry.availableCharacters());
+  await sharePictureFolders(config, a.runtime.registry.configuredCharacters());
   await reconnectMcpIfChanged(a, config);
   await pushHistorySnapshots(a);
   return {
@@ -578,9 +596,7 @@ async function releaseCharacter(a: CommandAssembly, character: string): Promise<
   await runtime.autonomy.unregister(character);
   runtime.cache.invalidate(character, "character_deleted");
   runtime.callStore?.forgetCharacter(character);
-  for (const [sessionId, selected] of a.router.sessions()) {
-    if (selected === character) a.router.setSelectedCharacter(sessionId, null);
-  }
+  runtime.registry.release(character);
 }
 
 function commandDeps(a: CommandAssembly): CommandDeps {
@@ -597,7 +613,7 @@ function commandDeps(a: CommandAssembly): CommandDeps {
     ledgerPath,
     onCharacterCreated: async (character) => {
       await applyReloadedConfig(a, runtime.registry.globalConfig());
-      a.autonomy.ensureState(character, runtime.registry.effectiveConfig(character));
+      a.autonomy.ensureState(character, runtime.registry.globalConfig());
       await a.autonomy.settled(character);
     },
     archive: {

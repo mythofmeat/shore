@@ -449,6 +449,18 @@ test("a reply the model's safeguards refused is recorded as a refusal with what 
   expect(heard).toEqual(["m"]);
 });
 
+test("why the model stopped is recorded whole with the call, however the call ended, and left empty when it gave no reason", async () => {
+  const { path, ctx, req } = subscribedStream();
+  const why = { type: "refusal", category: "cyber", explanation: "It could enable\ncyber harm.", recommended_model: null };
+  const refusals = [{ ...failed(usage()), refused: true }, done("refusal"), complete("refusal", false)].map((event) => ({ ...event, stop_details: why } as StreamEvent));
+  for (const event of refusals) await collect(recordingStream(ctx, req, events(event), beginCallAttempt(ctx, req)));
+  recordGenerate(ctx, req, response({ finish_reason: "refusal", stop_details: why }));
+  await collect(recordingStream(ctx, req, events(done()), beginCallAttempt(ctx, req)));
+  recordGenerate(ctx, req, response());
+  const kept = rows(path).map((row) => [row.finish_reason, row.stop_details === null ? null : JSON.parse(row.stop_details as string) as unknown]);
+  expect(kept).toEqual([["refusal", why], ["refusal", why], ["refusal", why], ["refusal", why], ["end_turn", null], ["end_turn", null]]);
+});
+
 test("an error mid-stream is recorded with the usage it reports, or with an estimate from the text and thinking streamed so far", async () => {
   const { path, ctx, req } = subscribedStream();
   await collect(recordingStream(ctx, req, events(text(32), thinking(32), failed(usage({ input_tokens: 40, output_tokens: 0 })))));
