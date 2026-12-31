@@ -59,3 +59,10 @@ Feature: Replies
       Then the unfinished call doesn't run
       And the thread shows it as a call that was cut off
       And the model isn't sent it with later messages
+
+    Scenario: The limit comes after a tool call was finished
+      Given ada has finished one tool call and is writing a second in the same answer
+      When the reply reaches max_output_tokens
+      Then neither call runs
+      And the thread shows both as calls that were cut off
+      And the model isn't sent them with later messages

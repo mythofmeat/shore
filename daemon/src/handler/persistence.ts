@@ -289,7 +289,7 @@ export function completedResponseMessages(result: StreamResult): CompletedRespon
 }
 
 export function contentBlocksForResult(result: StreamResult): ContentBlock[] {
-  if (result.content_blocks.length === 0 && result.content !== "") {
+  if (result.content_blocks.length === 0 && result.cut_off === undefined && result.content !== "") {
     return [{ type: "text", text: result.content }];
   }
   return result.content_blocks;

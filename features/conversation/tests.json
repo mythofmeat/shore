@@ -452,6 +452,9 @@
       "daemon/tests/stream_accumulator.test.ts: a reply that ends partway through one says what it had written, and keeps no such call among its blocks",
       "daemon/tests/dom/message_row.test.tsx: a call that was cut off is shown open after the reply, before why it failed, and can be copied or folded away",
       "daemon/tests/generation.test.ts: a reply that reaches max_output_tokens is kept as far as it got, and a call it was still writing is shown as cut off, never runs and isn't sent with the next message"
+    ],
+    "The limit comes after a tool call was finished": [
+      "daemon/tests/generation.test.ts: a finished call that its reply never came to run, at max_output_tokens or past max_tool_rounds, is shown as cut off and leaves no call without a result in the next message"
     ]
   },
   "rewinding_the_workspace.feature": {

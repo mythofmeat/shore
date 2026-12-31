@@ -48,7 +48,7 @@ import {
   type PersistContext,
   type PersistEngine,
 } from "./persistence.ts";
-import { answersOpenCalls, failedReplyBlocks, neverRan, unansweredToolResults } from "./failed_reply.ts";
+import { answersOpenCalls, failedReplyBlocks, neverRan, unansweredToolResults, withoutCallsLeft } from "./failed_reply.ts";
 import type { GenerationParams, RunGeneration } from "./router.ts";
 import { readProjects } from "../engine/projects.ts";
 import { awaitsAutoLabel, noteContextTokens, threadActivities, threadChoiceOf, threadsTheCharacterSees, type ThreadRecord } from "../engine/threads.ts";
@@ -427,7 +427,7 @@ async function runGenerationCore(
       }
       throw error;
     });
-    result = streamed.result;
+    result = withoutCallsLeft(streamed.result);
     const intermediate = streamed.intermediate;
 
     params.signal.throwIfAborted();

@@ -142,3 +142,10 @@ Feature: Model settings
       Given max_tool_rounds is 8 for ada's model
       When ada has used tools in eight rounds of one reply
       Then ada finishes the reply with what it has, and no more tools are run for it
+
+    Scenario: The last answer asks for a tool again
+      Given max_tool_rounds is 8 for ada's model, and ada has used tools in eight rounds of one reply
+      When ada asks for another tool in the answer that ends the reply
+      Then the tool isn't run
+      And the thread shows it as a call that was cut off
+      And the model isn't sent it with later messages

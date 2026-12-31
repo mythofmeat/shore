@@ -611,6 +611,10 @@
       "daemon/tests/agy_tool_loop.test.ts: at the round cap agy's next call is not run: Shore cancels the turn, tells the model its tool budget is spent, and takes its answer",
       "daemon/tests/claude_agent_loop.test.ts: a budget of two rounds lets two rounds of calls run",
       "daemon/tests/generic_loop.test.ts: a reply that has gone back to its tools as often as it may is asked once more, for its answer, and a tool it still asks for there isn't run"
+    ],
+    "The last answer asks for a tool again": [
+      "daemon/tests/generation.test.ts: a finished call that its reply never came to run, at max_output_tokens or past max_tool_rounds, is shown as cut off and leaves no call without a result in the next message",
+      "daemon/tests/generic_loop.test.ts: a reply that has gone back to its tools as often as it may is asked once more, for its answer, and a tool it still asks for there isn't run"
     ]
   },
   "program_sessions.feature": {

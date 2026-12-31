@@ -350,6 +350,54 @@ test("a reply that reaches max_output_tokens is kept as far as it got, and a cal
   expect([next.includes("Let me look."), next.includes("beds.md"), next.includes("tool_cut")]).toEqual([true, false, false]);
 });
 
+test("a finished call that its reply never came to run, at max_output_tokens or past max_tool_rounds, is shown as cut off and leaves no call without a result in the next message", async () => {
+  const call = (id: string, path: string): StreamEvent[] => [
+    { type: "tool_input", id, name: "read", text: JSON.stringify({ file_path: path }) },
+    { type: "tool_use", id, name: "read", input: { file_path: path } },
+  ];
+  const half: StreamEvent[] = [
+    { type: "tool_input", id: "tool_half", name: "read", text: '{"file_path":"be' },
+    { type: "tool_use", id: "tool_half", name: "read", input: {}, input_error: "Unterminated string", input_length: 16 },
+  ];
+  const round = (finish_reason: string, content: string, ...events: StreamEvent[]): StreamEvent[] => [
+    { type: "start", model: "claude-fixture" }, ...(content === "" ? [] : [{ type: "text" as const, text: content }]), ...events,
+    { type: "done", content, finish_reason, usage, timing },
+  ];
+  const after = async (rounds: StreamEvent[][]) => {
+    const root = await mkdtemp(testTmp("shore-gen-never-ran-"));
+    const seen: SidecarRequest[] = [];
+    const kept: unknown[] = [];
+    const script = [...rounds, round("end_turn", "Bed 3.")];
+    const turn = async (text: string) => await runTurn({
+      history: [], regen: false, tools: ["read"], root, events: [], text,
+      provider: {
+        async *stream(request) { seen.push(structuredClone(request)); yield* script.shift() ?? []; },
+        generate: () => { throw new Error("no turn here generates"); },
+      },
+      configure: (config) => { required(config.models.chat.get("chat.fixture")).maxToolRounds = 1; },
+      adjust: (generation) => { generation.autonomy.notifyLastRequest = (_character, request) => { kept.push(request.messages); }; },
+    });
+    expect((await turn("Look at the beds")).error).toBeUndefined();
+    const reply = (await readBack(join(root, "data"))).findLast((message) => message.role === "assistant");
+    expect((await turn("And now?")).error).toBeUndefined();
+    const open = (messages: unknown): string[] => {
+      const blocks = (messages as { content: ContentBlock[] }[]).flatMap((message) => message.content);
+      const answered = blocks.flatMap((block) => block.type === "tool_result" ? [block.tool_use_id] : []);
+      return blocks.flatMap((block) => block.type === "tool_use" && !answered.includes(block.id) ? [block.id] : []);
+    };
+    return { blocks: reply?.content_blocks, cut: reply?.cut_off, open: [...open(kept[0]), ...open(seen.at(-1)?.messages)], ran: JSON.stringify(seen.at(-1)?.messages).includes("tool_ran") };
+  };
+  const first = { name: "read", input: { file_path: "beds.md" } };
+  const words = [{ type: "text", text: "Let me look." }];
+  expect(await after([round("max_tokens", "Let me look.", ...call("tool_whole", "beds.md"), ...half)]))
+    .toMatchObject({ blocks: words, cut: [first, { name: "read", input: { file_path: "be" } }], open: [], ran: false });
+  expect(await after([round("max_tokens", "Let me look.", ...call("tool_whole", "beds.md"))])).toMatchObject({ blocks: words, cut: [first], open: [] });
+  expect(await after([round("tool_use", "First this.", ...call("tool_ran", "SOUL.md")), round("tool_use", "Let me look.", ...call("tool_whole", "beds.md"))]))
+    .toMatchObject({ blocks: words, cut: [first], open: [], ran: true });
+  expect(await after([round("tool_use", "First this.", ...call("tool_ran", "SOUL.md")), round("max_tokens", "", ...call("tool_whole", "beds.md"))]))
+    .toMatchObject({ blocks: [], cut: [first], open: [], ran: true });
+});
+
 test("a reply that a change to its thread cuts off ends for that reason, whatever its provider makes of it, before the change is made", async () => {
   const root = await mkdtemp(testTmp("shore-gen-rewrite-"));
   let change: Promise<string[]> | undefined;
