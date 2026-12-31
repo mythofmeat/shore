@@ -14,7 +14,7 @@ import type { ServerMessage } from "../../src/protocol/server.ts";
 import type { Message } from "../../src/engine/types.ts";
 import { dispatchCommand } from "../../src/handler/commands.ts";
 import { buildCommandPathDeps, buildRunGeneration } from "../../src/handler/deps.ts";
-import type { GenerateResponse, SidecarProvider, SidecarRequest } from "../../src/llm/types.ts";
+import type { GenerateResponse, SidecarProvider, SidecarRequest, Usage } from "../../src/llm/types.ts";
 import { HISTORY_DB_FILE, HistoryStore } from "../../src/engine/history_store.ts";
 import { archiveKey } from "../../src/config/dirs.ts";
 import { runCompactionPass } from "../../src/memory/compaction/run.ts";
@@ -60,6 +60,7 @@ export interface Script {
   replyTool?: { name: string; input: Record<string, unknown> } | undefined;
   replyHeldAfterTool?: { started: PromiseWithResolvers<void>; release: PromiseWithResolvers<void> } | undefined;
   fails?: Error | undefined;
+  usage?: Partial<Usage>;
   cutOff?: boolean;
   cutLate?: PromiseWithResolvers<void> | undefined;
 }
@@ -80,7 +81,7 @@ export function scriptedProvider(script: Script): SidecarProvider {
     content: blocks.flatMap((block) => block.type === "text" ? [block.text] : []).join(""),
     content_blocks: blocks,
     finish_reason: finish ?? (blocks.some((block) => block.type === "tool_use") ? "tool_use" : "end_turn"),
-    usage: { input_tokens: 1, output_tokens: 1, cache_read_tokens: 0, cache_creation_tokens: 0 },
+    usage: { input_tokens: 1, output_tokens: 1, cache_read_tokens: 0, cache_creation_tokens: 0, ...script.usage },
     timing: { total_ms: 1, time_to_first_token_ms: 1 },
   });
   return {

@@ -13,6 +13,7 @@ import {
 } from "../src/ledger/budget.ts";
 import { Ledger } from "../src/ledger/store.ts";
 import { required } from "../src/util/required.ts";
+import { setTestEnv } from "./support/env.ts";
 
 interface Spend {
   at: string;
@@ -91,6 +92,18 @@ function paceAt(db: Database, budget: UsageBudgetConfig, at: string): Record<str
   return Object.fromEntries(Object.entries(pace).map(([k, v]) => [k, typeof v === "number" ? Number(v.toFixed(9)) : v]));
 }
 
+const FILTERS: [string, Partial<UsageBudgetConfig>, Partial<Spend>, Partial<Spend>][] = [
+  ["character", { character: "aria" }, {}, { character: "kai" }],
+  ["provider", { provider: "anthropic" }, {}, { provider: "openai" }],
+  ["api key", { api_key: "default" }, {}, { key: "spare" }],
+  ["model", { model: "claude-opus-4-6" }, { provider: "openrouter" }, { model: "claude-haiku-4-5" }],
+  ["model of one provider", { model: "anthropic:claude-opus-4-6" }, {}, { model: "claude-haiku-4-5" }],
+  ["model of a provider that isn't the only one to have it", { model: "anthropic:claude-opus-4-6" }, {}, { provider: "openrouter" }],
+  ["model with a colon in its name", { model: "qwen:70b" }, { model: "qwen:70b" }, { provider: "qwen", model: "8b" }],
+  ["call type", { call_type: "message" }, {}, { type: "wake" }],
+  ["usage kind", { usage_kinds: ["keepalive"] }, { type: "keepalive" }, {}],
+];
+
 describe("what a budget reports", () => {
   test("a budget given only a cost is a daily one, warns at 80% and 100%, and is numbered by its place", () => {
     const db = ledgerWith([{ at: TODAY, cost: 8 }]);
@@ -146,6 +159,20 @@ describe("what a budget reports", () => {
     );
     expect(starts).toEqual(["16", "17", "18", "12", "13", "14", "15"].map((d) => `2026-03-${d}T00:00:00+00:00`));
   });
+
+  test("a daily budget starts over at midnight on the host's clock, or at midnight in UTC when asked to", () => {
+    setTestEnv("TZ", "Africa/Johannesburg");
+    const startsOver = (timezone: string) => required(budgetStatuses(ledgerWith(), { timezone, budgets: [daily()] }, NOON)[0]).reset_at;
+    expect([startsOver("local"), startsOver("utc")]).toEqual(["2026-03-18T22:00:00+00:00", "2026-03-19T00:00:00+00:00"]);
+  });
+
+  test.each(FILTERS)("a budget filtered by %s is spent only by the finished calls it names", (_name, filter, matching, other) => {
+    const db = ledgerWith([
+      { at: TODAY, cost: 0.5, ...matching },
+      { at: TODAY, cost: 0.25, ...other },
+    ]);
+    expect(statusOf(db, daily({ cost_usd: 10, ...filter })).current_cost).toBe(0.5);
+  });
 });
 
 describe("calls still in flight", () => {
@@ -159,17 +186,7 @@ describe("calls still in flight", () => {
     expect(statusOf(db, daily({ cost_usd: 10 })).current_cost).toBe(1.75);
   });
 
-  test.each<[string, Partial<UsageBudgetConfig>, Partial<Attempt>, Partial<Attempt>]>([
-    ["character", { character: "aria" }, {}, { character: "kai" }],
-    ["provider", { provider: "anthropic" }, {}, { provider: "openai" }],
-    ["api key", { api_key: "default" }, {}, { key: "spare" }],
-    ["model", { model: "claude-opus-4-6" }, { provider: "openrouter" }, { model: "claude-haiku-4-5" }],
-    ["model of one provider", { model: "anthropic:claude-opus-4-6" }, {}, { model: "claude-haiku-4-5" }],
-    ["model of a provider that isn't the only one to have it", { model: "anthropic:claude-opus-4-6" }, {}, { provider: "openrouter" }],
-    ["model with a colon in its name", { model: "qwen:70b" }, { model: "qwen:70b" }, { provider: "qwen", model: "8b" }],
-    ["call type", { call_type: "message" }, {}, { type: "wake" }],
-    ["usage kind", { usage_kinds: ["keepalive"] }, { type: "keepalive" }, {}],
-  ])("a budget filtered by %s counts only the calls in flight it names", (_name, filter, matching, other) => {
+  test.each(FILTERS)("a budget filtered by %s counts only the calls in flight it names", (_name, filter, matching, other) => {
     const db = ledgerWith([], [
       { at: TODAY, cost: 0.5, ...matching },
       { at: TODAY, cost: 0.25, ...other },
@@ -538,6 +555,13 @@ describe("stopping a call", () => {
     expect(blockOf(ledgerWith([{ at: TODAY, cost: 0.75 }]), daily({ warn_fractions: [0.5], warn_action: "block" }))).toBeUndefined();
   });
 
+  test("a warning that pauses wakes holds back only wakes once its threshold is reached", () => {
+    const db = ledgerWith([{ at: TODAY, cost: 1.6 }]);
+    const config = inUtc(daily({ warn_fractions: [0.8], warn_action: "pause_wakes" }));
+    const actionOn = (call_type: string) => enforceBudgetForCall(db, config, call({ call_type }), NOON, NEW_YORK)?.action;
+    expect(["wake", "wake_tool_loop", "message", "tool_loop", "keepalive", "compaction"].map(actionOn)).toEqual(["pause_wakes", "pause_wakes", undefined, undefined, undefined, undefined]);
+  });
+
   test("warning thresholds against a small limit are measured as a share of it", () => {
     const db = ledgerWith([{ at: TODAY, cost: 0.25 }]);
     expect(blockOf(db, daily({ cost_usd: 0.5, warn_fractions: [0.5, 1], warn_action: "block" }))?.warn_threshold).toBe(0.5);
@@ -704,6 +728,17 @@ describe("warning about a budget", () => {
         ...today,
         scope: "pace",
       },
+    ]);
+  });
+
+  test.each<[string, Partial<UsageBudgetConfig>, number, string]>([
+    ["80% when neither it nor its budget has thresholds", {}, 0.8, "80% ($0.80/$1.00)"],
+    ["its budget's thresholds when it has none", { warn_fractions: [0.6] }, 0.6, "60% ($0.60/$1.00)"],
+    ["its own thresholds", { pace_warn_fractions: [0.5] }, 0.5, "50% ($0.50/$1.00)"],
+  ])("a pace is announced at %s", (_name, settings, spent, reached) => {
+    const db = ledgerWith([{ at: TODAY, cost: spent }]);
+    expect(warningsOf(db, weekly({ reset_day_of_week: "wednesday", ...settings })).map((warning) => warning.message)).toEqual([
+      `Usage budget "weekly" day pace reached ${reached}; pace resets at 2026-03-18 08:00 PM.`,
     ]);
   });
 });

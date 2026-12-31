@@ -1,6 +1,7 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
 
 import { CommandError } from "../src/commands/errors.ts";
+import { newUsageBudget } from "../src/config/app.ts";
 import { awaitsAutoLabel } from "../src/engine/threads.ts";
 import type { Message } from "../src/engine/types.ts";
 import { nameNewThreads, renameThreads } from "../src/handler/deps.ts";
@@ -117,6 +118,7 @@ interface Script {
   calls: SidecarRequest[];
   title: string | Error;
   reply?: Error;
+  cost?: number;
 }
 
 function provider(script: Script): SidecarProvider {
@@ -125,7 +127,7 @@ function provider(script: Script): SidecarProvider {
     content: text,
     content_blocks: [{ type: "text", text }],
     finish_reason: refused ? "refusal" : "end_turn",
-    usage: { input_tokens: 1, output_tokens: 1, cache_read_tokens: 0, cache_creation_tokens: 0 },
+    usage: { input_tokens: 1, output_tokens: 1, cache_read_tokens: 0, cache_creation_tokens: 0, ...(script.cost === undefined ? {} : { total_cost_usd: script.cost }) },
     timing: { total_ms: 1, time_to_first_token_ms: 1 },
   });
   const answer = async (request: SidecarRequest): Promise<GenerateResponse> => {
@@ -229,6 +231,13 @@ test("when the title can't be had the first words name the thread, and a thread 
     await chat.say("Hello", "plain");
     await Bun.sleep(20);
     expect([asked(script).length, record(chat, "given")?.label, record(chat, "plain")?.label]).toEqual([before, "Given", undefined]);
+
+    script.cost = 2;
+    chat.config.app.budgets = [{ ...newUsageBudget(), cost_usd: 1, limit_action: "pause_background" }];
+    await chat.say("Spend it");
+    await chat.runtime.registry.createThread("ada", "paused", { auto_label: true });
+    await chat.say("Which lamp is brightest?", "paused");
+    expect([await named(chat, "paused"), asked(script).length], "a spent budget that pauses background calls").toEqual(["Which lamp is brightest?", before]);
   });
 });
 

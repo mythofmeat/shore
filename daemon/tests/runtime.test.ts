@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { mkdir, mkdtemp, rename, rm, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { capturesPath, ZERO_USAGE } from "../src/call_store.ts";
+import { ZERO_USAGE } from "../src/call_store.ts";
 import { characterCacheDir, characterThreadsIndex, characterWorkspaceDir, pluginsDir } from "../src/config/dirs.ts";
 import { readReminders, writeReminders } from "../src/engine/reminders.ts";
 import { readProjects } from "../src/engine/projects.ts";
@@ -19,7 +19,7 @@ import type { PlanLimitsConfig } from "../src/config/app.ts";
 import { agyAccount, agyLogins, configureAgyAccount, refreshAgyAccount } from "../src/llm/agy_account.ts";
 import { CACHE_VERSION, cachePath, writeCache } from "../src/llm/discovery.ts";
 import { claudeLoginSettings, claudePlanBlockFor, configureClaudePlanLimits, refreshClaudePlanLimits } from "../src/ledger/plan_limits.ts";
-import { prepareCallAccounting } from "../src/ledger/record.ts";
+import { ledgerFor, prepareCallAccounting } from "../src/ledger/record.ts";
 import { isSubscriptionCall, Ledger } from "../src/ledger/store.ts";
 import type { SignInFlow } from "../src/llm/claude_sign_in.ts";
 import { credentialStanding } from "../src/llm/credential_standing.ts";
@@ -270,7 +270,9 @@ describe("a runtime coming up", () => {
     const config = await install();
     const runtime = await start(config);
     runtime.callStore?.recordCall({ call_id: "kept", ts: new Date(), usage: ZERO_USAGE, request_body: "asked" });
-    const captures = new Database(capturesPath(config.dirs.cache), { readonly: true });
+    const kept = join(config.dirs.cache, "captures.db");
+    expect(statSync(kept).mode & 0o777).toBe(0o600);
+    const captures = new Database(kept, { readonly: true });
     try {
       expect(captures.query("SELECT call_id FROM capture_calls").values().flat()).toEqual(["kept"]);
     } finally {
@@ -487,6 +489,29 @@ describe("a runtime's keepalive", () => {
     expect(unsupported.status).toBe("failed");
     expect(unsupported.detail).toContain("unsupported sdk: openai");
   });
+
+  test("sends no ping for a cache that was kept warm until Shore was paused, though it is resumed before one is due, until the character replies again", async () => {
+    const sent: SidecarRequest[] = [];
+    const runtime = await start(await install(), { providers: { anthropic: recording(sent) }, env: { ANTHROPIC_API_KEY: "sk-from-env" } });
+    const pingedAnHourAfterReplying = async (meanwhile: () => void): Promise<number> => {
+      runtime.keepalive.arm(cachedPrefix("ada", "anthropic"), true);
+      meanwhile();
+      const clock = spyOn(Date, "now").mockReturnValue(Date.now() + 3_600_000);
+      try {
+        await runtime.keepalive.tick();
+      } finally {
+        clock.mockRestore();
+      }
+      return sent.splice(0).length;
+    };
+    const quiet = spyOn(shoreLog, "warn").mockImplementation(() => {});
+    try {
+      expect(await pingedAnHourAfterReplying(() => { runtime.halt.set(true); runtime.halt.set(false); })).toBe(0);
+      expect(await pingedAnHourAfterReplying(() => {})).toBe(1);
+    } finally {
+      quiet.mockRestore();
+    }
+  });
 });
 
 describe("a runtime's keepalive when the use of caches is logged", () => {
@@ -613,6 +638,30 @@ describe("a runtime's MCP server settings", () => {
 });
 
 describe("a runtime's clocks", () => {
+  test("clear away the calls over thirty days old and price the ones recorded without a cost as soon as they start", async () => {
+    const config = await install();
+    const runtime = await start(config);
+    for (const [call_id, daysOld] of [["old", 31], ["recent", 29]] as const) {
+      runtime.callStore?.recordCall({ call_id, ts: new Date(Date.now() - daysOld * 24 * 3_600_000), usage: ZERO_USAGE, request_body: "asked" });
+    }
+    ledgerFor(join(config.dirs.data, "shore.db"))?.record({
+      provider: "deepseek", model: "deepseek-chat", call_type: "message", character: "ada", finish_reason: "end_turn", thinking_enabled: false,
+      usage: { input_tokens: 1000, output_tokens: 500, cache_read_tokens: 0, cache_creation_tokens: 0 }, timing: { total_ms: 1, time_to_first_token_ms: 1 },
+    });
+    const kept = () => runtime.callStore?.queryCalls({ limit: 10 }).map((call) => call.call_id);
+    const cost = () => query(config.dirs.data, "SELECT total_cost, cost_source FROM calls");
+    expect([kept()?.length, cost()]).toEqual([2, [{ total_cost: null, cost_source: "pricing_catalog" }]]);
+    const catalog = spyOn(globalThis, "fetch").mockImplementation((() => Promise.resolve(Response.json({ data: [{ id: "deepseek/deepseek-chat", pricing: { prompt: "0.001", completion: "0.002" } }] }))) as unknown as typeof fetch);
+    const clocks = startRuntimeClocks(runtime);
+    try {
+      await until(() => kept()?.length === 1 && !JSON.stringify(cost()).includes("null"), "the old call going and the unpriced one being priced");
+      expect([kept(), cost()]).toEqual([["recent"], [{ total_cost: 2, cost_source: "pricing_catalog" }]]);
+    } finally {
+      await clocks.stop();
+      catalog.mockRestore();
+    }
+  });
+
   test("price ledger rows every six hours unless told otherwise, without holding the process open", async () => {
     const runtime = await start(await install());
     const set = spyOn(globalThis, "setInterval");

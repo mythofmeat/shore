@@ -14,7 +14,7 @@ import type {
   SidecarRequest,
   StreamEvent,
 } from "../src/llm/types.ts";
-import type { BudgetBlock, UsageConfig } from "../src/ledger/budget.ts";
+import type { BudgetBlock, UsageBudgetAction, UsageConfig } from "../src/ledger/budget.ts";
 import { freshLedger, openLedger } from "./support/ledger_fixture.ts";
 import { newUsageBudget, type UsageBudgetConfig } from "../src/config/app.ts";
 import { emptyCatalog, type ResolvedModel } from "../src/config/models.ts";
@@ -155,6 +155,27 @@ test("an over-budget generate never reaches the provider", async () => {
     'Shore usage budget "tiny" is over limit',
   );
   expect(calls, "the provider must not have been called").toBe(0);
+});
+
+describe("a spent budget", () => {
+  const calls: Record<string, { call_type: string; foreground?: boolean }> = {
+    "a message": { call_type: "message" },
+    "a handover": { call_type: "compaction", foreground: true },
+    "a wake": { call_type: "wake" },
+    "a ping": { call_type: "keepalive" },
+    "a thread's name": { call_type: "label" },
+  };
+
+  test.each<[UsageBudgetAction, string[]]>([
+    ["warn", []],
+    ["block", ["a message", "a handover", "a wake", "a ping", "a thread's name"]],
+    ["pause_background", ["a wake", "a ping", "a thread's name"]],
+    ["pause_wakes", ["a wake"]],
+  ])("with limit_action %s stops %j", (limit_action, stopped) => {
+    const request = req(spentLedger(), { timezone: "utc", budgets: [{ name: "tiny", period: "month", cost_usd: 1, limit_action }] } satisfies UsageConfig);
+    const stops = (call: { call_type: string; foreground?: boolean }) => costBlock({ ...request, context: { ...required(request.context), ...call } }) !== undefined;
+    expect(Object.entries(calls).filter(([, call]) => stops(call)).map(([name]) => name)).toEqual(stopped);
+  });
 });
 
 function ledgerWithHistory(count: number, each: number): string {

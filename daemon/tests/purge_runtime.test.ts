@@ -96,12 +96,18 @@ test("purging a wake takes what it wrote in its thread, with the commit it made 
     const blobs = blobsWith(data, "Pip");
     expect(blobs.length).toBeGreaterThan(0);
     const before = { main: (await thread("main")).length, woken: (await thread(woken)).length };
+    const calls = async () => {
+      const { data: listed } = await command("call_log", { count: 0 }) as unknown as { data: { entries: { call_type: string }[] } };
+      return listed.entries.map((call) => call.call_type).filter((type) => type !== "label");
+    };
+    expect(await calls()).toEqual(["message", "wake", "message"]);
 
     const opening = required((await thread(woken)).find(isWakeOpener));
     const result = await purging(command, { refs: opening.msg_id }, woken);
     expect(result.threads.map((each) => [each.thread, each.deleted.length, each.segment])).toEqual([[woken, before.woken, null]]);
     expect(result.removed).toMatchObject({ messages: before.woken, commits: 1 });
     expect([result.pushed, result.moved]).toEqual([[], []]);
+    expect(await calls(), "the thread's calls leave the history, and the other's stay").toEqual(["message", "message"]);
     expect(result.readers.map((reader) => [reader.thread, reader.tool, reader.matched])).toEqual([["main", "bash", "time"]]);
     expect([(await thread("main")).length, (await thread(woken)).length]).toEqual([before.main, 0]);
     expect([git(repo, ["rev-parse", "main"]), existsSync(join(repo, "cat.md"))]).toEqual([start, false]);

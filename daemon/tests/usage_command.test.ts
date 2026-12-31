@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, setSystemTime, test } from "bun:test";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 
@@ -11,6 +11,8 @@ import { closeLedgers } from "../src/ledger/record.ts";
 import { Ledger } from "../src/ledger/store.ts";
 import { initializeDatabase } from "../src/storage/database.ts";
 import { closeStorageConnections, databasePath } from "../src/storage/store.ts";
+import { MINUTE, T0, withCharacter } from "./support/character_world.ts";
+import { restoreTestEnv } from "./support/env.ts";
 import { freshLedger, type LedgerFixture } from "./support/ledger_fixture.ts";
 import { rejectionOf } from "./support/outcome.ts";
 import { testTmp } from "./support/tmp.ts";
@@ -18,6 +20,8 @@ import { testTmp } from "./support/tmp.ts";
 const fixtures: LedgerFixture[] = [];
 
 afterEach(() => {
+  setSystemTime();
+  restoreTestEnv();
   closeLedgers();
   closeStorageConnections();
   for (const fixture of fixtures.splice(0)) fixture.cleanup();
@@ -80,6 +84,31 @@ test("usage by reminder gives each reminder's note as it is now, or as it was at
   ]);
   const byKey = await usage({ ledger: path, usage: {}, dataDir }, { last: "all", group_by: "api_key" });
   expect(byKey.mode === "summary_by" && byKey.summary.map((row) => [row.group, "note" in row])).toEqual([["anthropic unknown", false], ["ada #1", false]]);
+});
+
+test("a reply that finds its cache cold is an anomaly when nothing explains it, and a miss of the keepalive when pings were to keep it warm, but not once the character's tools have changed", async () => {
+  await withCharacter(async ({ runtime, script, say, command }) => {
+    await command("set_model_setting", { key: "cache_keepalive", value: "55m" });
+    await command("set_model_setting", { key: "cache_keepalive_pings", value: "3" });
+    const reply = async (minutes: number, cache: "warm" | "cold") => {
+      setSystemTime(new Date(T0 + minutes * MINUTE));
+      script.usage = cache === "warm" ? { cache_read_tokens: 50_000 } : { cache_creation_tokens: 50_000 };
+      await say(`a message ${String(minutes)} minutes in`);
+    };
+    await reply(1, "warm");
+    await reply(150, "cold");
+    await reply(151, "warm");
+    runtime.config.app.tools.enabled = ["read"];
+    await reply(152, "cold");
+    await reply(153, "warm");
+    await reply(154, "cold");
+
+    const answer = await command("usage", { anomalies: true }) as unknown as { data: { anomalies: { ts: string; character: string; anomaly: string; cache_read_tokens: number; cache_write_tokens: number }[] } };
+    expect(answer.data.anomalies.map((call) => [(Date.parse(call.ts) - T0) / MINUTE, call.character, call.anomaly, call.cache_read_tokens, call.cache_write_tokens])).toEqual([
+      [154, "ada", "unexpected_write", 0, 50_000],
+      [150, "ada", "keepalive_miss", 0, 50_000],
+    ]);
+  });
 });
 
 test("a grouping the report doesn't know is the caller's mistake, and a ledger it can't open is the daemon's, each saying why", async () => {

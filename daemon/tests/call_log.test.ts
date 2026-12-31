@@ -93,6 +93,7 @@ test("asking for a call that isn't there, or that is of another type than expect
 test("a call compared with the one before it, or with one named, shows what changed in its request", () => {
   const callStore = CallStore.openInMemory();
   const first = recorded(callStore, 0, { request_body: JSON.stringify({ system: "same", messages: ["hello"] }) });
+  recorded(callStore, 1, { character: "bo" });
   const second = recorded(callStore, 1, { request_body: JSON.stringify({ system: "same", messages: ["hello", "again"] }) });
   const third = recorded(callStore, 2, { request_body: JSON.stringify({ system: "other", messages: [] }) });
   const ctx = { characterName: "ada", callStore };

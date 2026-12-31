@@ -809,6 +809,14 @@ test("a Claude call over a plan limit that blocks is refused, naming the limit a
   expect(claudePlanBlockFor(claudeCall({ usage: { ...BLOCKING, plan_limits: { five_hour: { warn_fractions: [], limit_fraction: 0.9, limit_action: "block" }, seven_day: { warn_fractions: [], limit_fraction: 1, limit_action: "warn" } } } }), T)).toBeUndefined();
 });
 
+test("with nothing set, a full window stops wakes and pings, while messages and the handovers a user waits for go on", async () => {
+  configure({ checks: { subscription: sessionFull(HOUR) } });
+  await refreshClaudePlanLimits(0, T);
+  const stoppedBy = (context: { call_type: string; foreground?: boolean }) => claudePlanBlockFor(claudeCall({ usage: { timezone: "utc" }, ...context }), T)?.budget_name;
+  expect(["wake", "wake_tool_loop", "keepalive"].map((call_type) => stoppedBy({ call_type }))).toEqual(["Claude 5-hour limit", "Claude 5-hour limit", "Claude 5-hour limit"]);
+  expect([stoppedBy({ call_type: "message" }), stoppedBy({ call_type: "tool_loop" }), stoppedBy({ call_type: "compaction", foreground: true })]).toEqual([undefined, undefined, undefined]);
+});
+
 test("a plan limit with no reset time blocks without saying when it resets, and with several logins it names the login", async () => {
   const home = homeWith(A);
   configure({ home, checks: { [A]: ok(reading(0.95, null), null) } });
@@ -859,6 +867,7 @@ test("plan limit warnings fire once per threshold per window, the limit itself i
   expect(over.map((event) => [event.message, event.crossed_warn_at])).toEqual([
     ["Claude 5-hour limit is at 100% (limit 100%, background work paused); resets at 2026-03-18 01:00 PM.", [0.95, 1]],
   ]);
+  expect(newlyCrossedPlanLimitWarnings(ledger.database, undefined, T, { localZone: "UTC" })).toEqual([]);
 });
 
 test("with several logins, plan limit warnings name the login in use", async () => {

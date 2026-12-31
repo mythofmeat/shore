@@ -35,12 +35,14 @@ interface Call {
   at: number;
   character?: string;
   provider?: string;
+  key?: string;
   model?: string;
   type?: string;
   input?: number;
   output?: number;
   read?: number;
   write?: number;
+  finish?: string;
   state?: string | null;
   anomaly?: string | null;
   source?: string | null;
@@ -60,12 +62,12 @@ function ledgerWith(calls: Call[] = [], attempts: Attempt[] = []): { path: strin
     `INSERT INTO calls (ts, character, provider, api_key_name, model, call_type, input_tokens, output_tokens,
        cache_read_tokens, cache_write_tokens, total_ms, ttft_ms, finish_reason, thinking_enabled,
        cache_state, cache_anomaly, cost_source, total_cost)
-     VALUES (?1, ?2, ?3, 'default', ?4, ?5, ?6, ?7, ?8, ?9, 100, 10, 'end_turn', 0, ?10, ?11, ?12, ?13)`,
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 100, 10, ?11, 0, ?12, ?13, ?14, ?15)`,
   );
   for (const c of calls) {
     insert.run(
-      new Date(c.at).toISOString(), c.character ?? "ada", c.provider ?? "deepseek", c.model ?? "deepseek-chat", c.type ?? "message",
-      c.input ?? 1000, c.output ?? 100, c.read ?? 0, c.write ?? 0, c.state ?? null, c.anomaly ?? null,
+      new Date(c.at).toISOString(), c.character ?? "ada", c.provider ?? "deepseek", c.key ?? "default", c.model ?? "deepseek-chat", c.type ?? "message",
+      c.input ?? 1000, c.output ?? 100, c.read ?? 0, c.write ?? 0, c.finish ?? "end_turn", c.state ?? null, c.anomaly ?? null,
       c.source === undefined ? "pricing_catalog" : c.source, c.cost === undefined ? 1 : c.cost,
     );
   }
@@ -181,6 +183,54 @@ test("'all' covers every call, and a period the ledger doesn't know is refused, 
   expect(refusal).toHaveProperty("message", "unknown usage period 'fortnight' (expected today, week, month, all, or a count like 4h, 7d, 2w, 1M)");
 });
 
+test("a report asked for a character, a provider, a key or a model, on any provider or on one, covers only those calls", async () => {
+  const { path } = ledgerWith([
+    { at: NOON, provider: "openrouter", key: "spare", model: "kimi-k3", cost: 1 },
+    { at: NOON, provider: "openrouter", key: "spare", model: "kimi-k3", character: "bea", cost: 2 },
+    { at: NOON, provider: "moonshot", key: "spare", model: "kimi-k3", cost: 4 },
+    { at: NOON, provider: "openrouter", key: "main", model: "kimi-k3", cost: 8 },
+    { at: NOON, provider: "openrouter", key: "spare", model: "glm-5", cost: 16 },
+  ]);
+  const spent = async (args: Record<string, unknown>) => (await summaryOf(path, args)).summary.reduce((sum, row) => sum + row.total_cost, 0);
+  expect(await spent({})).toBe(31);
+  expect(await spent({ character: "ada", provider: "openrouter", api_key: "spare" })).toBe(17);
+  expect(await spent({ model: "kimi-k3" })).toBe(15);
+  expect(await spent({ model: "openrouter:kimi-k3" })).toBe(11);
+});
+
+test("the summary has the calls, tokens and cost of each model used, the costliest first", async () => {
+  const { path } = ledgerWith([
+    { at: NOON, model: "cheap", input: 10, output: 1, cost: 0.25 },
+    { at: NOON, model: "dear", input: 20, output: 2, read: 5, write: 3, cost: 4 },
+    { at: NOON, model: "cheap", input: 30, output: 3, cost: 0.5 },
+    { at: NOON, model: "middling", input: 40, output: 4, cost: 1 },
+  ]);
+  expect((await summaryOf(path)).summary).toEqual([
+    { provider: "deepseek", model: "dear", call_count: 1, total_input: 20, total_output: 2, total_cache_read: 5, total_cache_write: 3, total_cost: 4 },
+    { provider: "deepseek", model: "middling", call_count: 1, total_input: 40, total_output: 4, total_cache_read: 0, total_cache_write: 0, total_cost: 1 },
+    { provider: "deepseek", model: "cheap", call_count: 2, total_input: 40, total_output: 4, total_cache_read: 0, total_cache_write: 0, total_cost: 0.75 },
+  ]);
+});
+
+test.each<[string, [group: string, calls: number][]]>([
+  ["model", [["openrouter kimi-k3", 2], ["openrouter glm-5", 1], ["moonshot kimi-k3", 2]]],
+  ["provider", [["openrouter", 3], ["moonshot", 2]]],
+  ["call_type", [["message", 2], ["tool_loop", 1], ["wake", 1], ["wake_tool_loop", 1]]],
+  ["kind", [["message_no_tools", 1], ["message_with_tools", 2], ["wake", 2]]],
+  ["api_key", [["openrouter main", 2], ["openrouter spare", 1], ["moonshot main", 2]]],
+  ["cost_source", [["provider_reported", 2], ["pricing_catalog", 2], ["unknown", 1]]],
+])("usage grouped by %s has a line for each", async (group_by, groups) => {
+  const { path } = ledgerWith([
+    { at: NOON, provider: "openrouter", key: "main", model: "kimi-k3", source: "provider_reported", cost: 8 },
+    { at: NOON, provider: "openrouter", key: "spare", model: "glm-5", finish: "tool_use", source: "provider_reported", cost: 4 },
+    { at: NOON, provider: "openrouter", key: "main", model: "kimi-k3", type: "tool_loop", cost: 2 },
+    { at: NOON, provider: "moonshot", key: "main", model: "kimi-k3", type: "wake", finish: "tool_use", cost: 1 },
+    { at: NOON, provider: "moonshot", key: "main", model: "kimi-k3", type: "wake_tool_loop", source: null, cost: 0.5 },
+  ]);
+  const grouped = await report(path, { group_by });
+  expect(grouped.mode === "summary_by" ? grouped.summary.map((row) => [row.group, row.call_count]) : grouped).toEqual(groups);
+});
+
 test("a grouping by a dimension the ledger doesn't know is refused, naming the ones it does", async () => {
   const { path } = ledgerWith();
   const refusal = await rejectionOf(report(path, { group_by: "colour" }));
@@ -240,6 +290,22 @@ test("a character's Anthropic cache counts as warm for just under an hour after 
   expect((await summaryOf(path)).cache_health).toEqual([
     { character: "ada", state: "warm", streak: 1 },
     { character: "nova", state: "cold", streak: 1 },
+  ]);
+});
+
+test("the summary counts the anomalies of the last seven days, and how many of the period's calls found the cache warm or cold, with the tokens they read and wrote", async () => {
+  const { path } = ledgerWith([
+    { at: NOON - 8 * DAY, state: "cold", anomaly: "unexpected_write", write: 900 },
+    { at: NOON - 5 * DAY, state: "cold", anomaly: "keepalive_miss", write: 700 },
+    { at: NOON - DAY, state: "cold", anomaly: "unexpected_write", read: 10, write: 500 },
+    { at: NOON - HOUR, state: "warm", read: 800, write: 20 },
+    { at: NOON - HOUR, state: "warm", read: 900, write: 30 },
+  ]);
+  const summary = await summaryOf(path, { last: "week" });
+  expect(summary.anomaly_count_7d).toBe(2);
+  expect(summary.cache_coverage).toEqual([
+    { state: "warm", reason: null, calls: 2, cache_read_tokens: 1700, cache_write_tokens: 50 },
+    { state: "cold", reason: null, calls: 1, cache_read_tokens: 10, cache_write_tokens: 500 },
   ]);
 });
 

@@ -4,13 +4,15 @@ import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { compactionGenerate, handoverGenerate } from "../src/autonomy/in_process.ts";
+import { newUsageBudget } from "../src/config/app.ts";
 import type { LoadedConfig } from "../src/config/loader.ts";
 import { emptyCatalog } from "../src/config/models.ts";
 import { ProviderRegistry } from "../src/config/providers.ts";
-import { closeLedgers } from "../src/ledger/record.ts";
+import { closeLedgers, ledgerFor } from "../src/ledger/record.ts";
 import type { GenerateResponse, SidecarProvider, SidecarRequest } from "../src/llm/types.ts";
 import { createRuntime, type ShoreRuntime } from "../src/runtime.ts";
 import { restoreTestEnv, setTestEnv } from "./support/env.ts";
+import { rejectionOf } from "./support/outcome.ts";
 import { promptedAppConfig } from "./support/prompt_list.ts";
 import { eventsForResponse } from "./support/stream.ts";
 import { testTmp } from "./support/tmp.ts";
@@ -103,4 +105,19 @@ test("a label's and a handover's call say where the use of caches is logged when
       expect(sent.map(({ context }) => [context?.call_type, context?.forensics_dir])).toEqual([["label", place], ["compaction", place]]);
     });
   }
+});
+
+test("a spent budget that pauses background calls stops a label made in the background, while a handover is still written", async () => {
+  await withWorld(async ({ runtime, config, sent }) => {
+    config.app.budgets = [{ ...newUsageBudget(), cost_usd: 1, limit_action: "pause_background" }];
+    ledgerFor(join(config.dirs.data, "shore.db"))?.record({
+      provider: "anthropic", model: "claude-sonnet-4-5", call_type: "message", character: "ada", finish_reason: "end_turn", thinking_enabled: false,
+      usage: { input_tokens: 1, output_tokens: 1, cache_read_tokens: 0, cache_creation_tokens: 0, total_cost_usd: 2 }, timing: { total_ms: 1, time_to_first_token_ms: 1 },
+    });
+    const deps = { providers: runtime.providers, config: () => config, env: { [KEY_ENV]: "fixture-key" } };
+    const request = (): SidecarRequest => ({ sdk: "anthropic", model: "claude-sonnet-4-5", api_key: "", messages: [{ role: "user", content: [{ type: "text", text: "sum this up" }] }], max_tokens: 64, reasoning_replay: "all" });
+    expect(await rejectionOf(compactionGenerate(deps)(request(), { provider_key: "anthropic", api_key_env: KEY_ENV }, "ada"))).toMatchObject({ name: "BudgetBlocked" });
+    await handoverGenerate(deps)(request(), { providerKey: "anthropic", apiKeyEnv: KEY_ENV }, "ada", {});
+    expect(sent.map(({ context }) => context?.call_type)).toEqual(["compaction"]);
+  });
 });
