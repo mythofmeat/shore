@@ -179,6 +179,9 @@
       "daemon/tests/config_schema.test.ts: an accepted change is adopted by the running daemon, environment file included",
       "daemon/tests/cli_config.test.ts: setting it to what it was says unchanged, and a change shows both"
     ],
+    "A character has a config of its own": [
+      "daemon/tests/command_paths.test.ts: setting a value for a character with a config of its own says what it was and is for that character, who keeps the rest of that config, and one that can't work there is taken back"
+    ],
     "A setting of the daemon itself waits for a restart": [
       "daemon/tests/cli_config.test.ts: a change that needs a restart says so, and others do not",
       "daemon/tests/config_schema.test.ts: a change to a setting of the daemon itself says that it needs a restart, and one the daemon uses at once doesn't"
@@ -193,6 +196,9 @@
     ],
     "A change that the config can't load with is taken back": [
       "daemon/tests/config_schema.test.ts: rolls the file back when the result would not load"
+    ],
+    "A change that a character's own config can't load with is taken back": [
+      "daemon/tests/command_paths.test.ts: setting a value for a character with a config of its own says what it was and is for that character, who keeps the rest of that config, and one that can't work there is taken back"
     ],
     "A value inside a table on one line is left to the user": [
       "daemon/tests/toml_edit.test.ts: a key inside a value written inline is refused with the line to edit by hand",

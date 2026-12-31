@@ -72,6 +72,12 @@ Feature: Settings from the command line
       Then the running daemon uses the new value
       And the user is shown the old value, the new one and the file
 
+    Scenario: A character has a config of its own
+      Given the character "ada", whose own config sets "chat.max_retries" to 3
+      When the user runs "shore -c ada config set chat.max_retries 5"
+      Then the user is shown 3 as the old value, 5 as the new one, and ada's own config as the file
+      And ada still uses the rest of its own config
+
     Scenario: A setting of the daemon itself waits for a restart
       When the user runs "shore config set daemon.web.max_connections 32"
       Then the value is changed in the file
@@ -99,6 +105,12 @@ Feature: Settings from the command line
       When the user runs "shore config set daemon.web.max_connections 500"
       Then the command fails and says that it must be between 1 and 256
       And the file is as it was before
+
+    Scenario: A change that a character's own config can't load with is taken back
+      Given the character "ada", whose own config sets "images.max_bytes"
+      When the user runs "shore -c ada config set images.max_bytes 0"
+      Then the command fails and says that it must be from 1 to 3750000
+      And ada's own config is as it was before
 
     Scenario: A value inside a table on one line is left to the user
       Given the config has the line:

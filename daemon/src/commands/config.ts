@@ -346,17 +346,17 @@ function commitConfigKey(
     throw internalError(`failed to write ${file}: ${(e as Error).message}`);
   }
 
-  let fresh: LoadedConfig;
+  let edited: EditedConfig;
   try {
-    fresh = loadConfig(ctx.configPath, loaderOptions(ctx));
+    edited = loadEdited(ctx);
   } catch (e) {
     restoreConfigFile(file, before, existed);
     throw invalidRequest(`${rejection} was rejected: ${message(e)}`);
   }
 
-  const restart = restartRequiredChanges(ctx.runtime.globalConfig?.() ?? ctx.config, fresh);
+  const restart = restartRequiredChanges(ctx.runtime.globalConfig?.() ?? ctx.config, edited.fresh);
   const previous = walkConfigKey(reportedConfig(ctx), key)?.value ?? null;
-  adopt(ctx, fresh);
+  adopt(ctx, edited.fresh, edited.inUse);
 
   return {
     set: key,
@@ -406,15 +406,16 @@ export function commitConfigEdits(ctx: ConfigContext, edits: readonly ConfigFile
       throw internalError(`failed to write ${plan.file}: ${(e as Error).message}`);
     }
   }
-  let fresh: LoadedConfig;
+  let edited: EditedConfig;
   try {
-    fresh = loadConfig(ctx.configPath, loaderOptions(ctx));
+    edited = loadEdited(ctx);
   } catch (e) {
     restore();
     throw invalidRequest(`${rejection} was rejected: ${message(e)}`);
   }
+  const { fresh, inUse } = edited;
   const restart = restartRequiredChanges(ctx.runtime.globalConfig?.() ?? ctx.config, fresh);
-  adopt(ctx, fresh);
+  adopt(ctx, fresh, inUse);
   return { fresh, restart_required: restart };
 }
 
@@ -539,8 +540,19 @@ export async function configReload(ctx: ConfigContext, args: OperationInput<"con
   };
 }
 
-function adopt(ctx: ConfigContext, fresh: LoadedConfig): void {
+function adopt(ctx: ConfigContext, fresh: LoadedConfig, inUse = fresh): void {
   fresh.adoptEnvironment?.();
   ctx.runtime.adoptGlobalConfig(fresh);
-  ctx.config = fresh;
+  ctx.config = inUse;
+}
+
+interface EditedConfig {
+  fresh: LoadedConfig;
+  inUse: LoadedConfig;
+}
+
+function loadEdited(ctx: ConfigContext): EditedConfig {
+  const fresh = loadConfig(ctx.configPath, loaderOptions(ctx));
+  const own = ctx.characterName === undefined ? undefined : loadCharacterConfig(fresh, ctx.characterName, () => {});
+  return { fresh, inUse: own ?? fresh };
 }

@@ -1,9 +1,12 @@
 import { expect, spyOn, test } from "bun:test";
+import { readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 
 import { TurnAutonomyBridge } from "../src/autonomy/registration.ts";
 import * as registry from "../src/commands/registry.ts";
 import type { CommandOperationContext } from "../src/commands/registry.ts";
 import type { CommandDeps } from "../src/commands/dispatch.ts";
+import { loadConfig } from "../src/config/loader.ts";
 import { credentialStanding } from "../src/llm/credential_standing.ts";
 import { Diagnostics } from "../src/diagnostics.ts";
 import { dispatchCommand, sessionEmitter } from "../src/handler/commands.ts";
@@ -181,4 +184,30 @@ test("a frame a command sends while it runs reaches its session with the request
   sessionEmitter(router, 7, "r-1")(warning);
   sessionEmitter(router, 8, undefined)(output);
   expect(delivered).toStrictEqual([[7, { ...output, rid: "r-1" }], [7, warning], [8, output]]);
+});
+
+test("setting a value for a character with a config of its own says what it was and is for that character, who keeps the rest of that config, and one that can't work there is taken back", async () => {
+  await world(async (dispatch, runtime) => {
+    const main = join(runtime.config.dirs.config, "config.toml");
+    const own = join(runtime.config.dirs.config, "characters", "ada", "config.toml");
+    await writeFile(main, "[chat]\nmax_retries = 2\n\n[tools]\nmax_result_chars = 10000\n");
+    await writeFile(own, "[chat]\nmax_retries = 3\n\n[compaction]\nkeep_recent_turns = 7\n\n[images]\nmax_bytes = 2000000\n");
+    runtime.registry.setGlobalConfig(loadConfig(main, { env: daemonEnv(runtime), onWarn: () => {} }));
+    const inUse = (character?: string) => {
+      const { app } = character === undefined ? runtime.registry.globalConfig() : runtime.registry.effectiveConfig(character);
+      return [app.chat.max_retries, app.tools.max_result_chars, app.compaction.keep_recent_turns];
+    };
+    const theirs = inUse()[2];
+    expect(await dispatch("config", { key: "chat.max_retries", value: "5" })).toMatchObject({ type: "command_output", data: { previous: 3, value: 5, file: own } });
+    expect([inUse("ada"), inUse()]).toEqual([[5, 10_000, 7], [2, 10_000, theirs]]);
+    expect(await dispatch("config", { key: "tools.max_result_chars", value: "20000" })).toMatchObject({ type: "command_output", data: { previous: 10_000, value: 20_000, file: main } });
+    expect([inUse("ada"), inUse()]).toEqual([[5, 20_000, 7], [2, 20_000, theirs]]);
+
+    const before = await readFile(own, "utf8");
+    const refused = await dispatch("config", { key: "images.max_bytes", value: "0" });
+    expect(refused).toMatchObject({ type: "error", code: "invalid_request" });
+    expect(refused.type === "error" && refused.message).toMatch(/^images\.max_bytes = 0 was rejected: .*it must be from 1 to 3750000/);
+    expect(await readFile(own, "utf8")).toBe(before);
+    expect(inUse("ada")).toEqual([5, 20_000, 7]);
+  });
 });
