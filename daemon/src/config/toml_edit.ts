@@ -15,7 +15,8 @@ interface Assignment {
   path: readonly string[];
   startLine: number;
   endLine: number;
-  keyText: string;
+  before: string;
+  after: string;
   table: Header | undefined;
 }
 
@@ -85,11 +86,11 @@ interface ValueState {
   multiline: string | undefined;
 }
 
-function advanceValue(line: string, from: number, state: ValueState): void {
+function advanceValue(line: string, from: number, state: ValueState): number {
   let i = from;
   for (;;) {
     const ch = line[i];
-    if (ch === undefined) return;
+    if (ch === undefined) return i;
     if (state.multiline !== undefined) {
       if (line.startsWith(state.multiline, i)) {
         i += 3;
@@ -99,7 +100,7 @@ function advanceValue(line: string, from: number, state: ValueState): void {
       }
       continue;
     }
-    if (ch === "#") return;
+    if (ch === "#") return i;
     if (line.startsWith('"""', i) || line.startsWith("'''", i)) {
       state.multiline = line.slice(i, i + 3);
       i += 3;
@@ -159,17 +160,21 @@ function scanToml(source: string): Scan {
       i += 1;
       continue;
     }
-    const keyText = raw.slice(0, c.at).trimEnd();
+    c.at += 1;
+    skipSpace(c);
+    const before = raw.slice(0, c.at);
 
     const state: ValueState = { depth: 0, multiline: undefined };
     let end = i;
-    advanceValue(raw, c.at + 1, state);
+    let stop = advanceValue(raw, c.at, state);
     while ((state.depth > 0 || state.multiline !== undefined) && end + 1 < lines.length) {
       end += 1;
-      advanceValue(lines[end] as string, 0, state);
+      stop = advanceValue(lines[end] as string, 0, state);
     }
 
-    assignments.push({ path: [...current, ...key], startLine: i, endLine: end, keyText, table });
+    const last = lines[end] as string;
+    const after = last.slice(last.slice(0, stop).trimEnd().length);
+    assignments.push({ path: [...current, ...key], startLine: i, endLine: end, before, after, table });
     i = end + 1;
   }
 
@@ -223,7 +228,7 @@ export function setTomlValue(source: string, path: readonly string[], literal: s
 
   const existing = scan.assignments.find((a) => samePath(a.path, path));
   if (existing !== undefined) {
-    const replacement = `${existing.keyText} = ${literal}`;
+    const replacement = `${existing.before}${literal}${existing.after}`;
     const next = [
       ...lines.slice(0, existing.startLine),
       replacement,
@@ -358,7 +363,7 @@ export function setTomlArrayTableValue(source: string, path: readonly string[], 
   const block = blockAt(scan, lines, path, index);
   const existing = scan.assignments.find((a) => a.table === block.header && samePath(a.path, [...path, key]));
   if (existing !== undefined) {
-    return [...lines.slice(0, existing.startLine), `${existing.keyText} = ${literal}`, ...lines.slice(existing.endLine + 1)].join("\n");
+    return [...lines.slice(0, existing.startLine), `${existing.before}${literal}${existing.after}`, ...lines.slice(existing.endLine + 1)].join("\n");
   }
   return [...lines.slice(0, block.contentEnd), `${quoteKey(key)} = ${literal}`, ...lines.slice(block.contentEnd)].join("\n");
 }

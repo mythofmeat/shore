@@ -94,5 +94,5 @@ Feature: Archived segments
 
     Scenario: The user includes the segment again
       Given segment 0 is excluded
-      When the user runs "shore segments set 0 --include"
+      When the user runs "shore segments set 0 --no-exclude"
       Then ada finds the messages of segment 0 again

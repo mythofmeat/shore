@@ -168,7 +168,8 @@
       "daemon/tests/config_commands.test.ts: asking for the key directly redacts it too"
     ],
     "The comments and the layout stay": [
-      "daemon/tests/config_schema.test.ts: replaces a value and leaves every other byte alone"
+      "daemon/tests/config_schema.test.ts: replaces a value and leaves every other byte alone",
+      "daemon/tests/config_schema.test.ts: replaces a value and keeps the comment behind it and the spacing around it"
     ],
     "The change goes where the setting already is": [
       "daemon/tests/config_schema.test.ts: writes to the conf.d file that already owns the key",

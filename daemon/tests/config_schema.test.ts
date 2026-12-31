@@ -2,7 +2,7 @@ import { describe, expect, spyOn, test } from "bun:test";
 import * as fs from "node:fs";
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { setTomlValue, TomlEditError } from "../src/config/toml_edit.ts";
+import { setTomlArrayTableValue, setTomlValue, TomlEditError } from "../src/config/toml_edit.ts";
 import { clearConfigKey, commitConfigEdits, config, type ConfigContext, type ConfigRuntime } from "../src/commands/config.ts";
 import { loadCharacterConfig, loadConfig, type LoadedConfig } from "../src/config/loader.ts";
 import { configSchema } from "../src/config/schema.ts";
@@ -76,6 +76,16 @@ enabled_tools = [
     const out = setTomlValue(SRC, ["defaults", "model"], '"two"');
     expect(out.action).toBe("replaced");
     expect(out.text).toBe(SRC.replace('model = "one"', 'model = "two"'));
+  });
+
+  test("replaces a value and keeps the comment behind it and the spacing around it", () => {
+    const set = (line: string, literal: string) => setTomlValue(`[chat]\n${line}\nstream = true\n`, ["chat", "it"], literal).text.split("\n")[1];
+    expect(set("it = 2 # the network is slow", "5")).toBe("it = 5 # the network is slow");
+    expect(set("  it   =   2\t# slow\r", "5")).toBe("  it   =   5\t# slow\r");
+    expect(set('it="a # b"# c', '"d"')).toBe('it="d"# c');
+    expect(set('it = [\n  "a", # first\n  "b",\n] # both', '["c"]')).toBe('it = ["c"] # both');
+    expect(set("it = 2", "5")).toBe("it = 5");
+    expect(setTomlArrayTableValue("[[a.keys]]\nname = 'x'  # mine\n", ["a", "keys"], 0, "name", '"y"')).toBe('[[a.keys]]\nname = "y"  # mine\n');
   });
 
   test("collapses a multi line array onto one line", () => {
