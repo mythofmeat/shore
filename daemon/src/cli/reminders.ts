@@ -20,8 +20,8 @@ export function reminderFacts(reminder: ReminderView): string {
     reminder.every === undefined ? [] : [`every ${reminder.every}`],
     reminder.project === undefined ? [] : [`in ${reminder.project}`],
     reminder.check === undefined ? [] : [`checks \`${reminder.check}\``],
-    reminder.failed === undefined ? [] : [`last check failed: ${firstLine(reminder.failed.text)}`],
-    reminder.wake_failed === undefined ? [] : [`trying again, the last wake failed: ${firstLine(reminder.wake_failed.text)}`],
+    reminder.failed === undefined ? [] : [`last check failed ${localTimestamp(reminder.failed.at)}: ${firstLine(reminder.failed.text)}`],
+    reminder.wake_failed === undefined ? [] : [`trying again, the last wake failed ${localTimestamp(reminder.wake_failed.at)}: ${firstLine(reminder.wake_failed.text)}`],
     reminder.wake_paused === undefined ? [] : [`paused: ${reminder.wake_paused}`],
   ].flat().join(DOT);
 }

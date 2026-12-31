@@ -34,7 +34,8 @@
   "failed_wakes.feature": {
     "The wake fails": [
       "daemon/tests/reminder_clock.test.ts: is off the list while its wake runs, and back on it with why when that fails, to be tried again a minute after that",
-      "daemon/tests/reminders.test.ts: the list a client gets says that a wake failed, when, why and where, and why one waits, and nothing else about it"
+      "daemon/tests/reminders.test.ts: the list a client gets says that a wake failed, when, why and where, and why one waits, and nothing else about it",
+      "daemon/tests/cli_reminders.test.ts: say when each rings, how often, where, what it checks, when and how its last check or wake failed and why its wake waits, beside the first line of its note"
     ],
     "The wake is tried again in the same thread": [
       "daemon/tests/reminder_wakes.test.ts: a reminder that goes off once is kept while the model can't be reached, and tried again in the same thread with one opening that says it is late, until a wake goes through"
@@ -96,7 +97,8 @@
       "daemon/tests/reminder_clock.test.ts: is quiet when it prints nothing but space, and what it prints is trimmed and cut past two thousand characters"
     ],
     "The check of a repeating reminder fails": [
-      "daemon/tests/reminder_clock.test.ts: that fails on one that goes off again keeps why on the reminder and wakes no one"
+      "daemon/tests/reminder_clock.test.ts: that fails on one that goes off again keeps why on the reminder and wakes no one",
+      "daemon/tests/cli_reminders.test.ts: say when each rings, how often, where, what it checks, when and how its last check or wake failed and why its wake waits, beside the first line of its note"
     ],
     "The next thread the character opens says that the check is failing": [
       "daemon/tests/reminder_wakes.test.ts: a check that fails is in the prompt of the next thread the character is in, until a run of it works"
@@ -177,7 +179,7 @@
     ],
     "The list is in the order the reminders come due": [
       "daemon/tests/reminders.test.ts: the reminders due are those at or before now, soonest first and then by number, and upcoming lists them all that way without reordering the index",
-      "daemon/tests/cli_reminders.test.ts: say when each rings, how often, where, what it checks, how its last check failed and why its wake waits, beside the first line of its note"
+      "daemon/tests/cli_reminders.test.ts: say when each rings, how often, where, what it checks, when and how its last check or wake failed and why its wake waits, beside the first line of its note"
     ],
     "The user works on the list from the command line": [
       "daemon/tests/cli_reminders.test.ts: a reminder is cancelled by a whole number, and nothing is sent for anything else",

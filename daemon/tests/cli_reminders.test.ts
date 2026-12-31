@@ -122,12 +122,14 @@ describe("each reminder and project command line sends the daemon exactly this c
 });
 
 describe("reminder listings", () => {
-  test("say when each rings, how often, where, what it checks, how its last check failed and why its wake waits, beside the first line of its note", () => {
+  const FAILED = "2026-11-18T21:07:00.000Z";
+
+  test("say when each rings, how often, where, what it checks, when and how its last check or wake failed and why its wake waits, beside the first line of its note", () => {
     expect(reminderFacts(reminder(1))).toBe(localTimestamp(AT));
-    expect(reminderFacts(reminder(2, { every: "1d", project: "garden", check: "./dry.sh", failed: { at: AT, text: "exit 1\nmore" } }))).toBe(
-      `${localTimestamp(AT)} · every 1d · in garden · checks \`./dry.sh\` · last check failed: exit 1`,
+    expect(reminderFacts(reminder(2, { every: "1d", project: "garden", check: "./dry.sh", failed: { at: FAILED, text: "exit 1\nmore" } }))).toBe(
+      `${localTimestamp(AT)} · every 1d · in garden · checks \`./dry.sh\` · last check failed ${localTimestamp(FAILED)}: exit 1`,
     );
-    expect(reminderFacts(reminder(3, { wake_failed: { at: AT, text: "no internet\nat all", thread: "water" } }))).toBe(`${localTimestamp(AT)} · trying again, the last wake failed: no internet`);
+    expect(reminderFacts(reminder(3, { wake_failed: { at: FAILED, text: "no internet\nat all", thread: "water" } }))).toBe(`${localTimestamp(AT)} · trying again, the last wake failed ${localTimestamp(FAILED)}: no internet`);
     expect(reminderFacts(reminder(4, { every: "1d", wake_paused: "the plan is full" }))).toBe(`${localTimestamp(AT)} · every 1d · paused: the plan is full`);
     expect(reminderList(PLAIN, { character: "ada", reminders: [reminder(1, { note: "Water the plants.\nAll of them." }), reminder(12, { every: "2h" })] })).toBe([
       `── reminders · ada ${"─".repeat(41)}`,
@@ -140,7 +142,7 @@ describe("reminder listings", () => {
   test("say when there are none, and mark a reminder whose check or wake failed", () => {
     expect(reminderList(PLAIN, { character: "ada", reminders: [] })).toBe(`── reminders · ada ${"─".repeat(41)}\n  (no reminders scheduled)\n`);
     const coloured = reminderList({ coloured: true, decorated: true, width: 80 }, { character: "ada", reminders: [reminder(1), reminder(2, { failed: { at: AT, text: "no" } }), reminder(3, { wake_failed: { at: AT, text: "no", thread: "t" } })] });
-    expect([coloured.split("\n")[1]?.includes(`${ESC}[38;5;11m`), coloured.split("\n")[2]?.includes(`${ESC}[38;5;11m${localTimestamp(AT)} · last check failed: no${ESC}[0m`), coloured.split("\n")[3]?.includes(`${ESC}[38;5;11m`)]).toEqual([false, true, true]);
+    expect([coloured.split("\n")[1]?.includes(`${ESC}[38;5;11m`), coloured.split("\n")[2]?.includes(`${ESC}[38;5;11m${localTimestamp(AT)} · last check failed ${localTimestamp(AT)}: no${ESC}[0m`), coloured.split("\n")[3]?.includes(`${ESC}[38;5;11m`)]).toEqual([false, true, true]);
   });
 });
 
