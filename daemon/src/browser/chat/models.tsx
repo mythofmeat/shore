@@ -192,7 +192,7 @@ export function ModelPicker({ state, close, target: initial, changed, scopes = t
 
   const needle = query.trim().toLowerCase();
   const models = useMemo(() => flattenModels(listing).filter((model) => model.qualified_name.toLowerCase().includes(needle) || model.name.toLowerCase().includes(needle)), [listing, needle]);
-  const unlisted = needle === "" && listing !== undefined && saved.model !== null && !models.some((model) => model.qualified_name === saved.model) ? saved.model : undefined;
+  const unlisted = needle === "" && !favorites && listing !== undefined && saved.model !== null && !models.some((model) => model.qualified_name === saved.model) ? saved.model : undefined;
   const names: (string | null)[] = [...(needle === "" ? [null] : []), ...(unlisted === undefined ? [] : [unlisted]), ...models.map((model) => model.qualified_name)];
   const chosen = picked !== undefined && names.includes(picked) ? picked : needle === "" ? undefined : names[0];
   const kept = chosen === undefined || (chosen !== null && chosen === saved.model);

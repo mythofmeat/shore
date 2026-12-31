@@ -387,6 +387,26 @@ test("the arrow keys go through the models from the one in use, a search starts 
   expect([marked(unlisted.host), button(unlisted.host, "Choose").disabled]).toEqual([["gone:away"], true]);
 });
 
+test("Favorites leaves only the starred models, without the one in use when it has no star, and the keys then start at the top", async () => {
+  serve({ list_models: (args) => listing("anthropic:haiku", args["favorites_only"] === true ? [OPUS] : [HAIKU, OPUS, GPT]) });
+  const { ModelPicker } = await import("../../src/browser/chat/models.tsx");
+  const view = await mount(<ModelPicker state={await chrome()} target={{ kind: "thread" }} scopes={false} current={{ model: "openai:gpt", effort: null }} pick={() => {}} close={() => {}} />);
+  await settle();
+  const shown = () => [...view.host.querySelectorAll(".picker-name")].map((name) => name.textContent);
+  expect([shown(), marked(view.host)]).toEqual([["Use ada’s default", "anthropic:haiku", "anthropic:opus", "openai:gpt"], ["openai:gpt"]]);
+  await click(checkbox(view.host, "Favorites"));
+  await settle();
+  expect([shown(), marked(view.host), button(view.host, "Choose").disabled]).toEqual([["Use ada’s default", "anthropic:opus"], [], true]);
+  const press = async () => { await acting(() => { view.host.querySelector("input[type=search]")?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true })); }); };
+  await press();
+  expect(marked(view.host)).toEqual(["Use ada’s default"]);
+  await press();
+  expect([marked(view.host), button(view.host, "Choose").disabled]).toEqual([["anthropic:opus"], false]);
+  await click(checkbox(view.host, "Favorites"));
+  await settle();
+  expect(shown()).toHaveLength(4);
+});
+
 test("when the model chosen leaves the list, the choice goes back to the one in use", async () => {
   let offered = [HAIKU, OPUS, GPT];
   serve({ list_models: () => listing("anthropic:haiku", offered) });
