@@ -62,6 +62,11 @@ describe("reading keys the way TOML writes them", () => {
   });
 
   test("a value runs until its brackets close and its multi-line strings end, ignoring brackets, quotes and hashes inside strings", () => {
+    const around: Record<string, [string, string]> = {
+      "a = '''\nraw \\ ''' ": ["a = ", " "],
+      'a = """first""" # and """ in a comment': ["a = ", ' # and """ in a comment'],
+      "a=[\n  1,\n]": ["a=", ""],
+    };
     const values = [
       'a = [\n  1,\n  [2, 3],\n]',
       'a = { b = [1, 2], c = { d = 3 } }',
@@ -77,9 +82,10 @@ describe("reading keys the way TOML writes them", () => {
     ];
     for (const value of values) {
       const source = `${value}\nnext = 1\n`;
-      expect(setTomlValue(source, ["a"], "0").text).toBe("a = 0\nnext = 1\n");
+      const [before, after] = around[value] ?? ["a = ", ""];
+      expect(setTomlValue(source, ["a"], "0").text).toBe(`${before}0${after}\nnext = 1\n`);
     }
-    expect(setTomlValue('"a"=[\n  1,\n]\nnext = 1\n', ["a"], "0").text).toBe('"a" = 0\nnext = 1\n');
+    expect(setTomlValue('"a"=[\n  1,\n]\nnext = 1\n', ["a"], "0").text).toBe('"a"=0\nnext = 1\n');
   });
 
   test("a value still open at the end of the file runs to the end, with or without a final newline", () => {
