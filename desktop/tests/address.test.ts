@@ -24,11 +24,15 @@ describe("parseAddress", () => {
   });
 
   test("empty, malformed and non-web addresses are refused with a reason", () => {
-    for (const input of ["", "   ", "host:notaport", "http://", "ftp://host:7340", "ws://host:7340", "http://user:secret@host:7340"]) {
-      const parsed = parseAddress(input);
-      expect(parsed.ok).toBe(false);
-      if (!parsed.ok) expect(parsed.message).not.toBe("");
-    }
+    const missing = "Enter the daemon's web address.";
+    const invalid = "Invalid address.";
+    const scheme = "Use an http:// or https:// address.";
+    const credentials = "Do not include a username or password in the address. You will sign in on the next screen.";
+    const refused: [string, string][] = [
+      ["", missing], ["   ", missing], ["host:notaport", invalid], ["http://", invalid], ["ftp://host:7340", scheme], ["ws://host:7340", scheme],
+      ["http://user:secret@host:7340", credentials], ["http://user@host:7340", credentials],
+    ];
+    for (const [input, message] of refused) expect(parseAddress(input)).toEqual({ ok: false, message });
   });
 });
 

@@ -1,10 +1,11 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, readlink, rm, writeFile } from "node:fs/promises";
 import { createServer as createHttpServer } from "node:http";
 import { createServer as createTcpServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { ElectronApplication } from "@playwright/test";
 import { connected, createCharacter, electronCommand, exited, expect, signIn, test } from "./fixtures.ts";
 
 async function closedPort(): Promise<number> {
@@ -13,6 +14,24 @@ async function closedPort(): Promise<number> {
   const port = (server.address() as AddressInfo).port;
   await new Promise<void>((resolve) => { server.close(() => { resolve(); }); });
   return port;
+}
+
+async function chooseInMenu(app: ElectronApplication, label: string): Promise<void> {
+  await app.evaluate(({ Menu }, wanted) => {
+    Menu.getApplicationMenu()?.items.flatMap((item) => item.submenu?.items ?? []).find((item) => item.label === wanted)?.click();
+  }, label);
+}
+
+function isRunning(pid: number): boolean {
+  try { return process.kill(pid, 0); } catch { return false; }
+}
+
+async function endRestartedApp(profile: string): Promise<void> {
+  const holder = await readlink(join(profile, "shore-desktop", "SingletonLock")).catch(() => "");
+  const pid = Number(holder.split("-").at(-1));
+  if (pid === 0 || !isRunning(pid)) return;
+  process.kill(pid);
+  await expect.poll(() => isRunning(pid)).toBe(false);
 }
 
 test("first run asks for the daemon's address, then stays signed in", async ({ daemon, launch }) => {
@@ -158,12 +177,32 @@ test("right-clicking a thread opens the page's own menu, with no native menu on 
   await expect.poll(nativeMenus).toBe(1);
 });
 
-test("plain HTTP to another host still gets a secure context and notifications", async ({ daemon, launch }) => {
-  const { page } = await launch({ address: `http://shore.test:${String(daemon.port)}` });
+test("plain HTTP to another host still gets a secure context and notifications", async ({ daemon, launch, profile }) => {
+  const { app, page } = await launch({ address: `http://shore.test:${String(daemon.port)}` });
   await expect(page.getByLabel("Password", { exact: true })).toBeVisible();
   expect(await page.evaluate(() => [isSecureContext, Notification.permission])).toEqual([true, "granted"]);
   expect(await page.evaluate(() => Notification.requestPermission())).toBe("granted");
   await signIn(page);
+
+  const asked: string[] = [];
+  const server = createHttpServer((request, response) => {
+    asked.push(`${request.headers.host ?? ""}${request.url ?? ""}`);
+    response.writeHead(200, { "content-type": "text/html" }).end("<script>if (location.pathname === '/') fetch(`/${isSecureContext}/${Notification.permission}`)</script>");
+  });
+  await new Promise<void>((resolve) => { server.listen(0, "127.0.0.1", resolve); });
+  const other = `shore.test:${String((server.address() as AddressInfo).port)}`;
+  try {
+    await chooseInMenu(app, "Change Server Address…");
+    await expect(page.getByLabel("Address")).toHaveValue(`http://shore.test:${String(daemon.port)}`);
+    await page.getByLabel("Address").fill(other);
+    const ended = exited(app.process());
+    await page.getByRole("button", { name: "Continue" }).click().catch(() => {});
+    expect(await ended).toBe(0);
+    await expect.poll(() => asked).toContain(`${other}/true/granted`);
+  } finally {
+    await endRestartedApp(profile);
+    server.close();
+  }
 });
 
 test("links open in the system browser and the window stays on the daemon", async ({ daemon, launch }) => {
@@ -190,7 +229,7 @@ test("an unreachable daemon explains itself, retries, and the address can change
   await expect(page.getByRole("heading", { name: "Connection refused" })).toBeVisible();
   await expect(page.getByText(`http://127.0.0.1:${String(port)}`, { exact: true })).toBeVisible();
   await expect(page.getByText(/^Retrying in [12]s$/)).toBeVisible();
-  await expect(page.getByText(/^Retrying in [345]s$/)).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByText(/^Retrying in (?:10|[6-9])s$/)).toBeVisible();
   await page.getByRole("button", { name: "Change address" }).click();
   await expect(page.getByLabel("Address")).toHaveValue(`http://127.0.0.1:${String(port)}`);
   await page.getByLabel("Address").fill(daemon.origin);
@@ -210,22 +249,26 @@ test("a port that answers without speaking HTTP is recognized as not being Shore
   }
 });
 
-test("a starting daemon and a redirect elsewhere are explained", async ({ launch }) => {
+test("a starting daemon and a redirect elsewhere are explained", async ({ daemon, launch }) => {
   let redirect = false;
   const server = createHttpServer((_request, response) => {
-    if (redirect) response.writeHead(302, { location: "https://example.com/elsewhere" }).end();
+    if (redirect) response.writeHead(302, { location: `${daemon.origin}/elsewhere` }).end();
     else response.writeHead(503, { "content-type": "application/json" }).end(JSON.stringify({ code: "unavailable", message: "The daemon is not ready" }));
   });
   await new Promise<void>((resolve) => { server.listen(0, "127.0.0.1", resolve); });
   try {
-    const { page } = await launch({ address: `127.0.0.1:${String((server.address() as AddressInfo).port)}` });
+    const { page, settings } = await launch({ address: `127.0.0.1:${String((server.address() as AddressInfo).port)}` });
     await expect(page.getByRole("heading", { name: "Shore is starting up" })).toBeVisible();
     redirect = true;
     await page.getByRole("button", { name: "Try again" }).click();
     await expect(page.getByRole("heading", { name: "Server redirects to another address" })).toBeVisible();
-    await expect(page.getByText("https://example.com/elsewhere", { exact: false })).toBeVisible();
+    await expect(page.getByText(`${daemon.origin}/elsewhere`, { exact: false })).toBeVisible();
     await page.getByRole("button", { name: "Change address" }).click();
     await expect(page.getByLabel("Address")).toBeFocused();
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await page.getByRole("button", { name: `Use ${daemon.origin}` }).click();
+    await expect(page.getByLabel("Password", { exact: true })).toBeVisible();
+    expect((await settings()).address).toBe(daemon.origin);
   } finally {
     server.close();
   }
@@ -236,10 +279,17 @@ test("with Close to Tray off, closing the window ends the app", async ({ daemon,
   await writeFile(join(profile, "shore-desktop", "settings.json"), JSON.stringify({ address: daemon.origin, closeToTray: false }));
   const { app, page, settings } = await launch();
   await expect(page.getByLabel("Password", { exact: true })).toBeVisible();
+  await app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0]?.setSize(900, 700); });
+  await chooseInMenu(app, "Zoom In");
   const ended = exited(app.process());
   await app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0]?.close(); }).catch(() => {});
   expect(await ended).toBe(0);
   expect((await settings()).closeToTray).toBe(false);
+
+  const next = await launch();
+  await expect(next.page.getByLabel("Password", { exact: true })).toBeVisible();
+  const left = () => next.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((window) => [...window.getSize(), window.webContents.getZoomLevel()]));
+  await expect.poll(left).toEqual([[900, 700, 0.5]]);
 });
 
 test("KWin draws the frame, closing keeps Shore running, and a notification click or second launch brings it back", async ({ daemon, launch, profile }) => {
@@ -256,6 +306,24 @@ test("KWin draws the frame, closing keeps Shore running, and a notification clic
   await close();
   await expect.poll(visible).toEqual([false]);
   expect((await settings()).window).toMatchObject({ width: 900, height: 700, maximized: false });
+
+  await app.evaluate(({ nativeImage, Tray }, path) => {
+    const unread = nativeImage.createFromPath(path).toDataURL();
+    const { setImage } = Tray.prototype;
+    Tray.prototype.setImage = function (this: Electron.Tray, image: Electron.NativeImage) {
+      Object.assign(globalThis, { tray: this, marked: image.toDataURL() === unread });
+      setImage.call(this, image);
+    };
+  }, join(import.meta.dirname, "..", "assets", "tray-unread.png"));
+  const marked = () => app.evaluate(() => (globalThis as { marked?: boolean }).marked);
+  await page.evaluate(() => { document.title = "(1) Nova · Shore"; });
+  await expect.poll(marked).toBe(true);
+  await app.evaluate(() => { (globalThis as { tray?: Electron.Tray }).tray?.emit("click"); });
+  await expect.poll(visible).toEqual([true]);
+  await page.evaluate(() => { document.title = "Nova · Shore"; });
+  await expect.poll(marked).toBe(false);
+  await close();
+  await expect.poll(visible).toEqual([false]);
 
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.webContents.executeJavaScript("window.focus()", true));
   await expect.poll(visible).toEqual([true]);

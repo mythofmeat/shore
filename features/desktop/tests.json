@@ -13,17 +13,20 @@
     ],
     "The user changes to another daemon": [
       "desktop/tests/app.e2e.ts: an unreachable daemon explains itself, retries, and the address can change",
-      "desktop/tests/settings.test.ts: valid fields are kept and the address is normalized"
+      "desktop/tests/settings.test.ts: valid fields are kept and the address is normalized",
+      "desktop/tests/app.e2e.ts: plain HTTP to another host still gets a secure context and notifications"
     ],
     "A daemon on another machine without HTTPS": [
       "desktop/tests/app.e2e.ts: plain HTTP to another host still gets a secure context and notifications"
     ],
     "What the user is told when Shore doesn't open": [
       "desktop/tests/app.e2e.ts: a port that answers without speaking HTTP is recognized as not being Shore's listener",
-      "desktop/tests/app.e2e.ts: a starting daemon and a redirect elsewhere are explained"
+      "desktop/tests/app.e2e.ts: a starting daemon and a redirect elsewhere are explained",
+      "desktop/tests/failure.test.ts: the user is told why Shore doesn't open, and only what waiting can't help isn't tried again"
     ],
     "How often the app tries again": [
-      "desktop/tests/app.e2e.ts: an unreachable daemon explains itself, retries, and the address can change"
+      "desktop/tests/app.e2e.ts: an unreachable daemon explains itself, retries, and the address can change",
+      "desktop/tests/failure.test.ts: the app tries again after 5, 10 and 20 seconds, then every 30"
     ],
     "The address leads to another one": [
       "desktop/tests/app.e2e.ts: a starting daemon and a redirect elsewhere are explained"
@@ -41,10 +44,12 @@
       "desktop/tests/app.e2e.ts: KWin draws the frame, closing keeps Shore running, and a notification click or second launch brings it back"
     ],
     "The window opens as it was left": [
-      "desktop/tests/settings.test.ts: written settings read back, in a private file with no temporary left over"
+      "desktop/tests/settings.test.ts: written settings read back, in a private file with no temporary left over",
+      "desktop/tests/app.e2e.ts: with Close to Tray off, closing the window ends the app"
     ],
     "Unread replies show on the icon": [
-      "desktop/tests/macos.e2e.ts: the page's notifications go to the main process, and the Dock badge follows the unread count"
+      "desktop/tests/macos.e2e.ts: the page's notifications go to the main process, and the Dock badge follows the unread count",
+      "desktop/tests/app.e2e.ts: KWin draws the frame, closing keeps Shore running, and a notification click or second launch brings it back"
     ],
     "A click on a notification brings the window back": [
       "desktop/tests/app.e2e.ts: KWin draws the frame, closing keeps Shore running, and a notification click or second launch brings it back",
@@ -59,7 +64,9 @@
     ],
     "The menu of a right click": [
       "desktop/tests/menus.test.ts: links open in the system browser or copy their address",
-      "desktop/tests/app.e2e.ts: right-clicking selected reply text offers Quote, which puts it in the message box"
+      "desktop/tests/app.e2e.ts: right-clicking selected reply text offers Quote, which puts it in the message box",
+      "desktop/tests/menus.test.ts: a misspelt word offers up to five spellings, and to add the word to the dictionary",
+      "desktop/tests/menus.test.ts: a picture can be copied or saved"
     ],
     "Ctrl+G asks for an app": [
       "desktop/tests/app.e2e.ts: Ctrl+G asks which app to open the message box in, and each save there comes back to the box, or to the message being edited",

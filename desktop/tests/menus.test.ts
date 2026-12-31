@@ -34,6 +34,24 @@ function shape(items: MenuItemConstructorOptions[]): string[] {
 }
 
 describe("contextMenuTemplate", () => {
+  test("a misspelt word offers up to five spellings, and to add the word to the dictionary", () => {
+    const { calls, actions } = recorder();
+    const dictionarySuggestions = ["the", "tech", "ten", "tea", "eh", "tel"];
+    const items = contextMenuTemplate({ ...PLAIN, misspelledWord: "teh", dictionarySuggestions, isEditable: true }, actions);
+    expect(shape(items).slice(0, 8)).toEqual(["the", "tech", "ten", "tea", "eh", "Add to Dictionary", "---", "undo"]);
+    press(find(items, "tech"));
+    press(find(items, "Add to Dictionary"));
+    expect(calls).toEqual(["replace tech", "learn teh"]);
+  });
+
+  test("a picture can be copied or saved", () => {
+    const { calls, actions } = recorder();
+    const items = contextMenuTemplate({ ...PLAIN, mediaType: "image", srcURL: "http://meat:7340/art/lighthouse.png" }, actions);
+    expect(shape(items)).toEqual(["Copy Image", "Save Image As…"]);
+    press(find(items, "Copy Image"));
+    press(find(items, "Save Image As…"));
+    expect(calls).toEqual(["copy image", "save http://meat:7340/art/lighthouse.png"]);
+  });
 
   test("links open in the system browser or copy their address", () => {
     const { calls, actions } = recorder();
