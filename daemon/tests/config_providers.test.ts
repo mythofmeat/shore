@@ -30,6 +30,18 @@ describe("ignore_models", () => {
     ];
     expect(cases.map(([pattern, id]) => !isVisible([pattern], id))).toEqual(cases.map(([, , hidden]) => hidden));
   });
+
+  test("a pattern with a ! brings back what an earlier one hid, and of the patterns that fit a model the last one counts", () => {
+    const cases: [string[], string, boolean][] = [
+      [["*:free"], "acme/tiny:free", false],
+      [["*:free"], "acme/large", true],
+      [["*", "!acme/*"], "acme/large", true],
+      [["*", "!acme/*"], "other/large", false],
+      [["!acme/*", "*"], "acme/large", false],
+      [["*", "!acme/*", "*:free"], "acme/tiny:free", false],
+    ];
+    expect(cases.map(([patterns, id]) => isVisible(patterns, id))).toEqual(cases.map(([, , offered]) => offered));
+  });
 });
 
 describe("the provider registry", () => {

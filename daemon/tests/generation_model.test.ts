@@ -4,13 +4,15 @@ import { join } from "node:path";
 
 import { loadConfig, type LoadedConfig } from "../src/config/loader.ts";
 import { NO_CHAT_MODELS_MESSAGE } from "../src/config/models.ts";
-import { emptyPreferences, saveGlobalPreferences } from "../src/config/preferences.ts";
-import { ImagesUnsupportedError, modelFor, NoModelError } from "../src/handler/setup.ts";
+import { emptyPreferences, saveCharacterPreferences, saveGlobalPreferences, type SamplerSettings } from "../src/config/preferences.ts";
+import { NO_PRIOR_CONTEXT } from "../src/engine/segments.ts";
+import { buildGenerationRequest, ImagesUnsupportedError, modelFor, NoModelError } from "../src/handler/setup.ts";
 import { recordContextSize } from "../src/llm/context_sizes.ts";
 import { CACHE_VERSION, cachePath, writeCache } from "../src/llm/discovery.ts";
 import { recordRefusedThinkingLevel } from "../src/llm/thinking_levels.ts";
 import { shoreLog } from "../src/log.ts";
 import { rejectionOf } from "./support/outcome.ts";
+import { PROMPT_LIST_TOML } from "./support/prompt_list.ts";
 import { testTmp } from "./support/tmp.ts";
 
 async function configWith(toml: string[], discovered: string[] = []): Promise<LoadedConfig> {
@@ -74,6 +76,28 @@ test("a reply leaves out a saved setting that its model doesn't take, an effort 
   } finally {
     warned.mockRestore();
   }
+});
+
+test("a reply is asked for with the settings that are closest to the character: its own for the model, then everyone's, then the config's for the model and for the provider", async () => {
+  const LARGE = "openrouter:acme/large";
+  const asked = async (config: LoadedConfig, character: string, model = LARGE) => {
+    config.app.chat.model = model;
+    const { request } = await buildGenerationRequest({
+      engine: { messages: () => [], messagesThroughLastUserTurn: () => [], priorContext: () => NO_PRIOR_CONTEXT },
+      dataDir: config.dirs.data, charName: character, config, resolved: modelFor(config, character, {}), regen: false, mcpRegistry: { toolDefsFiltered: () => [] },
+    });
+    return [request.max_tokens, request.temperature];
+  };
+  const saved = (sampler: SamplerSettings) => ({ ...emptyPreferences(), models: new Map([[LARGE, { sampler }]]) });
+  const provider = [PROMPT_LIST_TOML, "[providers.openrouter]", 'api_key_env = "K"', "discover = true"];
+  expect(await asked(await configWith(provider), "ada")).toEqual([32_768, undefined]);
+  expect(await asked(await configWith([...provider, "max_output_tokens = 1000"]), "ada")).toEqual([1000, undefined]);
+  const config = await configWith([...provider, "max_output_tokens = 1000", `[chat."${LARGE}"]`, "max_output_tokens = 2000"]);
+  expect(await asked(config, "ada")).toEqual([2000, undefined]);
+  saveGlobalPreferences(config.dirs.data, saved({ maxOutputTokens: 3000 }));
+  expect(await asked(config, "ada")).toEqual([3000, undefined]);
+  saveCharacterPreferences(config.dirs.data, "ada", saved({ maxOutputTokens: 4000, temperature: 0.8 }));
+  expect([await asked(config, "ada"), await asked(config, "bea"), await asked(config, "ada", "openrouter:acme/small")]).toEqual([[4000, 0.8], [3000, undefined], [1000, undefined]]);
 });
 
 test("a reply stopped for want of a model, or by pictures its model won't take, says so under its own name", () => {

@@ -227,6 +227,20 @@ describe("retrying a provider's own tool loop", () => {
     expect(getEventListeners(kept.signal, "abort")).toHaveLength(0);
   });
 
+  test("a stop while it waits to try again ends the wait at once, and the loop isn't started again", async () => {
+    const stop = new AbortController();
+    const run = starting([async function* () {
+      yield { type: "start", model: "m" };
+      throw busy();
+    }, replying]);
+    const out = await drained(retryToolStream(run.start, phase(), stop.signal, retrying({
+      sleep: () => new Promise<void>(() => { setImmediate(() => { stop.abort(); }); }),
+    })));
+    expect(run.calls()).toBe(1);
+    expect(types(out)).toEqual(["start", "error"]);
+    expect(out.at(-1)).toMatchObject({ aborted: true });
+  });
+
   test("a caller that stops reading stops the loop, and waits for it to wind down", async () => {
     let wound = false;
     const run = starting([async function* () {

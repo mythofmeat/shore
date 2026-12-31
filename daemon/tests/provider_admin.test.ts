@@ -632,6 +632,7 @@ describe("adding and changing providers", () => {
   test("a provider that can't be added says why: its name, its sdk, its address, or a key it can't do without", async () => {
     const w = await world("");
     expect(() => addProvider(w.ctx, { name: "My Models" })).toThrow('Invalid provider name "My Models": must start with a letter or digit and contain only lowercase letters, digits, - and _');
+    expect(() => addProvider(w.ctx, { name: "Local", sdk: "anthropic" })).toThrow('Invalid provider name "Local": must start with a letter or digit and contain only lowercase letters, digits, - and _');
     expect(() => addProvider(w.ctx, { name: "local", sdk: "cobol" })).toThrow(`unknown sdk "cobol"; expected one of ${SDK_VARIANTS.join(", ")}`);
     expect(() => addProvider(w.ctx, { name: "local", sdk: "openai", base_url: "models.example" })).toThrow('base url "models.example" is not a URL');
     expect(() => addProvider(w.ctx, { name: "local", sdk: "openai", base_url: "ftp://models.example" })).toThrow("base url must start with http:// or https://");

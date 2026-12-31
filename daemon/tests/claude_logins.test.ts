@@ -292,12 +292,14 @@ describe("signing a login in", () => {
   });
 
   test("a new login's name must be free: not a login, with or without an email, nor anything else in the logins folder", async () => {
-    const w = await world();
+    const w = await world(`${CONFIG}\n[[providers.claude_agent.keys]]\nname = "work"\n`);
+    signedIn(w, "work", "garden@example.com");
     signedIn(w, "a", "a@example.com");
     mkdirSync(join(w.root, "fresh"));
     writeFileSync(join(w.root, "flat"), "not a login");
     const add = async (credential: string) => await outcomeOf(startSignIn(w.ctx, { provider: "claude_agent", credential, add: true }));
     expect(await add("a")).toThrow('claude_agent already has a login named "a@example.com" (a@example.com); choose another name or re-authenticate with `shore provider auth login claude_agent a@example.com`');
+    for (const name of ["work", "WORK"]) expect(await add(name), name).toThrow('claude_agent already has a login named "work" (garden@example.com); choose another name or re-authenticate with `shore provider auth login claude_agent work`');
     expect(await add("fresh")).toThrow('claude_agent already has a login named "fresh"; choose another name or re-authenticate with `shore provider auth login claude_agent fresh`');
     expect(await add("flat")).toThrow(`Directory ${join(w.root, "flat")} already exists; choose another login name`);
     expect(w.started).toEqual([]);

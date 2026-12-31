@@ -1717,6 +1717,32 @@ test("a compaction is running work that every client hears of as it starts and e
   }
 });
 
+test("a daemon that comes up while Shore is paused asks no provider for its models, though the list is due", async () => {
+  const asked: string[] = [];
+  const provider = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (req) => { asked.push(new URL(req.url).pathname); return new Response("busy", { status: 503 }); } });
+  try {
+    const place = await layout(`${MODEL_CONFIG}[providers.local]\nsdk = "openai"\nbase_url = "http://127.0.0.1:${String(provider.port)}/v1"\nno_auth = true\ndiscover = true\n`);
+    const upAndDown = async (pause: boolean): Promise<string[]> => {
+      const { log, lines } = recorder();
+      const daemon = await startDaemon({ argv: ["--config", place.configPath, "--addr", "127.0.0.1:0"], env: place.env, providers: {}, instancesPath: place.instancesPath, watchConfig: false, log });
+      running.push(daemon);
+      const client = await Client.open(daemon, null);
+      if (pause) await until(() => lines.includes("warn: Auto-refresh failed; previous cache preserved"), "the provider being asked");
+      expect(await answer(client, "halt", pause ? { on: true } : {})).toMatchObject({ data: { halted: true } });
+      client.close();
+      daemon.stop();
+      await daemon.done;
+      return lines.filter((line) => line.includes("Auto-refresh"));
+    };
+    expect(await upAndDown(true)).toHaveLength(1);
+    expect(asked).toEqual(["/v1/models"]);
+    expect(await upAndDown(false)).toEqual([]);
+    expect(asked).toEqual(["/v1/models"]);
+  } finally {
+    await provider.stop(true);
+  }
+});
+
 describe("stopping everything", () => {
   function cutOffFirst(calls: (AbortSignal | undefined)[]): SidecarProvider {
     return {

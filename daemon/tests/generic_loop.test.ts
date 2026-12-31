@@ -455,12 +455,29 @@ describe("how a loop fails", () => {
   });
 
   test("a call that already showed output is not retried", async () => {
-    const { last, calls } = await failing(replying({ type: "text", text: "partial" }, { type: "error", message: "dropped", usage: SECOND, timing: TIMING }), {
+    for (const type of ["text", "thinking"] as const) {
+      const { last, calls } = await failing(replying({ type, text: "partial" }, { type: "error", message: "dropped", usage: SECOND, timing: TIMING }), {
+        settings: { maxRetries: 2, backoffBaseMs: 1 },
+        sleep: async () => {},
+      });
+      expect([type, calls]).toEqual([type, 1]);
+      expect(last).toMatchObject({ type: "error", message: "dropped" });
+    }
+  });
+
+  test("a stop while it waits to try a call again ends the loop at once, and the call isn't made again", async () => {
+    const stop = new AbortController();
+    const provider = new ScriptedProvider([replying({ type: "error", message: "overloaded", usage: SECOND, timing: TIMING }), replying({ type: "text", text: "recovered" }, done("end_turn"))]);
+    let last: StreamEvent | undefined;
+    void collect(genericToolLoopEvents(provider, request({ tools: [] }), fakePhase(() => "").phase, stop.signal, Date.now, {
       settings: { maxRetries: 2, backoffBaseMs: 1 },
-      sleep: async () => {},
-    });
-    expect(calls).toBe(1);
-    expect(last).toMatchObject({ type: "error", message: "dropped" });
+      sleep: () => new Promise<void>(() => { setImmediate(() => { stop.abort(); }); }),
+    })).then((events) => { last = events.at(-1); });
+    await settle();
+    expect([provider.requests.length, last]).toEqual([1, undefined]);
+    await settle();
+    expect(last).toMatchObject({ type: "error", aborted: true });
+    expect(provider.requests).toHaveLength(1);
   });
 
   test("a retry waits as long as the caller's jitter says, and the caller hears of it", async () => {
@@ -531,6 +548,19 @@ describe("running a turn's tools", () => {
     expect(tools.phase.messages.map((m) => m.role)).toEqual(["assistant", "user"]);
     expect(finished).toEqual(["tool_use:2", "max_tokens:2"]);
     expect(events.at(-1)).toMatchObject({ type: "done", finish_reason: "max_tokens", content: "cut" });
+  });
+
+  test("a reply that has gone back to its tools as often as it may is asked once more, for its answer, and a tool it still asks for there isn't run", async () => {
+    const asking = (id: string): StreamEvent => ({ type: "tool_use", id, name: "read", input: {} });
+    const provider = new ScriptedProvider([
+      replying(asking("tu_1"), done("tool_use")),
+      replying(asking("tu_2"), done("tool_use")),
+      replying({ type: "text", text: "This is what I have." }, asking("tu_3"), done("tool_use")),
+    ]);
+    const tools = fakePhase(() => "ok");
+    const events = await collect(genericToolLoopEvents(provider, request({ max_tool_rounds: 2 }), tools.phase));
+    expect(tools.runs.map((run) => run.id)).toEqual(["tu_1", "tu_2"]);
+    expect(events.at(-1)).toMatchObject({ type: "done", content: "This is what I have." });
   });
 
   test("a turn that says it wants tools but names none is finished", async () => {

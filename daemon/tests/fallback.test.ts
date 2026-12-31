@@ -325,6 +325,25 @@ describe("retrying a failed attempt", () => {
     expect(waits).toEqual([2500, 5000, 10_000, 20_000, 22_500]);
   });
 
+  test("a provider that asks for a wait gets it plus up to a quarter, though never a shorter one than Shore's own or one past half a minute", async () => {
+    const waited = async (asked: number, random: number): Promise<number | undefined> => {
+      const waits: number[] = [];
+      await rejectionOf(streamWithRetry(
+        async () => { await Promise.resolve(); throw { ...overloaded, retry_after_ms: asked } satisfies LlmError; },
+        undefined,
+        withinLimit,
+        (ms) => { waits.push(ms); return Promise.resolve(); },
+        { random: () => random },
+      ));
+      return waits[0];
+    };
+    const ranges: [number, number, number][] = [[1000, 2000, 2500], [20_000, 20_000, 25_000], [300_000, 22_500, 30_000]];
+    for (const [asked, least, most] of ranges) {
+      const both = [await waited(asked, 0), await waited(asked, 1)].sort((a, b) => Number(a) - Number(b));
+      expect([asked, both]).toEqual([asked, [least, most]]);
+    }
+  });
+
   test("without a sleep of its own it really waits before trying again", async () => {
     let calls = 0;
     let settled: unknown;

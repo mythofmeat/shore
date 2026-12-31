@@ -119,9 +119,10 @@ interface Harness {
   say(text: string): Promise<ContentBlock[]>;
 }
 
-async function harness(script: Reply): Promise<Harness> {
+async function harness(script: Reply, chat: Partial<AppConfig["chat"]> = {}): Promise<Harness> {
   const root = await mkdtemp(join(tmpdir(), "shore-wire-"));
   const config = await loadedConfig(root);
+  Object.assign(config.app.chat, chat);
   const mock = await startMockAnthropic({ script });
   running = mock;
   const resolved = model(mock.url);
@@ -186,6 +187,19 @@ describe("what reaches the model", () => {
     expect(replayed).toHaveLength(1);
     expect(required(replayed[0])["thinking"]).toBe("she asked twice");
     expect(required(replayed[0])["signature"]).toBe("sig-AAA");
+  });
+
+  test("with reasoning_replay none in the config, a reply that has only words goes back without its thinking", async () => {
+    const h = await harness([
+      { thinking: "she asked twice", thinkingSignature: "sig-AAA", text: "first" },
+      { text: "second" },
+    ], { reasoning_replay: "none" });
+
+    await h.say("hello");
+    await h.say("again");
+
+    const replayed = required(assistantTurns(required(h.seen()[1]))[0]);
+    expect(replayed.content.map((block) => [block["type"], block["text"]])).toEqual([["text", "first"]]);
   });
 
   test("no request ever carries an unsendable turn", async () => {

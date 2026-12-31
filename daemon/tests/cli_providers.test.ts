@@ -356,6 +356,7 @@ describe("removing", () => {
       expect(ran).toEqual({ code: 0, stdout: "Removed provider openrouter from /cfg/providers.toml\n", stderr: "Remove provider openrouter, its stored keys, and their limits? [y/N]\n" });
     }
     expect(await daemon.run(["provider", "auth", "remove", "openrouter", "work"], { inTerminal: true, input: "n" })).toEqual({ code: 0, stdout: "", stderr: "Remove work from openrouter? [y/N]\nCancelled; no changes made\n" });
+    expect(await daemon.run(["provider", "remove", "openrouter"], { inTerminal: true, input: "" }), "just Enter").toEqual({ code: 0, stdout: "", stderr: "Remove provider openrouter, its stored keys, and their limits? [y/N]\nCancelled; no changes made\n" });
     expect(sent(daemon)).toEqual([["remove_provider", { provider: "openrouter" }], ["remove_provider", { provider: "openrouter" }]]);
   });
 

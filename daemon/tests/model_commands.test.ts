@@ -306,6 +306,20 @@ describe("model settings", () => {
     expect(detail(ada).saved_character).toBeNull();
   });
 
+  test("one that the provider's list says the model doesn't take is refused, and one it takes is saved", async () => {
+    const ctx = await world({ character: "ada", chat: "anthropic:claude-x", providers: [...ANTHROPIC, "[providers.openrouter]", 'api_key_env = "K"', "discover = true"] });
+    await writeCache(cachePath(ctx.config.dirs.cache, "openrouter"), {
+      version: CACHE_VERSION, provider_key: "openrouter", fetched_at: "2026-11-24T00:00:00Z",
+      models: [{ provider_key: "openrouter", model_id: "acme/large", sdk: "openrouter", discovered_at: "2026-11-24T00:00:00Z", support: { supported_parameters: ["top_p"] } }],
+    });
+    const name = "openrouter:acme/large";
+    expect(refusal(() => setModelSetting(ctx, { key: "temperature", value: 0.8, name })))
+      .toEqual({ code: "invalid_request", message: "`temperature` is not applicable to the `openrouter` sdk for this model" });
+    expect(detail(ctx, { name }).saved_character).toBeNull();
+    setModelSetting(ctx, { key: "top_p", value: 0.9, name });
+    expect(detail(ctx, { name }).effective_sampler).toMatchObject({ temperature: null, top_p: 0.9 });
+  });
+
   test("the overview lists what was saved for the chat model by key", async () => {
     const ada = await world({ character: "ada", chat: "anthropic:claude-x" });
     setModelSetting(ada, { key: "max_output_tokens", value: 2000, scope: "global" });

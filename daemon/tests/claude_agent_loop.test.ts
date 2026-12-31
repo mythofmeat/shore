@@ -929,23 +929,46 @@ describe("frames the SDK repeats", () => {
   });
 });
 
+async function conversing(scripts: FakeScript[]): Promise<{ agent: ReturnType<typeof fakeAgent>; path: string; turn: (req: SidecarRequest) => Promise<StreamEvent[]> }> {
+  const dir = await mkdtemp(join(tmpdir(), "shore-agent-loop-"));
+  const path = join(dir, "sessions.json");
+  const agent = fakeAgent(scripts);
+  const turn = async (req: SidecarRequest): Promise<StreamEvent[]> => {
+    const events: StreamEvent[] = [];
+    for await (const event of claudeAgentToolLoopEvents(req, phase(), undefined, { runQuery: agent.query, bookPath: () => path })) events.push(event);
+    return events;
+  };
+  return { agent, path, turn };
+}
+
+const HI: FakeScript = { rounds: [{ blocks: [{ kind: "text", text: "Hi." }] }] };
+const AGAIN: SidecarRequest["messages"] = [...request().messages, { role: "assistant", content: [{ type: "text", text: "Hi." }] }, { role: "user", content: [{ type: "text", text: "again" }] }];
+
+describe("a tool turn in a thread that has a session", () => {
+  test("goes on in that session, though its tools or its system prompt have changed since", async () => {
+    const ada = [{ text: "You are Ada.", label: "character" }];
+    const kept = request({ system: ada });
+    const changes: [string, Partial<SidecarRequest>][] = [
+      ["its tools", { system: ada, tools: [def("read"), def("draw")] }],
+      ["its system prompt", { system: [{ text: "You are Ada, on holiday.", label: "character" }] }],
+    ];
+    for (const [what, changed] of changes) {
+      const { agent, turn } = await conversing([HI, HI]);
+      await turn(kept);
+      await turn(request({ ...changed, messages: AGAIN }));
+      const { resume, resumeSessionAt, forkSession } = required(agent.calls[1]).options;
+      expect([what, resume, resumeSessionAt, forkSession]).toEqual([what, "session-fake", "msg_0_asst_0", undefined]);
+    }
+  });
+});
+
 describe("a tool turn whose resume point has gone", () => {
   test("forgets the session, so the next message starts afresh", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "shore-agent-loop-"));
-    const path = join(dir, "sessions.json");
-    const agent = fakeAgent([
-      { rounds: [{ blocks: [{ kind: "text", text: "Hi." }] }] },
-      { rounds: [], throwOn: new Error("No message found with message.uuid of: msg_0_asst_0") },
-    ]);
-    const turn = async (req: SidecarRequest): Promise<StreamEvent[]> => {
-      const events: StreamEvent[] = [];
-      for await (const event of claudeAgentToolLoopEvents(req, phase(), undefined, { runQuery: agent.query, bookPath: () => path })) events.push(event);
-      return events;
-    };
+    const { agent, path, turn } = await conversing([HI, { rounds: [], throwOn: new Error("No message found with message.uuid of: msg_0_asst_0") }]);
     const first = request();
     await turn(first);
     expect(readBook(path)[conversationKey(first)]).toBeDefined();
-    const events = await turn(request({ messages: [...first.messages, { role: "assistant", content: [{ type: "text", text: "Hi." }] }, { role: "user", content: [{ type: "text", text: "again" }] }] }));
+    const events = await turn(request({ messages: AGAIN }));
     expect(agent.calls[1]?.options.resumeSessionAt).toBe("msg_0_asst_0");
     expect(failure(events).message).toContain("No message found");
     expect(readBook(path)[conversationKey(first)]).toBeUndefined();

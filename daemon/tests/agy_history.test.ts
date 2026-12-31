@@ -289,6 +289,29 @@ test("a session agy no longer has is replaced by a new one, and an agy that does
   expect(did(stuck.fake)).toEqual([["load", "gone", agyPaths(stuck.root).cwd]]);
 });
 
+test("a session agy no longer has gives way to the copy kept from before the newest message, if agy still has that, which is given what came after it", async () => {
+  const w = world();
+  await reply(w.provider, request(FIRST));
+  await reply(w.provider, request(NEXT));
+  await restarted(w);
+  w.fake.sessions.splice(0);
+  const before = did(w.fake).length;
+  const third = [...NEXT, assistant("ok"), user("third")];
+  const warned = spyOn(shoreLog, "warn").mockImplementation(() => {});
+  try {
+    expect(await reply(w.provider, request(third))).toBe("ok");
+    expect(warned).toHaveBeenCalledTimes(1);
+  } finally {
+    warned.mockRestore();
+  }
+  expect(did(w.fake).slice(before)).toEqual([
+    ["load", "fake-session-1", agyPaths(w.root).cwd],
+    ["fork", "fake-fork-1"],
+    ["prompt", "fake-fork-2", said(`${ADDED_MESSAGES_OPEN}<message from="user">\nnext\n</message>\n<message from="assistant">\nok\n</message>\n${ADDED_MESSAGES_CLOSE}third`)],
+  ]);
+  expect(w.book()).toEqual(recorded("fake-fork-2", [...third, assistant("ok")]));
+});
+
 test("a turn whose session can't be written down still gives its reply, and says so in the log", async () => {
   const w = world();
   mkdirSync(`${agyPaths(w.root).sessions}.tmp`, { recursive: true });

@@ -477,7 +477,8 @@
     ],
     "The lists are fetched when the daemon starts": [
       "daemon/tests/provider_models.test.ts: the models found on their own are fetched again only for enabled providers with discover on whose list is missing or a day old",
-      "daemon/tests/provider_models.test.ts: auto-discovery looks at once and then every interval, never runs two passes at once, asks a provider that failed only once, and stops looking once stopped"
+      "daemon/tests/provider_models.test.ts: auto-discovery looks at once and then every interval, never runs two passes at once, asks a provider that failed only once, and stops looking once stopped",
+      "daemon/tests/daemon_run.test.ts: each part logs to it as the daemon comes up and as it goes down, and nothing that didn't happen is reported"
     ],
     "A list is a day old": [
       "daemon/tests/provider_models.test.ts: a list is fetched again at the first hourly look that finds it a day old, and a provider that can't be reached is tried once a day",
@@ -486,7 +487,8 @@
       "daemon/tests/discovery.test.ts: a catalog goes stale a full day after it was fetched, and one whose fetch time can't be read is always stale"
     ],
     "A list becomes a day old while Shore is paused": [
-      "daemon/tests/provider_models.test.ts: auto-discovery takes no pass while Shore is paused, and takes one again once it is resumed"
+      "daemon/tests/provider_models.test.ts: auto-discovery takes no pass while Shore is paused, and takes one again once it is resumed",
+      "daemon/tests/daemon_run.test.ts: a daemon that comes up while Shore is paused asks no provider for its models, though the list is due"
     ],
     "A provider can't be asked for its models": [
       "daemon/tests/provider_models.test.ts: when Google's model list can't be fetched or read, refreshing says which and keeps the list it had",
@@ -494,11 +496,13 @@
     ],
     "The user has the lists fetched": [
       "daemon/tests/cli_providers.test.ts: a refresh says how many models it found, and refreshing them all says which failed or were skipped",
-      "daemon/tests/provider_models.test.ts: a provider's models are fetched only while its discover is on: asking for one that is off is refused, and refreshing them all skips it"
+      "daemon/tests/provider_models.test.ts: a provider's models are fetched only while its discover is on: asking for one that is off is refused, and refreshing them all skips it",
+      "daemon/tests/provider_models.test.ts: each kind of provider is asked for its models its own way, and one shore can't ask says what it lacks"
     ],
     "Patterns in ignore_models hide models": [
       "daemon/tests/config_providers.test.ts: a pattern's stars stand for any run of characters, and its parts are found in order without overlapping",
-      "daemon/tests/effective_catalog.test.ts: the models on offer are the ones written in the config and the ones a provider with discover on has found, less those its ignore_models hides"
+      "daemon/tests/effective_catalog.test.ts: the models on offer are the ones written in the config and the ones a provider with discover on has found, less those its ignore_models hides",
+      "daemon/tests/config_providers.test.ts: a pattern with a ! brings back what an earlier one hid, and of the patterns that fit a model the last one counts"
     ],
     "A hidden model is asked for by name": [
       "daemon/tests/effective_catalog.test.ts: a model asked for by provider and id is found unless ignore_models hides it, and ignore_models counts only while discover is on",
@@ -529,7 +533,8 @@
     ],
     "The provider reports another size during a reply": [
       "daemon/tests/effective_catalog.test.ts: a Claude model's window guessed from its names, the [1m] it is offered under included, gives way to the one Claude Code reported, and one from the config or from what was found does not, the provider's config before all",
-      "daemon/tests/context_sizes.test.ts: a size Shore only guessed from a Claude model's name gives way to the one reported for it, and is no longer marked a guess"
+      "daemon/tests/context_sizes.test.ts: a size Shore only guessed from a Claude model's name gives way to the one reported for it, and is no longer marked a guess",
+      "daemon/tests/claude_agent_stream.test.ts: left to itself, a provider keeps the reported window where Shore reads it for the turns after, and a window of 0 or none leaves it as it was"
     ],
     "The models of NanoGPT are listed": [
       "daemon/tests/cli_providers.test.ts: a provider's discovered models say whether the subscription covers them",
@@ -538,10 +543,12 @@
   },
   "model_settings.feature": {
     "A setting has a value in several places": [
-      "daemon/tests/preferences.test.ts: come from the model, then the defaults and the model's own saved settings, the character's over everyone's, and each says where it came from"
+      "daemon/tests/preferences.test.ts: come from the model, then the defaults and the model's own saved settings, the character's over everyone's, and each says where it came from",
+      "daemon/tests/generation_model.test.ts: a reply is asked for with the settings that are closest to the character: its own for the model, then everyone's, then the config's for the model and for the provider"
     ],
     "A setting is saved for one character and one model": [
-      "daemon/tests/cli_models.test.ts: setting a model setting says its scope, value and model, and passes on a warning"
+      "daemon/tests/cli_models.test.ts: setting a model setting says its scope, value and model, and passes on a warning",
+      "daemon/tests/generation_model.test.ts: a reply is asked for with the settings that are closest to the character: its own for the model, then everyone's, then the config's for the model and for the provider"
     ],
     "A setting is saved for all characters": [
       "daemon/tests/preferences.test.ts: come from the model, then the defaults and the model's own saved settings, the character's over everyone's, and each says where it came from"
@@ -550,7 +557,8 @@
       "daemon/tests/cli_models.test.ts: each model command line sends the daemon exactly this command"
     ],
     "A saved setting is taken back": [
-      "daemon/tests/settings.test.ts: setting a value stores it parsed and null clears it, while a bad key or value is refused and changes nothing"
+      "daemon/tests/settings.test.ts: setting a value stores it parsed and null clears it, while a bad key or value is refused and changes nothing",
+      "daemon/tests/config_commands.test.ts: each is saved, shown and written to the preferences file under the name config.toml uses"
     ],
     "The user looks at the settings of the model in use": [
       "daemon/tests/cli_models.test.ts: the overview shows the chat model, where it comes from and what tunes it",
@@ -563,7 +571,8 @@
       "daemon/tests/settings.test.ts: each vendor's own setting is honored by that vendor's sdk alone"
     ],
     "The provider's list says that a model doesn't take a setting": [
-      "daemon/tests/settings.test.ts: temperature and top_p go to every sdk but anthropic, unless the model lists the parameters it takes and leaves them out, and claude_agent and agy take neither"
+      "daemon/tests/settings.test.ts: temperature and top_p go to every sdk but anthropic, unless the model lists the parameters it takes and leaves them out, and claude_agent and agy take neither",
+      "daemon/tests/model_commands.test.ts: one that the provider's list says the model doesn't take is refused, and one it takes is saved"
     ],
     "The config has a setting that the model refuses": [
       "daemon/tests/config_models.test.ts: a setting the provider refuses for the model is dropped and said once, and one left unset says nothing",
@@ -576,7 +585,8 @@
       "daemon/tests/preferences.test.ts: are checked against the sdk that is saved for the model, when one is"
     ],
     "The config has preferences for OpenRouter": [
-      "daemon/tests/vercel_adapter.test.ts: routing preferences go in OpenRouter's snake case, all the way down"
+      "daemon/tests/vercel_adapter.test.ts: routing preferences go in OpenRouter's snake case, all the way down",
+      "daemon/tests/segment_labels.test.ts: a label is asked for without the chat model's effort or thinking budget, with the shortest cache lifetime, and with the model's other settings"
     ],
     "A value can be written in more than one way": [
       "daemon/tests/settings.test.ts: a yes-or-no setting takes a boolean or a word for one, in any case and spacing",
@@ -596,7 +606,11 @@
     "A reply reaches the limit": [
       "daemon/tests/tool_loop.test.ts: never allows more rounds than it names",
       "daemon/tests/tool_loop.test.ts: stopping after the dispatch spends no closing call, and closing spends exactly one",
-      "daemon/tests/tool_loop.test.ts: closing with a final turn reports the cap even when that turn asks for nothing more"
+      "daemon/tests/tool_loop.test.ts: closing with a final turn reports the cap even when that turn asks for nothing more",
+      "daemon/tests/generation.test.ts: a reply is offered Shore's tools that are on and the MCP tools the registry hands over, held to the model's max_tool_rounds, and with neither the request carries no tools and nothing is set up for them",
+      "daemon/tests/agy_tool_loop.test.ts: at the round cap agy's next call is not run: Shore cancels the turn, tells the model its tool budget is spent, and takes its answer",
+      "daemon/tests/claude_agent_loop.test.ts: a budget of two rounds lets two rounds of calls run",
+      "daemon/tests/generic_loop.test.ts: a reply that has gone back to its tools as often as it may is asked once more, for its answer, and a tool it still asks for there isn't run"
     ]
   },
   "program_sessions.feature": {
@@ -610,7 +624,8 @@
       "daemon/tests/agy_history.test.ts: after agy restarts, and after the daemon does, the thread's session is loaded with its agent file written again and goes on, and what agy replays while loading is no part of the reply"
     ],
     "The user answers in a thread that a wake opened": [
-      "daemon/tests/agy_history.test.ts: a reply in a thread a wake opened continues the wake's session"
+      "daemon/tests/agy_history.test.ts: a reply in a thread a wake opened continues the wake's session",
+      "daemon/tests/wake_calls.test.ts: a wake's calls, its tool-loop calls, a compaction and the replies after it all share the one Claude session of their thread"
     ],
     "A thread comes from another provider": [
       "daemon/tests/claude_agent_history.test.ts: a conversation is seeded as one chain of turns, each assistant turn under its model, its tool calls under their wire names, and ending why it ended",
@@ -631,13 +646,17 @@
     "The prompt or the tools of a thread have changed": [
       "daemon/tests/agy_sessions.test.ts: a thread goes on in its session only with the same agent, every message the session holds unchanged, and something new after them",
       "daemon/tests/agy_sessions.test.ts: a run of messages has one mark, and what a session is made with has another: its prompt, whether Shore's tools are let in, agy's own tools and the folder it works in",
-      "daemon/tests/agy_history.test.ts: anything but the same conversation going on, with no copy kept from before the change, puts the thread's session away as a copy and starts a new one that holds the earlier messages in its system prompt, with the newest message alone as its first prompt"
+      "daemon/tests/agy_history.test.ts: anything but the same conversation going on, with no copy kept from before the change, puts the thread's session away as a copy and starts a new one that holds the earlier messages in its system prompt, with the newest message alone as its first prompt",
+      "daemon/tests/claude_agent_loop.test.ts: goes on in that session, though its tools or its system prompt have changed since"
     ],
     "A reply on agy that failed is written again": [
       "daemon/tests/agy_history.test.ts: a turn that fails after agy got it ends the session, and next time the thread goes on in a copy of the one it kept from before that turn, sent the message again on its own"
     ],
     "The user writes again after stopping a command on Claude Code or agy": [
-      "daemon/tests/agy_history.test.ts: a first turn that is stopped part-way leaves no session behind"
+      "daemon/tests/agy_history.test.ts: a first turn that is stopped part-way leaves no session behind",
+      "daemon/tests/generation.test.ts: a reply stopped while a command runs keeps the results it has, and the next message carries one for the call it cut off too",
+      "daemon/tests/claude_agent_history.test.ts: a conversation is seeded as one chain of turns, each assistant turn under its model, its tool calls under their wire names, and ending why it ended",
+      "daemon/tests/agy_tool_loop.test.ts: stopping a turn while agy runs a command ends the command's record with what agy says of it, closes the shell and fails the turn as aborted"
     ],
     "A handover is written on Claude Code or agy": [
       "daemon/tests/aside_sessions.test.ts: a handover written by a Claude plan (%s) is asked for in a copy of the thread's session, which goes on afterwards as if it had never been asked",
@@ -649,7 +668,8 @@
       "daemon/tests/claude_agent_bypass.test.ts: runs nothing for a keepalive ping, whatever the model answers it with"
     ],
     "agy no longer has the session of a thread": [
-      "daemon/tests/agy_history.test.ts: a session agy no longer has is replaced by a new one, and an agy that does not answer the loading fails the turn and keeps the thread's session"
+      "daemon/tests/agy_history.test.ts: a session agy no longer has is replaced by a new one, and an agy that does not answer the loading fails the turn and keeps the thread's session",
+      "daemon/tests/agy_history.test.ts: a session agy no longer has gives way to the copy kept from before the newest message, if agy still has that, which is given what came after it"
     ],
     "Claude Code can't find the place to go on from": [
       "daemon/tests/claude_agent_sessions.test.ts: is forgotten so the next message starts afresh, when %s",
@@ -657,10 +677,15 @@
     ],
     "The thread of a session is archived or compacted": [
       "daemon/tests/agent_sessions.test.ts: forgetting a thread drops every session of that character's thread, says how many, and leaves the rest",
-      "daemon/tests/agy_forget.test.ts: the copies kept of a thread's sessions go with it, and a thread that has copies but no session of its own still has them ended"
+      "daemon/tests/agy_forget.test.ts: the copies kept of a thread's sessions go with it, and a thread that has copies but no session of its own still has them ended",
+      "daemon/tests/history_store.test.ts: archiving a thread's history starts that thread's Agent SDK sessions afresh, and only that thread's",
+      "daemon/tests/threads.test.ts: archiving drops what was kept beside the thread, its context count and Agent SDK sessions, and leaves the others alone"
     ],
     "Old sessions are cleaned up once a day": [
-      "daemon/tests/agy_connection.test.ts: tidying has agy remove the conversations in Shore's profile that nothing has used for thirty days, once there is a profile, and starting agy removes nothing"
+      "daemon/tests/agy_connection.test.ts: tidying has agy remove the conversations in Shore's profile that nothing has used for thirty days, once there is a profile, and starting agy removes nothing",
+      "daemon/tests/retention.test.ts: retired transcripts last a day; fork ancestors and other threads remain live; reactivation resets the grace period",
+      "daemon/tests/retention.test.ts: each sweep has agy tidy the conversations it keeps, once Shore's own old records are gone",
+      "daemon/tests/retention.test.ts: wake events are kept for thirty days to the second, and the sweep comes round once a day"
     ]
   },
   "program_tools.feature": {
@@ -681,7 +706,9 @@
     "The program still opens files when Shore runs bash": [
       "daemon/tests/claude_agent_bypass.test.ts: sends a command to Shore when Shore is set to run bash, has no Bash of its own then, and still reads files itself",
       "daemon/tests/claude_agent_tools.test.ts: bash travels as Claude Code's own unless Shore is set to run it",
-      "daemon/tests/agy_tool_loop.test.ts: a bash Shore is set to run goes through agy's MCP tool to Shore's own, while read stays agy's"
+      "daemon/tests/agy_tool_loop.test.ts: a bash Shore is set to run goes through agy's MCP tool to Shore's own, while read stays agy's",
+      "daemon/tests/context.test.ts: under ${sdk}, a provider set to use Shore's bash gets it as Shore describes it, and read stays the harness's; the shell part is sent once whoever runs bash, and another provider's setting changes nothing",
+      "daemon/tests/agy_tool_loop.test.ts: what agy is given follows what the character has: its own tools for bash and read, Shore's endpoint only when Shore serves a tool, read_file beside the endpoint for what its results name, a shell only with bash, and the character's folder only with a tool of agy's own"
     ],
     "The other tools that the program brings are not for the character": [
       "daemon/tests/claude_agent_loop.test.ts: a tool shore never advertised is refused before it is dispatched",
@@ -721,16 +748,20 @@
       "daemon/tests/claude_agent_loop.test.ts: is refused with the limit's own words once the turn has crossed it"
     ],
     "The most that the model gets of one result": [
-      "daemon/tests/agy_tool_loop.test.ts: Shore runs each call under ceilings in bytes, on its text and on each picture, that keep what it hands agy within what agy gives the model whole, so agy never saves a result to a file of its own"
+      "daemon/tests/agy_tool_loop.test.ts: Shore runs each call under ceilings in bytes, on its text and on each picture, that keep what it hands agy within what agy gives the model whole, so agy never saves a result to a file of its own",
+      "daemon/tests/claude_agent_injected_context.test.ts: a long result from a tool Shore runs reaches the model as Shore made it, whole or cut once, and a long tool description arrives whole"
     ],
     "A command on Claude Code prints more than the model may get": [
-      "daemon/tests/claude_agent_loop.test.ts: run with the request's bash limits, the output limit kept to what Claude Code takes, and a day for a command when no limit is set"
+      "daemon/tests/claude_agent_loop.test.ts: run with the request's bash limits, the output limit kept to what Claude Code takes, and a day for a command when no limit is set",
+      "daemon/tests/claude_agent_keepalive.test.ts: are Claude Code's Bash and Read set up as a real turn's are, with no shore server when nothing else is offered, so the prompt it warms is the same",
+      "daemon/tests/context.test.ts: under ${sdk}, a provider set to use Shore's bash gets it as Shore describes it, and read stays the harness's; the shell part is sent once whoever runs bash, and another provider's setting changes nothing"
     ],
     "A command on Claude Code with no time limit may take a day": [
       "daemon/tests/claude_agent_loop.test.ts: run with the request's bash limits, the output limit kept to what Claude Code takes, and a day for a command when no limit is set"
     ],
     "A large picture reaches the model on agy as a preview": [
-      "daemon/tests/agy_tool_loop.test.ts: Shore runs each call under ceilings in bytes, on its text and on each picture, that keep what it hands agy within what agy gives the model whole, so agy never saves a result to a file of its own"
+      "daemon/tests/agy_tool_loop.test.ts: Shore runs each call under ceilings in bytes, on its text and on each picture, that keep what it hands agy within what agy gives the model whole, so agy never saves a result to a file of its own",
+      "daemon/tests/tool_media_attach.test.ts: under an image ceiling, a picture larger than it goes first as a preview within it, as a JPEG unless the settings chose a format, then as itself, with a note between them; one within it goes once"
     ],
     "A reply on agy opens at most 10 MB of pictures, sound, video and PDFs": [
       "daemon/tests/agy_tools.test.ts: a turn on agy may open 10 MB of media, and a read past that is refused with the file's size, what the turn has opened already, and what to do instead",
@@ -762,7 +793,8 @@
     ],
     "A provider that can't be added as asked is refused": [
       "daemon/tests/provider_admin.test.ts: a provider that can't be added says why: its name, its sdk, its address, or a key it can't do without",
-      "daemon/tests/provider_admin.test.ts: any name is free now that the command comes first, but one taken with - and _ swapped is refused"
+      "daemon/tests/provider_admin.test.ts: any name is free now that the command comes first, but one taken with - and _ swapped is refused",
+      "daemon/tests/provider_admin.test.ts: a provider of the user's own needs an sdk and, for openai, a base url"
     ],
     "Several settings of a provider are changed at once": [
       "daemon/tests/cli_providers.test.ts: a provider's flags go in one change, then each default and reset in turn, and each change says what it did",
@@ -807,7 +839,8 @@
     "A failure that may pass": [
       "daemon/tests/llm_decisions.test.ts: a transient one is",
       "daemon/tests/llm_decisions.test.ts: a server error and a rate limit are, a client mistake is not",
-      "daemon/tests/provider_failures.test.ts: is also an answer from %s that ends without saying that it is finished"
+      "daemon/tests/provider_failures.test.ts: is also an answer from %s that ends without saying that it is finished",
+      "daemon/tests/abort_not_retried.test.ts: a timeout survives the stream event flattening chain"
     ],
     "A failure that won't pass": [
       "daemon/tests/llm_decisions.test.ts: a server error and a rate limit are, a client mistake is not",
@@ -820,7 +853,8 @@
     ],
     "The provider says how long to wait": [
       "daemon/tests/retry_after.test.ts: a carried retry_after_ms overrides the exponential schedule",
-      "daemon/tests/retry_after.test.ts: streamWithRetry waits the server's window, not its own 500ms"
+      "daemon/tests/retry_after.test.ts: streamWithRetry waits the server's window, not its own 500ms",
+      "daemon/tests/fallback.test.ts: a provider that asks for a wait gets it plus up to a quarter, though never a shorter one than Shore's own or one past half a minute"
     ],
     "Shore gives up after five more tries": [
       "daemon/tests/fallback.test.ts: by default a failure is tried five more times, waiting two seconds doubled each time plus a quarter, up to half a minute",
@@ -828,14 +862,19 @@
       "daemon/tests/gemini_provider.test.ts: a refusal comes straight back rather than being retried inside the client, so Shore's own retry decides"
     ],
     "The user sets how often and how soon Shore tries again": [
-      "daemon/tests/llm_decisions.test.ts: the budget is spent per key: at the limit, nothing more is reissued"
+      "daemon/tests/llm_decisions.test.ts: the budget is spent per key: at the limit, nothing more is reissued",
+      "daemon/tests/generation.test.ts: while it waits the user is told why and for how many seconds, never less than one",
+      "daemon/tests/generation.test.ts: one that fails in a way worth another try waits out the backoff before trying again"
     ],
     "The user is told before each new try": [
-      "daemon/tests/fallback.test.ts: each retry is announced with its attempt and wait, and the stop signal is let go once the attempts end"
+      "daemon/tests/fallback.test.ts: each retry is announced with its attempt and wait, and the stop signal is let go once the attempts end",
+      "daemon/tests/generation.test.ts: while it waits the user is told why and for how many seconds, never less than one"
     ],
     "The user stops the reply during a wait": [
       "daemon/tests/fallback.test.ts: a stop during the wait ends it at once, and one that comes while deciding to retry skips the wait",
-      "daemon/tests/abort_not_retried.test.ts: an aborted error is not reissued at full price"
+      "daemon/tests/abort_not_retried.test.ts: an aborted error is not reissued at full price",
+      "daemon/tests/generic_loop.test.ts: a stop while it waits to try a call again ends the loop at once, and the call isn't made again",
+      "daemon/tests/llm_tool_loop.test.ts: a stop while it waits to try again ends the wait at once, and the loop isn't started again"
     ],
     "The reply breaks off after it has begun": [
       "daemon/tests/generic_loop.test.ts: a call that already showed output is not retried",
@@ -864,7 +903,9 @@
   "signing_in.feature": {
     "Adding a login starts with a page to sign in on": [
       "daemon/tests/claude_logins.test.ts: a new login shows only once it's signed in, then keeps the name it was given, with its email beside it, at once, while calls stay on the login in use",
-      "daemon/tests/agy_login.test.ts: the sign-in link is the first line agy prints that is a web address and nothing else, and agy is left waiting for the code however long that takes"
+      "daemon/tests/agy_login.test.ts: the sign-in link is the first line agy prints that is a web address and nothing else, and agy is left waiting for the code however long that takes",
+      "daemon/tests/cli_providers.test.ts: adding to a provider that signs in starts a sign-in, named only when a name was given",
+      "daemon/tests/cli_providers.test.ts: a login signs in again through a link and the code pasted back"
     ],
     "A new login goes by the name it is given, or else by its email address": [
       "daemon/tests/claude_logins.test.ts: a new login shows only once it's signed in, then keeps the name it was given, with its email beside it, at once, while calls stay on the login in use",
@@ -874,7 +915,8 @@
     ],
     "A login name that is taken or can't be one is refused": [
       "daemon/tests/claude_logins.test.ts: a new login's name must be free: not a login, with or without an email, nor anything else in the logins folder",
-      "daemon/tests/agy_sign_in.test.ts: a new login is refused when its name can't be one or is taken, and when its account is there already"
+      "daemon/tests/agy_sign_in.test.ts: a new login is refused when its name can't be one or is taken, and when its account is there already",
+      "daemon/tests/claude_logins.test.ts: a folder that isn't signed in leaves the daemon's own login in use, signs in where it is, and shore can't be sent outside its logins folder"
     ],
     "An account that is a login already isn't added again": [
       "daemon/tests/claude_logins.test.ts: signing in to a Claude account that's already a login adds nothing",
@@ -908,7 +950,8 @@
     ],
     "The user calls a sign-in off": [
       "daemon/tests/pending_sign_ins.test.ts: cancelling a sign-in ends it and cleans up, and says whether there was one; closing them all ends every one",
-      "daemon/tests/agy_sign_in.test.ts: a sign-in called off ends agy's and leaves nothing behind"
+      "daemon/tests/agy_sign_in.test.ts: a sign-in called off ends agy's and leaves nothing behind",
+      "daemon/tests/cli_providers.test.ts: no code, or an interrupt, cancels the sign-in"
     ],
     "A sign-in that gets no address within 30 seconds is given up": [
       "daemon/tests/claude_sign_in.test.ts: a sign-in Claude Code doesn't start within 30 seconds is given up, with its session ended",
@@ -991,7 +1034,8 @@
       "daemon/tests/replay.test.ts: thinking from another model is reported in the log, and thinking dropped by the setting or kept is not"
     ],
     "The user has earlier thinking left out": [
-      "daemon/tests/replay.test.ts: with prior thinking off, a turn that called a tool keeps its thinking for the loop, and other turns lose theirs"
+      "daemon/tests/replay.test.ts: with prior thinking off, a turn that called a tool keeps its thinking for the loop, and other turns lose theirs",
+      "daemon/tests/chat_wire_contract.test.ts: with reasoning_replay none in the config, a reply that has only words goes back without its thinking"
     ],
     "Something said before the thinking has changed": [
       "daemon/tests/thinking_binding.test.ts: is sent once more with the invalid thinking left to the API to drop, and the log says what the API found"
