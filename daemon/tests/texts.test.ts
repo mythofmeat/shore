@@ -95,7 +95,7 @@ async function configWith(body: string): Promise<{ dir: string; load: () => Retu
 }
 
 test("config points a text at a file or switches it off, passes over a text Shore no longer has, and refuses a name Shore never had and a needed text switched off", async () => {
-  const fine = await configWith('[texts]\ntime = "texts/time.md"\nrows_left_out = false\nlabel = "texts/label.md"\nstatus = false\n');
+  const fine = await configWith('[texts]\ntime = "texts/time.md"\nrows_left_out = false\nlabel = "texts/label.md"\nstatus = false\nfeed_reply = "texts/feed.md"\n');
   expect(fine.load().app.texts).toEqual({ time: "texts/time.md", rows_left_out: false, label: "texts/label.md" });
   const refused = async (body: string): Promise<string> => {
     const { dir, load } = await configWith(body);
@@ -107,7 +107,9 @@ test("config points a text at a file or switches it off, passes over a text Shor
     return "";
   };
   expect(await refused('[texts]\nnope = "x.md"\n')).toBe("<dir>/config.toml: unknown field `texts.nope`");
-  expect(await refused("[texts]\nearlier_not_shown = false\n")).toBe("<dir>/config.toml: texts.earlier_not_shown: invalid type: boolean `false`, expected a file path; this text can't be switched off");
+  for (const needed of ["earlier_not_shown", "thread_title"]) {
+    expect(await refused(`[texts]\n${needed} = false\n`)).toBe(`<dir>/config.toml: texts.${needed}: invalid type: boolean \`false\`, expected a file path; this text can't be switched off`);
+  }
   expect(await refused("[texts]\ntime = 3\n")).toBe("<dir>/config.toml: texts.time: invalid type: integer `3`, expected a file path, or false to switch it off");
 });
 

@@ -337,6 +337,9 @@ describe("character archives", () => {
     await writeFile(join(source.config, "conf.d", "10-own-time.toml"), "[wakes]\nenabled = true\nmax_idle_wakes = 9\n");
     await writeFile(join(source.config, "conf.d", "notes.txt"), "wakes on for the winter\n");
     await mkdir(join(source.data, "preferences")); await writeFile(join(source.data, "preferences", "models.toml"), "favorites = []\n");
+    const pixel = join(attachmentCacheDir(source.cache, "ada"), "pixel.png");
+    await mkdir(dirname(pixel), { recursive: true }); await writeFile(pixel, "png bytes");
+    writeConversation(asConversation(join(source.data, "ada", "threads", "main", "active.jsonl")), `${JSON.stringify({ ...userMessage("ada", "a pixel"), images: [{ path: pixel }] })}\n`);
     const sending = spooling(source, new Set(["ada", "bea"]), "laptop");
     const backup = await exportBackup(sending);
     expect(backup.characters).toEqual(["ada", "bea"]);
@@ -353,6 +356,9 @@ describe("character archives", () => {
     expect(await readFile(join(target.config, "prompts", "style.md"), "utf8")).toBe("be brief\n");
     expect(await readFile(join(target.config, "characters", "ada", "config.toml"), "utf8")).toContain("openai:gpt-test");
     expect(await readFile(join(target.data, "bea", "threads", "main", "active.jsonl"), "utf8")).toContain("bea already here");
+    const moved = join(attachmentCacheDir(target.cache, "ada"), "pixel.png");
+    const shown = JSON.parse(await readFile(join(target.data, "ada", "threads", "main", "active.jsonl"), "utf8")) as Message;
+    expect([shown.content, shown.images, await readFile(moved, "utf8")]).toEqual(["a pixel", [{ path: moved }], "png bytes"]);
     const history = HistoryStore.open(join(target.data, "shore.db"));
     try { expect(history.readSegment("ada", 0)[0]?.content).toBe("ada history"); expect(history.readSegment("bea", 0)[0]?.content).toBe("bea already here"); }
     finally { history.close(); }

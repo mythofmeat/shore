@@ -47,7 +47,7 @@ describe("data-directory ownership", () => {
 
       expect(caught).toBeInstanceOf(DataDirectoryOwned);
       expect((caught as Error).message).toContain("daemon-a");
-      expect((caught as Error).message).toContain(`PID ${process.pid}`);
+      expect((caught as Error).message).toContain(`(PID ${process.pid}, started ${STARTED_AT})`);
       expect((caught as Error).message).toContain("different SHORE_DATA_DIR");
       expect(lease.release()).toBe(true);
     } finally {

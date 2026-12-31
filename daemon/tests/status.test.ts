@@ -6,6 +6,7 @@ import { AutonomyService } from "../src/autonomy/service.ts";
 import { errorLog, status, untilSecs, type StatusContext } from "../src/commands/status.ts";
 import { Diagnostics } from "../src/diagnostics.ts";
 import { changeReminders, withNewReminder } from "../src/engine/reminders.ts";
+import { queueDeferredEdit } from "../src/memory/deferred_edits.ts";
 import { testTmp } from "./support/tmp.ts";
 
 const NOW = Date.UTC(2026, 10, 18, 12);
@@ -64,6 +65,18 @@ test("status lists the character's reminders soonest first", async () => {
     await changeReminders(ctx.dataDir, "ada", (index) => ({ index: withNewReminder(index, { at, note, by: "character" }, NOW).index, value: undefined }));
   }
   expect((await status(ctx)).reminders?.map((reminder) => [reminder.id, reminder.note])).toEqual([[2, "sooner"], [1, "later"]]);
+});
+
+test("status says for which model Shore stopped keeping the cache warm and why, which edited prompt files wait, and why the chat log index takes in no messages and when it tries again", async () => {
+  const ctx = await context(true);
+  for (const file of ["SOUL.md", "notes.md"]) await queueDeferredEdit(join(ctx.dataDir, "ada"), file);
+  ctx.autonomy.keepaliveHalts = (character) => [{ character, model: "anthropic:fixture", reason: "3 pings in a row missed the cache", at: NOW }];
+  ctx.historyIndex = { progressFor: (character) => ({ character, conversationDir: join(ctx.dataDir, character), dbPath: join(ctx.dataDir, "shore.db"), indexPath: join(ctx.dataDir, "index.db"), failures: 2, lastError: "disk full", retryAt: NOW + 60_000 }), now: () => NOW };
+  expect(await status(ctx)).toMatchObject({
+    keepalive_halts: [{ character: "ada", model: "anthropic:fixture", reason: "3 pings in a row missed the cache", at: "2026-11-18T12:00:00+00:00" }],
+    pending_deferred_edit_count: 2, pending_deferred_edits: ["SOUL.md", "notes.md"],
+    history_index: { background: { failures: 2, last_error: "disk full", retry_in_secs: 60 } },
+  });
 });
 
 test("untilSecs counts whole seconds either way", () => {

@@ -4,12 +4,16 @@ import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { extract } from "tar";
+import { threadDataDir } from "../src/config/dirs.ts";
 import { startDaemon, type RunningDaemon } from "../src/daemon/run.ts";
 import type { SidecarProvider, SidecarRequest } from "../src/llm/types.ts";
+import { conversationIn, readConversation } from "../src/storage/conversations.ts";
 import { required } from "../src/util/required.ts";
 import { DEVICES_FILE } from "../src/web/devices.ts";
 import { PROMPT_LIST_TOML } from "./support/prompt_list.ts";
 import { signedInCli, TEST_PASSWORD } from "./support/signed_in.ts";
+import { until } from "./support/until.ts";
 
 let TOKEN = "";
 const running: RunningDaemon[] = [];
@@ -386,6 +390,42 @@ describe("what else a signed-in device can do", () => {
     const again = await (await upload(archive)).json() as { transfer: string };
     const imported = await post(place, "/api/op/import_archive", TOKEN, { transfer: again.transfer });
     expect(await imported.json()).toMatchObject({ characters: ["ada"] });
+  });
+
+  test("a backup has every character, and is made once the reply being written is finished, which is in it, while a message sent meanwhile is answered after it", async () => {
+    const { promise: held, resolve: release } = Promise.withResolvers<void>();
+    const asked: (string | undefined)[] = [];
+    const answers = replying("The roof is dry.");
+    const place = await daemon({ ...answers, async *stream(request: SidecarRequest) {
+      asked.push(request.context?.character);
+      if (asked.length === 1) await held;
+      yield* answers.stream(request);
+    } });
+    const say = async (character: string, text: string) => await (await post(place, `/api/op/message?character=${character}`, TOKEN, { text, stream: false })).json();
+    try {
+      const first = say("ada", "How is the roof?");
+      await until(() => asked.length === 1, "the reply being written");
+      const reading = spyOn(required(running.at(-1)).runtime.snapshotGate, "withSnapshot");
+      let made: { characters: string[]; transfer: string } | undefined;
+      void post(place, "/api/op/export_backup", TOKEN, {}).then(async (answer) => { made = await answer.json() as typeof made; });
+      await until(() => reading.mock.calls.length === 1, "the backup asking to read the data");
+      const second = say("bo", "How is the garden?");
+      await Bun.sleep(200);
+      expect([made, asked]).toEqual([undefined, ["ada"]]);
+      release();
+      await until(() => made !== undefined, "the backup being made once the reply was finished");
+      expect(made?.characters).toEqual(["ada", "bo"]);
+      const unpacked = await mkdtemp(join(tmpdir(), "shore-http-backup-"));
+      const archive = join(unpacked, "backup.tar");
+      await writeFile(archive, await (await fetch(`${place.origin}/api/transfers/${String(made?.transfer)}`, { headers: { authorization: `Bearer ${TOKEN}` } })).bytes());
+      await extract({ file: archive, cwd: unpacked });
+      const saved = (character: string) => readConversation(conversationIn(threadDataDir(join(unpacked, "data"), character, "main"))) ?? "";
+      expect([saved("ada").includes("The roof is dry."), saved("bo").includes("How is the garden?")]).toEqual([true, false]);
+      for (const reply of [first, second]) expect(await reply).toMatchObject({ outcome: "completed" });
+      expect(asked).toEqual(["ada", "bo"]);
+    } finally {
+      release();
+    }
   });
 
   test("a device can follow a character's events as they happen, one JSON object per line", async () => {

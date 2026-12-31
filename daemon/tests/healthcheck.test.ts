@@ -22,8 +22,8 @@ function daemon() {
   return child;
 }
 
-async function check(url: string, pid: number, state: string) {
-  const run = Bun.spawn(["sh", SCRIPT], { stdout: "ignore", stderr: "pipe", env: { PATH: process.env.PATH ?? "", SHORE_HEALTH_URL: url, SHORE_HEALTH_PID: String(pid), SHORE_HEALTH_STATE: state, SHORE_HEALTH_FAILURES: "2" } });
+async function check(url: string, pid: number, state: string, limit: string | null = "2") {
+  const run = Bun.spawn(["sh", SCRIPT], { stdout: "ignore", stderr: "pipe", env: { PATH: process.env.PATH ?? "", SHORE_HEALTH_URL: url, SHORE_HEALTH_PID: String(pid), SHORE_HEALTH_STATE: state, ...(limit === null ? {} : { SHORE_HEALTH_FAILURES: limit }) } });
   const said = await new Response(run.stderr).text();
   return { healthy: await run.exited === 0, said: said.replace(/\d+/g, "N") };
 }
@@ -43,6 +43,19 @@ test("a daemon that answered and then stops answering is killed once it has fail
     said: `shore: the daemon (pid N) answered http://N.N.N.N:N/api/health before but not the last N times, so it is stopped for the container to restart\n`,
   });
   expect(await child.exited).not.toBe(0);
+  expect(child.signalCode).toBe("SIGKILL");
+});
+
+test("with no limit set, as in the container, the fifth check in a row that fails kills the daemon", async () => {
+  const server = standIn();
+  const child = daemon();
+  const state = stateDir();
+  await check(server.url, child.pid, state, null);
+  server.answer(false);
+  for (let i = 0; i < 4; i++) expect(await check(server.url, child.pid, state, null)).toEqual({ healthy: false, said: "" });
+  expect(child.exitCode ?? child.signalCode).toBeNull();
+  expect((await check(server.url, child.pid, state, null)).said).toContain("so it is stopped for the container to restart");
+  await child.exited;
   expect(child.signalCode).toBe("SIGKILL");
 });
 

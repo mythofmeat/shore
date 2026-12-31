@@ -2,7 +2,9 @@
   "backups.feature": {
     "The first backup": [
       "daemon/tests/backup.test.ts: holds the config, data, workspace and picture caches with their folders, links, modes and times, and the database in hashed blocks",
-      "daemon/tests/cli_transfers.test.ts: a backup downloads everything once, then only what changed, and the folder imports whole"
+      "daemon/tests/cli_transfers.test.ts: a backup downloads everything once, then only what changed, and the folder imports whole",
+      "daemon/tests/cli_transfers.test.ts: a backup with no folder named goes into shore-backup, made where the command is run",
+      "daemon/tests/http_api.test.ts: a backup has every character, and is made once the reply being written is finished, which is in it, while a message sent meanwhile is answered after it"
     ],
     "The next one only fetches what changed": [
       "daemon/tests/backup.test.ts: sends only the files and database blocks that changed, and no folders or links",
@@ -18,7 +20,10 @@
       "daemon/tests/cli_backups.test.ts: a folder holding other things is not used as a backup"
     ],
     "The update doesn't arrive whole": [
-      "daemon/tests/cli_backups.test.ts: a damaged or unsafe update is refused before the folder changes"
+      "daemon/tests/cli_backups.test.ts: a damaged or unsafe update is refused before the folder changes",
+      "daemon/tests/cli_transfers.test.ts: a download that comes up short is refused and leaves no file",
+      "daemon/tests/cli_transfers.test.ts: a backup whose download is damaged is refused before the folder changes",
+      "daemon/tests/cli_backups.test.ts: database bytes that do not match the manifest are refused"
     ],
     "The computer stops while the folder is being updated": [
       "daemon/tests/cli_backups.test.ts: an update interrupted after it arrived is finished by the next backup"
@@ -27,7 +32,8 @@
       "daemon/tests/backup.test.ts: stops the backup when it was touched after it was listed, even at the same size"
     ],
     "A reply is being written": [
-      "daemon/tests/snapshot_gate.test.ts: a snapshot waits for activity and blocks work queued behind it"
+      "daemon/tests/snapshot_gate.test.ts: a snapshot waits for activity and blocks work queued behind it",
+      "daemon/tests/http_api.test.ts: a backup has every character, and is made once the reply being written is finished, which is in it, while a message sent meanwhile is answered after it"
     ],
     "They are left out": [
       "daemon/tests/archive.test.ts: a backup leaves stored provider keys out unless asked, and importing it says so",
@@ -76,10 +82,12 @@
       "daemon/tests/storage_archive.test.ts: unified exports include a character's diagnostics and state, never another character's, and leave captured traffic behind"
     ],
     "No character is named": [
-      "daemon/tests/cli_characters.test.ts: an export path must be new, in a folder that exists"
+      "daemon/tests/cli_characters.test.ts: an export path must be new, in a folder that exists",
+      "daemon/tests/cli_transfers.test.ts: a saved character is downloaded whole into the file named"
     ],
     "The character goes on as before": [
-      "daemon/tests/archive.test.ts: an export says what it wrote and that the character stayed live"
+      "daemon/tests/archive.test.ts: an export says what it wrote and that the character stayed live",
+      "daemon/tests/http_api.test.ts: an archive comes down from an export and goes back up for an import, and only to the device that made it"
     ],
     "Recordings of the raw calls stay behind": [
       "daemon/tests/storage_archive.test.ts: unified exports include a character's diagnostics and state, never another character's, and leave captured traffic behind"
@@ -92,7 +100,8 @@
       "daemon/tests/cli_transfers.test.ts: a download that comes up short is refused and leaves no file"
     ],
     "The character comes back": [
-      "daemon/tests/archive.test.ts: an imported character brings its pictures and an empty config folder, and a failed import takes them back out"
+      "daemon/tests/archive.test.ts: an imported character brings its pictures and an empty config folder, and a failed import takes them back out",
+      "daemon/tests/command_deps.test.ts: the commands' dependencies hand each command the runtime's parts, with the daemon's environment"
     ],
     "Something of that name is in the way": [
       "daemon/tests/archive.test.ts: import refuses an existing character before changing it",
@@ -123,10 +132,13 @@
       "daemon/tests/archive.test.ts: a download spooled for one device is that device's alone, goes once, and lands through another's upload"
     ],
     "What is too large for the browser": [
-      "daemon/tests/web_archives.test.ts: unless told otherwise, a browser may upload 64 MiB that unpacks to 256 MiB in 20,000 entries, and an export's command is held to the same"
+      "daemon/tests/web_archives.test.ts: unless told otherwise, a browser may upload 64 MiB that unpacks to 256 MiB in 20,000 entries, and an export's command is held to the same",
+      "daemon/tests/web_archives.test.ts: an upload is refused with its reason, and nothing of it kept, when its type, size, name or bytes are wrong",
+      "daemon/tests/archive.test.ts: browser import budget $bytes bytes/$entries entries rejects before installing data"
     ],
     "The daemon restarts in between": [
-      "daemon/tests/web_recovery.test.ts: a restarted daemon says what became of the archive jobs it was in the middle of, and drops those whose time or sign-in has run out"
+      "daemon/tests/web_recovery.test.ts: a restarted daemon says what became of the archive jobs it was in the middle of, and drops those whose time or sign-in has run out",
+      "daemon/tests/browser_operations.test.ts: an archive's phase reads as where it is and what is next"
     ],
     "One at a time": [
       "daemon/tests/web_archives.test.ts: only one export or import runs at a time, however many have run before"
@@ -160,14 +172,16 @@
     ],
     "The change goes where the setting already is": [
       "daemon/tests/config_schema.test.ts: writes to the conf.d file that already owns the key",
-      "daemon/tests/config_schema.test.ts: a key no file defines yet lands in the main config"
+      "daemon/tests/config_schema.test.ts: a key no file defines yet lands in the main config",
+      "daemon/tests/config_schema.test.ts: writes to the character's own config when that sets the key as well"
     ],
     "The daemon uses the new value at once": [
       "daemon/tests/config_schema.test.ts: an accepted change is adopted by the running daemon, environment file included",
       "daemon/tests/cli_config.test.ts: setting it to what it was says unchanged, and a change shows both"
     ],
     "A setting of the daemon itself waits for a restart": [
-      "daemon/tests/cli_config.test.ts: a change that needs a restart says so, and others do not"
+      "daemon/tests/cli_config.test.ts: a change that needs a restart says so, and others do not",
+      "daemon/tests/config_schema.test.ts: a change to a setting of the daemon itself says that it needs a restart, and one the daemon uses at once doesn't"
     ],
     "A character with a model of its own keeps it": [
       "daemon/tests/config_schema.test.ts: setting the default model points out a character whose own model still wins",
@@ -218,7 +232,8 @@
       "daemon/tests/hot_reload.test.ts: %s → %p"
     ],
     "A client that shows a conversation": [
-      "daemon/tests/command_deps.test.ts: shows every session that has a character its history again, past one whose history can't be read"
+      "daemon/tests/command_deps.test.ts: shows every session that has a character its history again, past one whose history can't be read",
+      "daemon/tests/daemon_run.test.ts: a client showing a thread is sent it again once a changed config is taken up, with the model that counts now"
     ],
     "MCP servers are only disturbed when their own settings change": [
       "daemon/tests/command_deps.test.ts: a changed server is connected anew and the old one shut down, past the one that stays",
@@ -253,7 +268,8 @@
     "The same setting in two files": [
       "daemon/tests/config_loader.test.ts: conf.d adds the files whose names end in .toml, in name order, and passes over a file named only .toml or toml",
       "daemon/tests/config_sections.test.ts: a config's include list brings in the settings of the files it names, skipping any that aren't there",
-      "daemon/tests/runtime.test.ts: follow each character's own config, and the main config for a character without one"
+      "daemon/tests/runtime.test.ts: follow each character's own config, and the main config for a character without one",
+      "daemon/tests/config_loader.test.ts: of two files that set the same thing the later wins: an included file over config.toml, conf.d over an included file, and a character's own config over them all"
     ],
     "Files add to each other's sections": [
       "daemon/tests/config_loader.test.ts: conf.d adds the files whose names end in .toml, in name order, and passes over a file named only .toml or toml"
@@ -307,12 +323,14 @@
       "daemon/tests/duration.test.ts: that is empty, negative, without a unit or a number, or with two points is refused saying which"
     ],
     "A relative path": [
-      "daemon/tests/config_loader.test.ts: a prompt file or a text's file is found from the folder of the config that names it, and one named by its full path is left alone"
+      "daemon/tests/config_loader.test.ts: a prompt file or a text's file is found from the folder of the config that names it, and one named by its full path is left alone",
+      "daemon/tests/daemon_run.test.ts: a reload that is told to takes an edited prompt file of the config folder into a thread on a Claude model, which otherwise keeps the prompt it started with"
     ]
   },
   "daemon.feature": {
     "Shore's folders when the environment names none": [
-      "daemon/tests/dirs.test.ts: are under $HOME when it is set and not empty, and else under the home the system knows"
+      "daemon/tests/dirs.test.ts: are under $HOME when it is set and not empty, and else under the home the system knows",
+      "daemon/tests/dirs.test.ts: are the user's standard ones when the environment names none, with the runtime files among the system's temporary ones"
     ],
     "An environment variable moves one of Shore's folders": [
       "daemon/tests/agent_sessions.test.ts: the session book lives in the data folder",
@@ -337,7 +355,9 @@
       "daemon/tests/startup.test.ts: a config path given on the command line must be a file that is there",
       "daemon/tests/config_sections.test.ts: an address that won't do says which setting gave it and why",
       "daemon/tests/config_sections.test.ts: a daemon that can't read its config says so, and why, and no longer makes a token",
-      "daemon/tests/daemon_run.test.ts: on a port already in use leaves its data directory free for the next start"
+      "daemon/tests/daemon_run.test.ts: on a port already in use leaves its data directory free for the next start",
+      "daemon/tests/daemon_run.test.ts: because the port its config names is taken gives up its data directory and opens no other",
+      "daemon/tests/startup.test.ts: with no config path given, the daemon reads config.toml in its config directory, and names it when it can't"
     ],
     "Data from a release that is too old is left as it was": [
       "daemon/tests/database.test.ts: a start refuses a database an older release hasn't finished converting, names each thing left and the release that converts it, and leaves those things as they were",
@@ -345,13 +365,16 @@
     ],
     "Work under way is finished first": [
       "daemon/tests/daemon_run.test.ts: a turn still in flight is waited for, not abandoned mid-flight",
-      "daemon/tests/main.test.ts: the daemon program runs the daemon until it is signalled"
+      "daemon/tests/main.test.ts: the daemon program runs the daemon until it is signalled",
+      "daemon/tests/daemon_run.test.ts: a command that is under way is finished first, though no work is running and the daemon is told to stop at once"
     ],
     "A message sent while the daemon is stopping is refused": [
-      "daemon/tests/router.test.ts: once the daemon is shutting down a new message is refused as busy"
+      "daemon/tests/router.test.ts: once the daemon is shutting down a new message is refused as busy",
+      "daemon/tests/daemon_run.test.ts: a shutdown waiting on a turn says so, and status says when it asked to stop and when it stops waiting"
     ],
     "The daemon waits only so long": [
-      "daemon/tests/daemon_run.test.ts: a shutdown stops anyway once the grace period runs out"
+      "daemon/tests/daemon_run.test.ts: a shutdown stops anyway once the grace period runs out",
+      "daemon/tests/restart.test.ts: a section that needs a restart has changed when a setting in a table inside it, a duration or a setting that was unset changes, and not when its default is written out another way"
     ],
     "Asking a second time stops the daemon sooner": [
       "daemon/tests/run.test.ts: stops at once on a second signal while the first is waiting for work to finish",
@@ -364,7 +387,8 @@
       "daemon/tests/web.test.ts: the health check answers anyone with no content once the daemon is ready, and only to GET and HEAD"
     ],
     "In its container, a daemon that stops answering is killed": [
-      "daemon/tests/healthcheck.test.ts: a daemon that answered and then stops answering is killed once it has failed the limit in a row"
+      "daemon/tests/healthcheck.test.ts: a daemon that answered and then stops answering is killed once it has failed the limit in a row",
+      "daemon/tests/healthcheck.test.ts: with no limit set, as in the container, the fifth check in a row that fails kills the daemon"
     ],
     "In its container, a daemon that is slow to start is left alone": [
       "daemon/tests/healthcheck.test.ts: a daemon that never answered, such as one still starting, is never killed"
@@ -376,7 +400,8 @@
     ],
     "The ways to deliver one": [
       "daemon/tests/notifications.test.ts: command delivery runs the configured command",
-      "daemon/tests/notifications.test.ts: runs notify-send as shore, with the picture as its icon, and finishes when it does"
+      "daemon/tests/notifications.test.ts: runs notify-send as shore, with the picture as its icon, and finishes when it does",
+      "daemon/tests/stream.test.ts: hostile content reaches the process as argv, unexecuted"
     ],
     "A config that still delivers through ntfy": [
       "daemon/tests/config_sections.test.ts: a config that still delivers notifications through ntfy loads as if it had no way to deliver them, and what it says of the ntfy server or of how long a reply must take is passed over"
@@ -414,11 +439,14 @@
     "What each event is": [
       "daemon/tests/notifications.test.ts: a new install delivers nothing, and turning delivery on sends the events that are selected",
       "daemon/tests/persistence.test.ts: each usage budget it crossed is sent to the one who asked and shown as a notification, its scope left out when it is the budget itself",
-      "daemon/tests/daemon_run.test.ts: a wake that fails notifies the user of why, under the name of its thread, only the first time it is tried"
+      "daemon/tests/daemon_run.test.ts: a wake that fails notifies the user of why, under the name of its thread, only the first time it is tried",
+      "daemon/tests/persistence.test.ts: a Claude plan limit it crossed is told the same way, and only for a reply made on the plan",
+      "daemon/tests/daemon_run.test.ts: a reply that fails notifies the user when either of the two events it counts as is chosen, and also when none is"
     ],
     "The events that are on by default": [
       "daemon/tests/config_sections.test.ts: [notifications] is read under the names in the file: how to deliver, which events, and a new install delivers nothing",
-      "daemon/tests/notifications.test.ts: a new install delivers nothing, and turning delivery on sends the events that are selected"
+      "daemon/tests/notifications.test.ts: a new install delivers nothing, and turning delivery on sends the events that are selected",
+      "daemon/tests/daemon_run.test.ts: a reply that fails notifies the user when either of the two events it counts as is chosen, and also when none is"
     ],
     "An event that Shore doesn't have": [
       "daemon/tests/config_sections.test.ts: [notifications] is read under the names in the file: how to deliver, which events, and a new install delivers nothing"
@@ -442,7 +470,8 @@
       "daemon/tests/daemon_run.test.ts: a shutdown first notifies of what nobody has read, a reply and one that failed, which leaves its thread unread"
     ],
     "The message has a picture": [
-      "daemon/tests/notifications.test.ts: runs notify-send as shore, with the picture as its icon, and finishes when it does"
+      "daemon/tests/notifications.test.ts: runs notify-send as shore, with the picture as its icon, and finishes when it does",
+      "daemon/tests/persistence.test.ts: sends the pictures it names, says which in the notification, and sends none for what a tool round's results say"
     ],
     "The command fails": [
       "daemon/tests/stream.test.ts: a non-zero exit is surfaced, not swallowed",
@@ -456,7 +485,8 @@
   "status.feature": {
     "Everything is in order": [
       "daemon/tests/cli_status.test.ts: names the character and says what it runs and how much history it holds",
-      "daemon/tests/cli_status.test.ts: the row counts the reminders and says when the next one rings, and how many wait while wakes are paused"
+      "daemon/tests/cli_status.test.ts: the row counts the reminders and says when the next one rings, and how many wait while wakes are paused",
+      "daemon/tests/daemon_run.test.ts: status says which model answers for the character, how many turns and tokens its conversation holds, what they used, and at which hour the user wrote"
     ],
     "Reminders wait while wakes are paused": [
       "daemon/tests/cli_status.test.ts: the row counts the reminders and says when the next one rings, and how many wait while wakes are paused"
@@ -468,14 +498,16 @@
       "daemon/tests/cli_status.test.ts: adds what is pending, running, halted and indexed when there is any",
       "daemon/tests/cli_status.test.ts: sums up MCP servers only when some are configured, and warns when one is down",
       "daemon/tests/cli_status.test.ts: the chat log section says how many messages are indexed and why indexing fails",
-      "daemon/tests/status.test.ts: status counts the MCP servers that are connected and those that aren't, and says when each will be tried again"
+      "daemon/tests/status.test.ts: status counts the MCP servers that are connected and those that aren't, and says when each will be tried again",
+      "daemon/tests/status.test.ts: status says for which model Shore stopped keeping the cache warm and why, which edited prompt files wait, and why the chat log index takes in no messages and when it tries again"
     ],
     "Nothing is being worked on": [
       "daemon/tests/cli_status.test.ts: the running row says whether it is safe to restart"
     ],
     "Something is being worked on": [
       "daemon/tests/running.test.ts: what is running is listed oldest first, each with how many whole seconds it has run, and a start the clock hasn't reached yet counts as none",
-      "daemon/tests/daemon_run.test.ts: a compaction is running work that every client hears of as it starts and ends, and status says so"
+      "daemon/tests/daemon_run.test.ts: a compaction is running work that every client hears of as it starts and ends, and status says so",
+      "daemon/tests/router.test.ts: a wake is the character's own message in its thread, shows as a wake while it runs, and ends when its reply does"
     ],
     "The daemon is waiting to shut down": [
       "daemon/tests/daemon_run.test.ts: a shutdown waiting on a turn says so, and status says when it asked to stop and when it stops waiting"
@@ -487,7 +519,11 @@
       "daemon/tests/cli_status.test.ts: the running section lists each piece of work and when the daemon will stop",
       "daemon/tests/cli_status.test.ts: the section lists each reminder by number with when it rings, how often, whether it waits while wakes are paused, and the first line of its note",
       "daemon/tests/cli_status.test.ts: draws each hour on a log scale of the busiest hour",
-      "daemon/tests/cli_status.test.ts: the MCP section lists each server with its state, transport, tools and last error"
+      "daemon/tests/cli_status.test.ts: the MCP section lists each server with its state, transport, tools and last error",
+      "daemon/tests/cli_status.test.ts: the chat log section says how many messages are indexed and why indexing fails",
+      "daemon/tests/cli_status.test.ts: any other section lists its fields, or says 0 when every count is zero",
+      "daemon/tests/conversation_spend.test.ts: a conversation's tokens add up the character's calls since the conversation started",
+      "daemon/tests/daemon_run.test.ts: status says which model answers for the character, how many turns and tokens its conversation holds, what they used, and at which hour the user wrote"
     ],
     "A section that Shore doesn't have": [
       "daemon/tests/cli_status.test.ts: a section the daemon doesn't have is refused, and so is any section from a daemon that names none"
@@ -501,7 +537,8 @@
       "daemon/tests/halt.test.ts: stopping cuts off a call already under way through the signal its provider was handed, and calls after a resume get a signal of their own"
     ],
     "A wake is under way when Shore is paused": [
-      "daemon/tests/router.test.ts: a wake cut off because Shore was paused failed, and one the user stopped or wrote over is over"
+      "daemon/tests/router.test.ts: a wake cut off because Shore was paused failed, and one the user stopped or wrote over is over",
+      "daemon/tests/reminder_wakes.test.ts: a wake cut off by a pause has failed, isn't tried again for as long as Shore is paused, and goes through once it is resumed"
     ],
     "A client that shows something else learns of it too": [
       "daemon/tests/daemon_run.test.ts: cuts off a reply mid-stream and tells every client, then no message or command reaches a model, through a restart, until it is resumed"
@@ -538,11 +575,13 @@
   },
   "texts.feature": {
     "The user's wording takes its place": [
-      "daemon/tests/texts.test.ts: a text is Shore's wording until config points it at a file, which is read once, without one newline at its end, or switches it off"
+      "daemon/tests/texts.test.ts: a text is Shore's wording until config points it at a file, which is read once, without one newline at its end, or switches it off",
+      "daemon/tests/text_markers.test.ts: with every text Shore writes pointed at a marker, replies and a reminder's wake hold nothing of Shore's but the markers, and each text is given the values the list names"
     ],
     "A text that is switched off is left out": [
       "daemon/tests/texts.test.ts: a text is given its values, a value left unset reads as empty, and a text that comes out blank is left out, or refused where Shore needs it",
-      "daemon/tests/texts.test.ts: a text is Shore's wording until config points it at a file, which is read once, without one newline at its end, or switches it off"
+      "daemon/tests/texts.test.ts: a text is Shore's wording until config points it at a file, which is read once, without one newline at its end, or switches it off",
+      "daemon/tests/context.test.ts: neither is sent when the list leaves it out, nor when its text is switched off"
     ],
     "Each character can have wording of its own": [
       "daemon/tests/runtime.test.ts: gives what it reads from history each character's own texts while it runs, and Shore's once it stops"
@@ -574,14 +613,17 @@
       "daemon/tests/texts.test.ts: a tool's text and each of its parameters' texts are named after the tool and the parameter"
     ],
     "The list of texts": [
-      "daemon/tests/cli_config.test.ts: lists every text with whose wording is in use and where it goes"
+      "daemon/tests/cli_config.test.ts: lists every text with whose wording is in use and where it goes",
+      "daemon/tests/texts.test.ts: the list names every text with whose wording is in use, a file of the user's that can't be read with why, and the CLI's own texts"
     ],
     "One text": [
       "daemon/tests/cli_config.test.ts: with a name shows the wording in use, the values it is given, and Shore's beside yours"
     ],
     "An update that reworded a text": [
       "daemon/tests/cli_config.test.ts: marks a text an update reworded or added, shows the wording before, and marks them seen with --seen",
-      "daemon/tests/texts.test.ts: Shore keeps the wording it first runs with, keeps it until the user marks the list seen, and then keeps the wording it has now"
+      "daemon/tests/texts.test.ts: Shore keeps the wording it first runs with, keeps it until the user marks the list seen, and then keeps the wording it has now",
+      "daemon/tests/text_markers.test.ts: a runtime keeps the wording it first runs with, the list shows Shore's texts an update reworded until they are marked seen, and marking them seen answers with the list as it is now",
+      "daemon/tests/texts.test.ts: a text of Shore's whose wording changed since it was last marked seen says so with the wording before, a new one says it is new, and one the user replaced or switched off says nothing"
     ]
   }
 }

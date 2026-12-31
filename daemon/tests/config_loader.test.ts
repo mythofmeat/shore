@@ -98,6 +98,23 @@ describe("the files a config is read from", () => {
     ]);
   });
 
+  test("of two files that set the same thing the later wins: an included file over config.toml, conf.d over an included file, and a character's own config over them all", async () => {
+    const model = (name: string) => `[chat]\nmodel = "anthropic:${name}"\n`;
+    const files = {
+      "config.toml": `include = ["extra.toml"]\n${model("main")}`,
+      "extra.toml": model("included"),
+      "conf.d/10-models.toml": model("conf.d"),
+      "conf.d/20-models.toml": model("later in conf.d"),
+      "characters/ada/config.toml": model("ada's own"),
+    };
+    const used: (string | undefined)[] = [];
+    for (const count of [1, 2, 3, 4, 5]) {
+      const root = await configDir({ "characters/ada/workspace/SOUL.md": "Ada", ...Object.fromEntries(Object.entries(files).slice(0, count)) });
+      used.push((loadCharacterConfig(load(root), "ada", () => {}) ?? load(root)).app.chat.model);
+    }
+    expect(used).toEqual(["main", "included", "conf.d", "later in conf.d", "ada's own"].map((name) => `anthropic:${name}`));
+  });
+
   test("a config named by its path makes its own folder the config folder, and without one config.toml is read from the config folder", async () => {
     const root = await configDir({ "config.toml": '[chat]\ndisplay_name = "Mara"\n' });
     const named = loadConfig(join(root, "config.toml"), { env: { SHORE_CONFIG_DIR: join(root, "elsewhere") }, onWarn: () => {} });

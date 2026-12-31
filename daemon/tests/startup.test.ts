@@ -46,7 +46,9 @@ test("with no config path given, the daemon reads config.toml in its config dire
   await writeFile(path, "");
   expect(resolveStartup({}, env).configPath).toBe(path);
   await writeFile(path, "[chat\n");
-  expect((failure(() => resolveStartup({}, env)) as Error).message).toStartWith(`Failed to load Shore config from ${path}: `);
+  const { message } = failure(() => resolveStartup({}, env)) as Error;
+  expect(message).toStartWith(`Failed to load Shore config from ${path}: `);
+  expect(message).toContain("Expected ']' to close a table header");
 });
 
 test("with no config file yet, the daemon is asked to write one in its config directory", async () => {

@@ -4,10 +4,11 @@ import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises
 import { dirname, join } from "node:path";
 import { setTomlValue, TomlEditError } from "../src/config/toml_edit.ts";
 import { clearConfigKey, commitConfigEdits, config, type ConfigContext, type ConfigRuntime } from "../src/commands/config.ts";
-import { loadConfig, type LoadedConfig } from "../src/config/loader.ts";
+import { loadCharacterConfig, loadConfig, type LoadedConfig } from "../src/config/loader.ts";
 import { configSchema } from "../src/config/schema.ts";
 import { parseConfigPath } from "../src/config/surface.ts";
 import { shoreLog } from "../src/log.ts";
+import { required } from "../src/util/required.ts";
 import { setTestEnv } from "./support/env.ts";
 import { testTmp } from "./support/tmp.ts";
 
@@ -152,6 +153,22 @@ describe("config set on disk", () => {
     expect(result.file, "conf.d wins the merge, so that is the file worth editing").toBe(confd);
     expect(await readFile(confd, "utf8")).toBe("# local\n[wakes]\nenabled = true\n");
     expect(await readFile(ctx.configPath, "utf8")).toBe("[wakes]\nenabled = true\n");
+  });
+
+  test("writes to the character's own config when that sets the key as well", async () => {
+    const ctx = await world("[chat]\nmax_retries = 2\n", [["characters/ada/config.toml", "# ada's\n[chat]\nmax_retries = 3\n"]]);
+    const own = join(ctx.config.dirs.config, "characters", "ada", "config.toml");
+    const ada = { ...ctx, characterName: "ada", config: required(loadCharacterConfig(ctx.config, "ada", () => {})) };
+    expect(config(ada, { key: "chat.max_retries", value: "5" })).toMatchObject({ file: own });
+    expect(await readFile(own, "utf8")).toBe("# ada's\n[chat]\nmax_retries = 5\n");
+    expect(await readFile(ctx.configPath, "utf8")).toBe("[chat]\nmax_retries = 2\n");
+  });
+
+  test("a change to a setting of the daemon itself says that it needs a restart, and one the daemon uses at once doesn't", async () => {
+    const ctx = await world("");
+    expect(config(ctx, { key: "daemon.web.max_connections", value: "32" })).toMatchObject({ value: 32, restart_required: ["[daemon]"] });
+    expect(await readFile(ctx.configPath, "utf8")).toContain("max_connections = 32");
+    expect(config(await world(""), { key: "tools.max_result_chars", value: "20000" })).toMatchObject({ value: 20_000, restart_required: [] });
   });
 
   test("an accepted change is adopted by the running daemon, environment file included", async () => {

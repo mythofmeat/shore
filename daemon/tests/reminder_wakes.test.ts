@@ -10,7 +10,7 @@ import { shoreLog } from "../src/log.ts";
 import { NotificationService } from "../src/notifications.ts";
 import { required } from "../src/util/required.ts";
 import { restoreTestEnv } from "./support/env.ts";
-import { at, T0, textOf, withCharacter } from "./support/character_world.ts";
+import { at, hold, T0, textOf, withCharacter } from "./support/character_world.ts";
 import { openLedger } from "./support/ledger_fixture.ts";
 import { until } from "./support/until.ts";
 
@@ -267,6 +267,32 @@ test("a wake cut off partway is carried on in its thread, after what it had done
     } finally {
       logged.mockRestore();
       notified.mockRestore();
+    }
+  });
+});
+
+test("a wake cut off by a pause has failed, isn't tried again for as long as Shore is paused, and goes through once it is resumed", async () => {
+  await withCharacter(async ({ runtime, data, script, say, ring, thread }) => {
+    const logged = spyOn(shoreLog, "error").mockImplementation(() => {});
+    try {
+      await say("hello");
+      writeReminders(data, "ada", { version: 1, next_id: 2, reminders: [once()] });
+      const held = hold();
+      Object.assign(script, { beatHeld: held, cutOff: true });
+      const rung = ring(0);
+      await held.started.promise;
+      runtime.halt.set(true);
+      await rung;
+      const [failed] = readReminders(data, "ada").reminders;
+      expect(failed?.waking).toMatchObject({ tries: 1, thread: TOLD, failed: { text: expect.any(String) as string } });
+      for (const minutes of [2, 10, 60, 600]) await ring(minutes);
+      expect([readReminders(data, "ada").reminders, script.wakes.length]).toEqual([[required(failed)], 1]);
+      runtime.halt.set(false);
+      await ring(601);
+      expect(readReminders(data, "ada").reminders).toEqual([]);
+      expect((await thread(TOLD)).at(-1)?.content).toBe("Done.");
+    } finally {
+      logged.mockRestore();
     }
   });
 });

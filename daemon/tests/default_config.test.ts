@@ -36,7 +36,9 @@ describe("loadConfig", () => {
       },
       onWarn: (...said) => { warned.push(said); },
     });
-    expect(readFileSync(configPath, "utf8")).toStartWith("# Shore configuration. Set ANTHROPIC_API_KEY in the environment or .env.\n");
+    const comments = readFileSync(configPath, "utf8").split("\n\n")[0];
+    expect(comments).toStartWith("# Shore configuration. Set ANTHROPIC_API_KEY in the environment or .env.\n");
+    for (const listing of ["`shore config --all` lists every optional setting", "`shore config keys` the type each one takes"]) expect(comments).toContain(listing);
     expect(loaded.app.chat.model).toBe("anthropic:claude-opus-4-8");
     expect(loaded.app.tools.enabled).toEqual(["bash", "read"]);
     expect(warned).toEqual([]);

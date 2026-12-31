@@ -515,11 +515,12 @@ describe("reloading the config", () => {
   test("is refused for a config or character overlay that doesn't load, a prompt refresh with no character, and a refresh that fails", async () => {
     const broken = await reloadable("ada");
     await writeFile(broken.ctx.configPath, "[chat\n");
-    expect(await outcomeOf(configReload(broken.ctx, {}))).toThrow("Config error: ");
+    expect(await outcomeOf(configReload(broken.ctx, {}))).toThrow("Config error: failed to parse config.toml: TOML Parse error: Expected ']' to close a table header");
 
     const overlay = await reloadable("ada");
-    await writeFile(join(overlay.root, "config", "characters", "ada", "config.toml"), "[chat\n");
-    expect(await outcomeOf(configReload(overlay.ctx, {}))).toThrow("Config error in character overlay 'ada': ");
+    const own = join(overlay.root, "config", "characters", "ada", "config.toml");
+    await writeFile(own, "[chat\n");
+    expect(await outcomeOf(configReload(overlay.ctx, {}))).toThrow(`Config error in character overlay 'ada': failed to parse include file ${own}: TOML Parse error: Expected ']' to close a table header`);
 
     const nobody = await reloadable(undefined);
     expect(await outcomeOf(configReload(nobody.ctx, { apply: true, refresh_prompts: true }))).toThrow("Refreshing prompts requires a character context");

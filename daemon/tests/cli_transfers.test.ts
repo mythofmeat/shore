@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { closeSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { closeSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { uploaded } from "../src/cli/archives.ts";
@@ -187,6 +187,19 @@ describe("shore export and import", () => {
     expect(JSON.parse(json.stdout)).toEqual({ characters: ["ada"], archive: folder, bytes: laterDelta().length, files: 2, files_sent: 1, blocks: 1, blocks_sent: 0 });
     expect(sent(later)[2]).toEqual(["export_backup", { include_secrets: true }]);
     expect(later.uploads).toHaveLength(2);
+  });
+
+  test("a backup with no folder named goes into shore-backup, made where the command is run", async () => {
+    const dir = realpathSync(home());
+    const back = process.cwd();
+    process.chdir(dir);
+    try {
+      expect(await firstBackup().run(["export", "--all"])).toMatchObject({ code: 0, stdout: expect.stringContaining(`Backed up ada and global configuration to ${join(dir, "shore-backup")}\n`) as string });
+    } finally {
+      process.chdir(back);
+    }
+    expect(readdirSync(dir)).toEqual(["shore-backup"]);
+    expect(readFileSync(join(dir, "shore-backup", "workspace/ada/notes.md"), "utf8")).toBe("one\n");
   });
 
   test("on a terminal a transfer says what it is doing and how far it has got", async () => {

@@ -469,6 +469,22 @@ describe("what a client gets", () => {
     expect(engine.messages().map((message) => [message.role, message.origin ?? null, message.role === "assistant" ? message.content : null])).toEqual([["user", "autonomous", null], ["assistant", null, "The sky is clear."]]);
   });
 
+  test("a reply that fails notifies the user when either of the two events it counts as is chosen, and also when none is", async () => {
+    const place = await layout("", ["ada", "bea", "cy"]);
+    const notified = await notifying(place);
+    await writeFile(place.configPath, (await readFile(place.configPath, "utf8")).replace(/^events = .*\n/mu, ""));
+    for (const [name, event] of [["ada", "message_complete"], ["bea", "error"]] as const) await writeFile(join(place.root, "config", "characters", name, "config.toml"), `[notifications]\nevents = ["${event}"]\n`);
+    const daemon = await start(place, [], { anthropic: { ...scriptedProvider(""), stream: () => { throw refusal(); } } });
+    for (const name of ["ada", "bea", "cy"]) {
+      const client = await Client.open(daemon, name, ["request-lifecycle"]);
+      await client.awaitFrame("history");
+      await finishTurn(client, "hi");
+      client.close();
+    }
+    await daemon.shutdown();
+    expect(await notified()).toEqual(["ada", "bea", "cy"].map((name) => `main · ${name}: Response failed: HTTP 400: the model went away`));
+  });
+
   test("a wake that fails notifies the user of why, under the name of its thread, only the first time it is tried", async () => {
     const place = await layout();
     const notified = await notifying(place, "\n[wakes]\nenabled = true\n");
@@ -545,6 +561,24 @@ describe("what a client gets", () => {
       expect((await runCommand(later, "error_log", {}))["data"]).toEqual(nothing);
     } finally {
       later.close();
+    }
+  });
+
+  test("status says which model answers for the character, how many turns and tokens its conversation holds, what they used, and at which hour the user wrote", async () => {
+    const daemon = await start(await layout(MODEL_CONFIG), [], { anthropic: scriptedProvider("hello back") });
+    const client = await Client.open(daemon, "ada", ["request-lifecycle"]);
+    try {
+      await client.awaitFrame("history");
+      const hours = [new Date().getHours()];
+      for (const text of ["hi", "and again"]) await finishTurn(client, text);
+      hours.push(new Date().getHours());
+      const data = (await runCommand(client, "status", {}))["data"] as { context_tokens: number; activity: { hour_histogram: number[] } };
+      expect(data).toMatchObject({ character: "ada", active_model: "anthropic:claude-opus-4-8", turn_count: 2, tokens: { input: 8, output: 4, cache_read: 0, cache_write: 0 } });
+      expect(data.context_tokens).toBeGreaterThan(0);
+      const wrote = data.activity.hour_histogram.flatMap((share, hour) => share > 0 ? [hour] : []);
+      expect([wrote.length > 0, wrote.every((hour) => hours.includes(hour))]).toEqual([true, true]);
+    } finally {
+      client.close();
     }
   });
 
@@ -732,6 +766,23 @@ describe("hot reload", () => {
       await finishTurn(client, "and now?");
       expect(systems.map((system) => /House, (first|second)/.exec(system)?.[1])).toEqual(["first", "first", "second"]);
       expect(await reload({})).toMatchObject({ changed_prompt_files: [] });
+    } finally {
+      client.close();
+    }
+  });
+
+  test("a client showing a thread is sent it again once a changed config is taken up, with the model that counts now", async () => {
+    const place = await layout(MODEL_CONFIG);
+    const daemon = await start(place);
+    const client = await Client.open(daemon, "ada");
+    try {
+      expect(await client.awaitFrame("history")).toMatchObject({ config: { active_model: "anthropic:claude-opus-4-8" } });
+      await runCommand(client, "create_thread", { name: "garden" });
+      await runCommand(client, "switch_thread", { name: "garden" });
+      client.frames.length = 0;
+      await writeFile(place.configPath, MODEL_CONFIG.replace("claude-opus-4-8", "claude-sonnet-4-6"));
+      const shown = () => client.frames.filter((frame) => frame["type"] === "history").map((frame) => [frame["selected_thread"], (frame["config"] as { active_model: string }).active_model]);
+      await until(() => shown().some(([thread, model]) => thread === "garden" && model === "anthropic:claude-sonnet-4-6"), "the thread being sent again with the new model");
     } finally {
       client.close();
     }
@@ -1765,7 +1816,7 @@ describe("stopping everything", () => {
 
   test("cuts off a reply mid-stream and tells every client, then no message or command reaches a model, through a restart, until it is resumed", async () => {
     const calls: (AbortSignal | undefined)[] = [];
-    const place = await layout(MODEL_CONFIG);
+    const place = await layout(MODEL_CONFIG.replace("[providers.anthropic]\n", '[providers.anthropic]\nbase_url = "http://127.0.0.1:1"\n'));
     const first = await start(place, [], { anthropic: cutOffFirst(calls) });
     const writer = await Client.open(first, "ada", ["request-lifecycle"]);
     const elsewhere = await Client.open(first, null);
@@ -1792,6 +1843,8 @@ describe("stopping everything", () => {
       expect(await writer.awaitFrame("request_finished")).toMatchObject({ rid: "again", outcome: "failed" });
       expect(await answer(writer, "keepalive_ping_now", {})).toMatchObject({ type: "error", message: HALTED_MESSAGE });
       expect(await answer(writer, "compact", { keep_turns: 0 })).toMatchObject({ type: "error", message: HALTED_MESSAGE });
+      expect(await answer(writer, "run_tool", { tool: "read", input: { file_path: "SOUL.md" } })).toMatchObject({ type: "error", message: HALTED_MESSAGE });
+      expect(await answer(writer, "test_credential", { provider: "anthropic", credential: "default" })).toMatchObject({ type: "error", message: HALTED_MESSAGE });
       expect(await answer(writer, "compact", { dry_run: true })).not.toMatchObject({ message: HALTED_MESSAGE });
       expect(await answer(writer, "finish_sign_in", { provider: "claude_agent", credential: "ren", code: "code#state" })).toMatchObject({ type: "error", code: "not_found" });
       expect(await answer(writer, "status", {})).toMatchObject({ data: { halted_since: since } });

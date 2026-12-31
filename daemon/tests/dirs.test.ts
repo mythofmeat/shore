@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { isFile, resolveShoreDirs, rustJoin, workspaceRoot } from "../src/config/dirs.ts";
@@ -9,6 +10,12 @@ describe("Shore's folders", () => {
   test("are under $HOME when it is set and not empty, and else under the home the system knows", () => {
     const configOf = (env: Record<string, string>) => resolveShoreDirs(env, () => "/home/known").config;
     expect([configOf({ HOME: "/home/env" }), configOf({ HOME: "" }), configOf({})]).toEqual(["/home/env/.config/shore", "/home/known/.config/shore", "/home/known/.config/shore"]);
+  });
+
+  test("are the user's standard ones when the environment names none, with the runtime files among the system's temporary ones", () => {
+    expect(resolveShoreDirs({ HOME: "/home/ren" })).toEqual({
+      config: "/home/ren/.config/shore", data: "/home/ren/.local/share/shore", cache: "/home/ren/.cache/shore", runtime: join(tmpdir(), "shore"),
+    });
   });
 
   test("can't be found for a user with no home, and saying so names what to set", () => {
