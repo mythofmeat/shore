@@ -105,6 +105,10 @@ test("an archived thread opens to read, with one bar that unarchives it, and a m
     true,
   ]);
   const labels = (await view.menu()).map(([label, disabled, danger]) => [label, disabled, danger]);
+  revision += 1;
+  await acting(() => { app.socket().receive({ type: "history", messages: [{ msg_id: "m_1", role: "user", content: "Hello", images: [], content_blocks: [], timestamp: "2026-11-12T10:00:00.000Z" }, { msg_id: "m_2", role: "assistant", content: "Hi", images: [], content_blocks: [{ type: "text", text: "Hi" }], timestamp: "2026-11-12T10:00:00.000Z" }], config: {}, revision, selected_character: "ada", selected_thread: "story" }); });
+  await settle();
+  expect([...view.host.querySelectorAll("article.message")].map((row) => [...row.querySelectorAll("button")].map((each) => each.getAttribute("aria-label"))), "what was said can be copied and a reply marked, and no more").toEqual([["Copy"], ["Copy", "Like", "Dislike"]]);
   expect(labels, "nothing that changes what was said, or files it").toEqual([["Images…", false, false], ["Edit thread…", false, false], ["Fork…", false, false], ["Unarchive", false, false]]);
   const since = app.socket().sent.length;
   await click(button(view.host, "Unarchive"));
@@ -161,6 +165,13 @@ test("Pin in the thread menu pins the open thread, and Unpin unpins it", async (
 test("the topbar names the project of a thread in one and the folder that is in, and nothing for a thread in none", async () => {
   const view = await chat(await chrome({ thread: "side", threads: [HOME, { ...SIDE, project: "garden" }], projects: [{ id: "garden", name: "Garden", folder: "outside", files: [], created_at: "2026-11-01T00:00:00Z", created_by: "user", history: [] }] }));
   expect([...view.host.querySelectorAll(".topbar-title > *")].map((each) => each.textContent)).toEqual(["ada/outside/Garden", "/", "By the lamp"]);
+  const { THREAD_DIALOG_EVENT } = await import("../../src/browser/app/intents.ts");
+  const wanted: unknown[] = [];
+  const heard = (event: Event) => { wanted.push((event as CustomEvent<unknown>).detail); };
+  addEventListener(THREAD_DIALOG_EVENT, heard);
+  app.restores.push(() => { removeEventListener(THREAD_DIALOG_EVENT, heard); });
+  await click(view.host.querySelector(".topbar-thread"));
+  expect(wanted, "the thread's name leads to its dialog").toEqual([{ kind: "edit", threads: ["side"] }]);
   await view.rerender(await chrome({ thread: "side" }));
   expect([...view.host.querySelectorAll(".topbar-title > *")].map((each) => each.textContent)).toEqual(["ada", "/", "By the lamp"]);
 });

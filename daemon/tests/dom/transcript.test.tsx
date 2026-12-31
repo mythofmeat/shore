@@ -103,6 +103,9 @@ test("a message stands in the thread from the moment it is sent, under the day i
   expect(texts(), "the same words said before are not it").toEqual([["Again", null], ["Again", "true"]]);
   const row = view.host.querySelector("article.message.user[aria-busy]");
   expect([row?.querySelector(".responding") === null, present(row?.querySelector("time")), [...view.host.querySelectorAll(".divider")].at(-1)?.textContent, view.host.querySelectorAll(".typing").length]).toEqual([true, true, "Today", 0]);
+  await acting(() => { app.state().display.change("timestamps", "off"); });
+  expect(present(view.host.querySelector("article.message.user[aria-busy] time")), "it says no time either once times are turned off").toBe(false);
+  await acting(() => { app.state().display.change("timestamps", "on"); });
   await acting(() => { sending("s_1", "Again"); });
   expect([texts().length, view.host.querySelectorAll(".typing").length], "and once it has gone, the reply is waited for under it").toEqual([2, 1]);
   const saved = message("m_3", "user", { content: "Again", content_blocks: [{ type: "text", text: "Again" }], timestamp: new Date().toISOString() });
@@ -489,12 +492,15 @@ test("a reply keeps its row from the first dots to the saved message, with what 
   expect(chip()?.getAttribute("aria-expanded"), "and folds once the answer starts").toBe("false");
   await click(chip());
   const words = row()?.querySelector(".message-body > .prose p");
+  await acting(() => { app.state().display.change("metadata", "on"); });
+  app.restores.push(() => { app.state().display.change("metadata", "off"); });
   await frame({ type: "stream_end", metadata: META, rid, content: "Because.", is_final: true, msg_id: "m_2" });
   await history([message("m_1", "user"), message("m_2", "assistant", { content: "Because.", content_blocks: [{ type: "thinking", thinking: "Weighing it." }, { type: "text", text: "Because." }] })]);
   await frame({ type: "request_finished", rid, outcome: "completed" });
   await settle(20);
   expect([row() === first, row()?.getAttribute("data-msg-id"), row()?.classList.contains("streaming"), chip()?.getAttribute("aria-expanded")]).toEqual([true, "m_2", false, "true"]);
   expect(row()?.querySelector(".message-body > .prose p") === words, "so text selected in it stays selected").toBe(true);
+  expect(row()?.querySelector(".message-metadata")?.textContent, "the numbers it came with are still there for whoever shows them").toBe("opus · in: 1 · out: 2 · cache: 0 read / 0 write · 10 ms · first token: 5 ms");
 });
 
 test("an archived segment is shown read-only under a banner, with the way to the segments before and after it", async () => {

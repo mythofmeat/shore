@@ -136,6 +136,9 @@ test("on a phone a row's actions are in its menu, where Delete is marked as dang
   expect(width(await row(asked(), false, { mobile: true }))).toBe("32px");
   await click(phone.querySelector(".message-menu button"));
   expect([...phone.querySelectorAll("[role=menuitem]")].map((item) => [item.textContent, item.className])).toEqual([["Copy", ""], ["Edit", ""], ["Delete", "danger"]]);
+  const kept = await row(reply(), true, { mobile: true, readOnly: true });
+  await click(kept.querySelector(".message-menu button"));
+  expect([...kept.querySelectorAll("[role=menuitem]")].map((item) => item.textContent), "where the thread can only be read").toEqual(["Copy"]);
 });
 
 test("Delete asks before it removes a message, and Copy puts the message's words on the clipboard", async () => {
@@ -151,6 +154,12 @@ test("Delete asks before it removes a message, and Copy puts the message's words
     expect(shown.querySelector(".confirm-bar")?.textContent).toBe("Delete this message?CancelPurge…Delete");
     await click([...shown.querySelectorAll(".confirm-bar button")].find((each) => each.textContent === "Cancel"));
     expect(shown.querySelector(".confirm-bar") === null).toBe(true);
+    const { toasts } = await import("../../src/browser/ui/toast.tsx");
+    const told = spyOn(toasts, "show");
+    app.restores.push(() => { told.mockRestore(); });
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: () => Promise.reject(new Error("not allowed")) } });
+    await click(shown.querySelector("button[aria-label=Copy]"));
+    expect(told.mock.calls).toEqual([["not allowed", "error"]]);
   } finally {
     if (original === undefined) Reflect.deleteProperty(navigator, "clipboard"); else Object.defineProperty(navigator, "clipboard", original);
   }
@@ -483,7 +492,7 @@ test("the list of responses loads under a spinner, shows another when picked, an
 
 test("a reply that failed partway says so, with why, and the list of responses tags each one that failed", async () => {
   const failed = await row(message({ role: "assistant", content: "Half of", content_blocks: [{ type: "text", text: "Half of" }], failed: "agy went silent" }), true);
-  expect(failed.querySelector(".reply-failed")?.textContent).toBe("Response failed partway through: agy went silent");
+  expect([failed.querySelector(".prose")?.textContent, failed.querySelector(".reply-failed")?.textContent]).toEqual(["Half of", "Response failed partway through: agy went silent"]);
   expect((await row(message({ role: "assistant", content: "Whole." }), true)).querySelector(".reply-failed") === null).toBe(true);
 
   const held = hold(["list_alternatives"]);
@@ -728,6 +737,9 @@ describe("in a thread a reminder opened", () => {
     const linkClick = new MouseEvent("click", { bubbles: true, cancelable: true });
     await acting(() => { button(card, "Garden talk").dispatchEvent(linkClick); });
     expect([linkClick.defaultPrevented, app.sent(since).filter((request) => request["name"] === "switch_thread").map((request) => request["args"])]).toEqual([true, [{ name: "garden", resync: true }]]);
+    const { focusDone, pendingFocus } = await import("../../src/browser/chat/focus.ts");
+    expect(pendingFocus("garden"), "at what the user had said there by the time it was set").toEqual({ thread: "garden", askedAt: SET });
+    focusDone();
   });
 
   test("only the user's side of the opening is a card, and only in the thread the reminder opened", async () => {

@@ -29,8 +29,8 @@ describe("the appearance page", () => {
       ["Notifications", undefined],
     ]);
     const themes = [...view.host.querySelectorAll("[aria-label=Theme] [role=radio]")];
-    expect(themes.map((item) => [item.textContent?.startsWith(item.querySelector(".theme-name")?.textContent ?? "x"), item.getAttribute("aria-checked"), item.className, item.querySelector(".theme-swatch")?.getAttribute("data-theme")])).toEqual([
-      [true, "true", "theme-card on", "default"], [true, "false", "theme-card ", "light"], [true, "false", "theme-card ", "fog"],
+    expect(themes.map((item) => [item.querySelector(".theme-name")?.textContent, item.getAttribute("aria-checked"), item.className, item.querySelector(".theme-swatch")?.getAttribute("data-theme")])).toEqual([
+      ["Shore", "true", "theme-card on", "default"], ["Light", "false", "theme-card ", "light"], ["Sodium fog", "false", "theme-card ", "fog"],
     ]);
     await click(themes[2]);
     expect([state.themes.getSnapshot(), themes[2]?.getAttribute("aria-checked"), themes[2]?.className]).toEqual(["fog", "true", "theme-card on"]);

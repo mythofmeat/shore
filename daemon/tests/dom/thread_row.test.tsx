@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, jest, test } from "bun:test";
 import type { ComponentProps } from "react";
 
 import type { ThreadView } from "../../src/protocol/operations.ts";
@@ -97,6 +97,22 @@ test("a row opens its thread on a click, Enter or Space, once the daemon is read
   expect([waiting.item()?.getAttribute("tabindex"), waiting.item()?.getAttribute("aria-disabled")]).toEqual(["-1", "true"]);
   await click(waiting.item());
   expect(waiting.selected).toEqual([]);
+});
+
+test("a finger held on a row opens its menu, and lifting it doesn't open the thread as well", async () => {
+  const held = await row();
+  jest.useFakeTimers();
+  try {
+    await acting(() => { held.item()?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "touch", clientX: 5, clientY: 6 })); });
+    await acting(() => { jest.advanceTimersByTime(500); });
+    expect(present(document.body.querySelector("[role=menu]"))).toBe(true);
+    await click(held.item());
+    expect(held.selected).toEqual([]);
+    await click(held.item());
+    expect(held.selected, "the next tap is one again").toHaveLength(1);
+  } finally {
+    jest.useRealTimers();
+  }
 });
 
 test("a row's options button opens its menu: edit, fork, pin, move, hide and archive, home too, and an archived thread only edited, forked or unarchived", async () => {

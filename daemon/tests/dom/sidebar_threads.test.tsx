@@ -416,6 +416,21 @@ test("a project's arrow folds its threads away even while one of them is open, w
   expect([again.names().length, JSON.parse(kept.getItem("shore.projects.collapsed") ?? "null")]).toEqual([4, {}]);
 });
 
+test("by project, the left arrow goes from a thread to its project and then folds it, and the right arrow unfolds it", async () => {
+  const { collapsedProjects } = app.state();
+  app.restores.push(() => { collapsedProjects.set("ada", "stories", false); });
+  const view = await byProject({ threads: [HOME, thread("lighthouse", { project: "stories" })], projects: [project("stories", "Stories")] });
+  const press = async (key: string) => { await acting(() => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })); }); };
+  const at = () => [document.activeElement === view.projectRow("Stories"), present(view.named("lighthouse"))];
+  await acting(() => { view.named("lighthouse")?.querySelector<HTMLElement>(".sidebar-item")?.focus(); });
+  await press("ArrowLeft");
+  expect(at()).toEqual([true, true]);
+  await press("ArrowLeft");
+  expect(at()).toEqual([true, false]);
+  await press("ArrowRight");
+  expect(at()).toEqual([true, true]);
+});
+
 test("by project, a project's row opens its page, and is the place shown there and on the new-thread page for it", async () => {
   const { navigate } = await import("../../src/browser/app/route.ts");
   const view = await byProject({ threads: [HOME, thread("lighthouse", { project: "stories" }), thread("keeper", { project: "stories" }), thread("a", { project: "tales" }), thread("b", { project: "tales" })], projects: [project("stories", "Stories"), project("tales", "Tales")] });

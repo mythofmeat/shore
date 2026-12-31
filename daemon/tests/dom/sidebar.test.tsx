@@ -178,7 +178,9 @@ test("another character's unread replies show in the switcher and as a dot on it
     { character: "dee", threads: [thread("main", { unread: 1 })] },
   ];
   const dot = (view: Awaited<ReturnType<typeof sideBar>>) => view.header()?.querySelector(".sidebar-character-chevron .sr-only")?.textContent ?? null;
+  const dotted = (view: Awaited<ReturnType<typeof sideBar>>) => view.header()?.querySelectorAll(".sidebar-character-chevron .unread-dot").length;
   const view = await sideBar({ characters: [{ name: "ada" }, { name: "bo" }, { name: "cy" }, { name: "dee" }], threads: [thread("story", { unread: 5 })], allThreads });
+  expect(dotted(view)).toBe(1);
   expect([dot(view), (await view.shown()).slice(0, 4)]).toEqual(["(unread messages from other characters)", [["ada", null, "true", false], ["bo", "3 unread", null, false], ["cy", null, null, false], ["dee", "1 unread", null, false]]]);
   await view.unmount();
   await acting(() => { pinnedCharacters.toggle("ada"); pinnedCharacters.toggle("cy"); });
@@ -190,7 +192,7 @@ test("another character's unread replies show in the switcher and as a dot on it
   expect(dot(one), "one unread message is enough").toBe("(unread messages from other characters)");
   await one.unmount();
   const quiet = await sideBar({ allThreads: [{ character: "bo", threads: [thread("main")] }] });
-  expect(dot(quiet)).toBeNull();
+  expect([dot(quiet), dotted(quiet)]).toEqual([null, 0]);
 });
 
 test("the header starts a thread with its +, collapses the sidebar or closes the drawer, and its menu opens every character or makes a new one, none of it working while the daemon is away", async () => {

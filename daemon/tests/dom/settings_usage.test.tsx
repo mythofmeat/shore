@@ -269,7 +269,7 @@ describe("the usage page", () => {
 
     const { saved } = wakes({ seven_day: { limit_action: "warn", limit_fraction: 0.5 } });
     const warned = await page();
-    expect([offered(weekly(warned)).slice(0, 2), pausedAt(warned.host)[1]?.[1], heldBack(warned)[1]]).toEqual([["Never", "100% of the weekly limit"], "Never", ["Weekly limit", "budget-track over_limit", null]]);
+    expect([offered(weekly(warned)).slice(0, 2), pausedAt(warned.host)[1], heldBack(warned)[1]]).toEqual([["Never", "100% of the weekly limit"], ["Pause wakes: weekly limit", "Never", false], ["Weekly limit", "budget-track over_limit", null]]);
     await type(weekly(warned), "0.8");
     await settle();
     expect([saved().length, offered(weekly(warned))[0], pausedAt(warned.host)[1]?.[1]]).toEqual([2, "100% of the weekly limit", "80% of the weekly limit"]);

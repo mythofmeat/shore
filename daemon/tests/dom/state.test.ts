@@ -416,15 +416,19 @@ describe("settings the daemon keeps", () => {
     expect(keptSettings.lists, "replies arriving don't ask again").toBe(1);
   });
 
-  test("coming back to the page picks up what another device changed, but keeps this browser's own notification choice", async () => {
+  test("coming back to the page picks up what another device changed, but keeps this browser's own choices", async () => {
     const state = await load();
     await connected(state);
+    const { writeStored } = await import("../../src/browser/stored.ts");
+    const here = { [state.SIDEBAR_KEY]: "false", "shore.sidebar-width": "320", "shore.settings-page": "usage" };
+    for (const [key, value] of Object.entries(here)) writeStored(key, value);
     state.notifier.disable();
     await Bun.sleep(5);
-    Object.assign(keptSettings.values, { "shore.theme": "fog", "shore.notify": "true" });
+    Object.assign(keptSettings.values, { "shore.theme": "fog", "shore.notify": "true", [state.SIDEBAR_KEY]: "true", "shore.sidebar-width": "400", "shore.settings-page": "models" });
     dispatchEvent(new Event("focus"));
     await Bun.sleep(5);
     expect([keptSettings.lists, state.themes.getSnapshot(), state.notifier.getSnapshot().enabled]).toEqual([2, "fog", false]);
+    expect(Object.fromEntries(Object.keys(here).map((key) => [key, localStorage.getItem(key)]))).toEqual(here);
     state.workspace.connection.stop();
     dispatchEvent(new Event("focus"));
     await Bun.sleep(5);

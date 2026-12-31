@@ -267,3 +267,23 @@ test("saving an edited thread sends each change: a cleared name, and going back 
   await view.unmount();
   await quiet();
 });
+
+test("an effort changed on its own is saved with the thread, with the model it had", async () => {
+  const settings = { model: "anthropic:opus", provider: "anthropic", model_id: "opus", effective_sampler: { reasoning_effort: "high" }, saved_global: {}, saved_character: {}, scopes: {}, setting_schema: [{ key: "reasoning_effort", kind: "string", applicability: "honored", suggestions: ["low", "high"], allow_custom: false }] };
+  app.answer((request) => request["name"] === "model_settings" ? settings : String(request["name"]).startsWith("thread_") ? LISTING : undefined);
+  const { ThreadDialogs } = await import("../../src/browser/chat/thread_dialogs.tsx");
+  const { chromeOf } = await import("../../src/browser/chrome.ts");
+  const kept: ThreadView = { ...SIDE, id: "kept", label: "Lighthouse", chat_model: "anthropic:opus", reasoning_effort: "high" };
+  const view = await mount(<ThreadDialogs state={{ ...chromeOf(undefined, app.state().workspace.getSnapshot()), threads: [HOME, kept] }} request={{ kind: "edit", threads: ["kept"] }} close={() => {}} />);
+  const since = app.socket().sent.length;
+  await click(document.body.querySelector(".thread-model"));
+  await settle();
+  await click([...document.body.querySelectorAll("[role=radio]")].find((level) => level.textContent === "low"));
+  await click(button(document.body, "Choose"));
+  await settle();
+  await click(button(document.body, "Save"));
+  await settle();
+  expect(app.sent(since).filter((request) => String(request["name"]).startsWith("thread_")).map((request) => [request["name"], request["args"]])).toEqual([["thread_model", { name: "kept", model: "anthropic:opus", include_hidden: true, effort: "low" }]]);
+  await view.unmount();
+  await quiet();
+});

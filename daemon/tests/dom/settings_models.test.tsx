@@ -98,6 +98,10 @@ describe("the models page", () => {
     expect(choices(section(view.host, "Chat")).slice(1)).toEqual([["Project Album club", "anthropic:haiku · low", "Project override (Album club)"], ["This thread", "Not set", "Inherited from project (Album club)"]]);
     await click(settingRow(view.host, "Project Album club").querySelector("button"));
     expect(document.querySelector("dialog h2")?.textContent).toBe("Model for project Album club");
+    await click(button(document.querySelector("dialog") ?? document, "Close"));
+    await click(settingRow(view.host, "This thread").querySelector("button"));
+    expect(document.querySelector("dialog h2")?.textContent).toBe("Model for this thread");
+    await click(button(document.querySelector("dialog") ?? document, "Close"));
     const { chat_model: _model, reasoning_effort: _effort, ...bare } = club;
     const unset = await page({ threads, projects: [bare] });
     expect(choices(section(unset.host, "Chat")).slice(1)).toEqual([["Project Album club", "Not set", "Uses ada’s default"], ["This thread", "Not set", "Uses ada’s default"]]);

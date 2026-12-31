@@ -411,8 +411,12 @@ test("a thread dialog asked for from elsewhere opens over the shell, and a shell
   expect(listening(added.mock.calls).filter((listener) => !listening(removed.mock.calls).includes(listener))).toEqual([]);
 });
 
-test("the sidebar's character menu, and with no characters its own button, open the new character dialog", async () => {
+test("the sidebar's character menu, and with no characters its own button, open the new character dialog, and All characters in it lists every one", async () => {
   const view = await shell();
+  await click(view.host.querySelector(".sidebar-character"));
+  await click([...document.body.querySelectorAll("[role=menu][aria-label='Characters'] [role=menuitem]")].find((item) => item.textContent === "All characters…"));
+  expect(view.dialog()).toBe("Characters");
+  await press("Escape", {}, document.body.querySelector("dialog input") ?? document.body);
   await click(view.host.querySelector(".sidebar-character"));
   await click([...document.body.querySelectorAll("[role=menu][aria-label='Characters'] [role=menuitem]")].find((item) => item.textContent === "New character…"));
   expect(view.dialog()).toBe("New character");

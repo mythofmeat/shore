@@ -733,7 +733,8 @@
     ],
     "What is said of a key": [
       "daemon/tests/dom/settings_providers.test.tsx: says what each key or login is doing, once, in the words its provider uses",
-      "daemon/tests/browser/providers.e2e.ts: a key typed into the Providers page is checked first, never shown again, and can be tested, pinned, unpinned and removed"
+      "daemon/tests/browser/providers.e2e.ts: a key typed into the Providers page is checked first, never shown again, and can be tested, pinned, unpinned and removed",
+      "daemon/tests/provider_admin.test.ts: a key's usage counts what it spent in the last thirty days"
     ],
     "A key is added": [
       "daemon/tests/browser/providers.e2e.ts: a key typed into the Providers page is checked first, never shown again, and can be tested, pinned, unpinned and removed"
@@ -753,10 +754,12 @@
       "daemon/tests/browser/providers.e2e.ts: a key typed into the Providers page is checked first, never shown again, and can be tested, pinned, unpinned and removed"
     ],
     "Only providers on Claude Code and agy have the switch": [
-      "daemon/tests/dom/settings_providers.test.tsx: the card of a provider on Claude Code or agy shows whose bash it uses and changes it there, each its own"
+      "daemon/tests/dom/settings_providers.test.tsx: the card of a provider on Claude Code or agy shows whose bash it uses and changes it there, each its own",
+      "daemon/tests/provider_admin.test.ts: a provider on Claude Code or agy says whose bash it uses and can be told to use Shore's, each on its own, and any other provider refuses the setting"
     ],
     "The switch is for one provider": [
-      "daemon/tests/dom/settings_providers.test.tsx: the card of a provider on Claude Code or agy shows whose bash it uses and changes it there, each its own"
+      "daemon/tests/dom/settings_providers.test.tsx: the card of a provider on Claude Code or agy shows whose bash it uses and changes it there, each its own",
+      "daemon/tests/provider_admin.test.ts: a provider on Claude Code or agy says whose bash it uses and can be told to use Shore's, each on its own, and any other provider refuses the setting"
     ],
     "A login is added": [
       "daemon/tests/dom/settings_providers.test.tsx: signing in a login opens Claude's page in a new tab, takes the code back, can start over after a failure, and lets go of a sign-in that is cancelled",
@@ -782,7 +785,9 @@
       "daemon/tests/dom/settings_usage.test.tsx: the share just chosen shows while it is being saved, also when an earlier one is saved first, and goes back with the reason when it can't be saved",
       "daemon/tests/dom/settings_usage.test.tsx: wakes are paused by the limits a plan has, agy's too, and without a plan there is nothing to set",
       "daemon/tests/ledger_budget.test.ts: each action stops the calls it names and nothing else",
-      "daemon/tests/browser/providers.e2e.ts: wakes paused at half of a plan's week wait and say why, and go on once they may use all of it"
+      "daemon/tests/browser/providers.e2e.ts: wakes paused at half of a plan's week wait and say why, and go on once they may use all of it",
+      "daemon/tests/wake_pause.test.ts: a lower limit that pauses wakes holds them back from there on, before the window is full",
+      "daemon/tests/wake_pause.test.ts: a full window of a Claude plan pauses the wakes that would run on it, by the model of the thread, else of its project, else of the character, until the window starts over"
     ],
     "The page shows what the config says about pausing wakes": [
       "daemon/tests/dom/settings_usage.test.tsx: what the config says of a limit is shown as it is: a share of its own among the others, never when the limit only warns, and no change from here to one that blocks every call"
@@ -792,14 +797,17 @@
     ],
     "What was spent in a period": [
       "daemon/tests/dom/settings_usage.test.tsx: spending adds up the period's cost and calls, says when the period began, and splits them as chosen",
-      "daemon/tests/dom/settings_usage.test.tsx: exports the report as CSV or TSV, and says when no export came back"
+      "daemon/tests/dom/settings_usage.test.tsx: exports the report as CSV or TSV, and says when no export came back",
+      "daemon/tests/dom/settings_usage.test.tsx: the period, the split and each filter ask again with their own arguments"
     ],
     "What is out of the ordinary is only mentioned when there is something": [
       "daemon/tests/dom/settings_usage.test.tsx: with nothing unusual there are no warnings, and the costly calls are left out when there were none"
     ],
     "The budget in the chat's top bar": [
       "daemon/tests/dom/settings_usage.test.tsx: the chat's usage chip and the budget it follows are saved in this browser",
-      "daemon/tests/dom/budget.test.tsx: with Claude plan limits the chip shows each window, the account's name, in warn mode only the windows that warn, and nothing once usage is off"
+      "daemon/tests/dom/budget.test.tsx: with Claude plan limits the chip shows each window, the account's name, in warn mode only the windows that warn, and nothing once usage is off",
+      "daemon/tests/dom/budget.test.tsx: the chip shows the budget in focus: the fullest by default or the one named, its pace when asked, a warning once one is crossed, and the cost to the cent",
+      "daemon/tests/dom/chat_topbar.test.tsx: on a phone the topbar leaves the context and usage chips out"
     ]
   },
   "replies.feature": {
@@ -809,7 +817,8 @@
     ],
     "The words of a reply come in": [
       "daemon/tests/dom/transcript.test.tsx: a reply keeps its row from the first dots to the saved message, with what was opened in it",
-      "daemon/tests/browser/chat.e2e.ts: a reply stays one row from its first frame to its saved message when the end of its stream comes late"
+      "daemon/tests/browser/chat.e2e.ts: a reply stays one row from its first frame to its saved message when the end of its stream comes late",
+      "daemon/tests/browser_workspace.test.ts: gather text and reasoning by request, in rounds that start over after a tool call"
     ],
     "The model's thinking": [
       "daemon/tests/dom/message_body.test.tsx: reasoning is folded into a chip that opens and closes, says it is thinking while the reply streams, and says so when the provider hid it"
@@ -834,7 +843,8 @@
       "daemon/tests/dom/message_body.test.tsx: a picture a tool returned is shown in the opened call, or named there when pictures are off"
     ],
     "Details of each reply are turned on": [
-      "daemon/tests/dom/message_row.test.tsx: a row says when it was sent unless timestamps are off, and with metadata on, the reply's numbers or else the model it came from"
+      "daemon/tests/dom/message_row.test.tsx: a row says when it was sent unless timestamps are off, and with metadata on, the reply's numbers or else the model it came from",
+      "daemon/tests/dom/transcript.test.tsx: a reply keeps its row from the first dots to the saved message, with what was opened in it"
     ],
     "What the model was sent with a message": [
       "daemon/tests/dom/message_row.test.tsx: what Shore put with a message for the model is shown word for word where the model reads it, with words read in its place marked so, until notes are turned off"
@@ -864,7 +874,8 @@
       "daemon/tests/dom/settings_pages.test.tsx: Pause Shore sits above Sign out, pauses Shore at once, and while paused the same place resumes it"
     ],
     "The settings open on the page last used": [
-      "daemon/tests/dom/route.test.ts: settings open on the page last used, or on models"
+      "daemon/tests/dom/route.test.ts: settings open on the page last used, or on models",
+      "daemon/tests/dom/route.test.ts: starts from the address, and follows navigation, recording each settings page and its history entry"
     ],
     "Leaving the settings": [
       "daemon/tests/dom/route.test.ts: leaving Settings goes back to the page it was opened from, or to the chat once another character is open",
@@ -881,14 +892,16 @@
       "daemon/tests/dom/theme_boot.test.ts: the page starts in the stored theme and text size"
     ],
     "Some choices are each browser's own once they are made there": [
-      "daemon/tests/dom/state.test.ts: coming back to the page picks up what another device changed, but keeps this browser's own notification choice"
+      "daemon/tests/dom/state.test.ts: coming back to the page picks up what another device changed, but keeps this browser's own choices"
     ],
     "A choice made while Shore can't be reached": [
-      "daemon/tests/browser_kept_settings.test.ts: a change the daemon hasn't taken yet survives what the daemon still says, and is sent when the daemon is back"
+      "daemon/tests/browser_kept_settings.test.ts: a change the daemon hasn't taken yet survives what the daemon still says, and is sent when the daemon is back",
+      "daemon/tests/browser_kept_settings.test.ts: nothing is asked or sent while the page isn't connected, and what changed meanwhile is sent once it is"
     ],
     "A choice the browser can't store": [
       "daemon/tests/dom/settings_pages.test.tsx: chooses the theme and text size, showing which is on, and says when a choice could not be saved",
-      "daemon/tests/dom/hooks.test.ts: a flag keeps working when storage is blocked"
+      "daemon/tests/dom/hooks.test.ts: a flag keeps working when storage is blocked",
+      "daemon/tests/browser_small_modules.test.ts: the ${name} is read from storage, applied to the page, and saved when chosen"
     ],
     "The themes and text sizes": [
       "daemon/tests/dom/settings_pages.test.tsx: chooses the theme and text size, showing which is on, and says when a choice could not be saved"
@@ -898,7 +911,12 @@
     ],
     "A part of the thread is turned off": [
       "daemon/tests/dom/settings_pages.test.tsx: switches streaming and each part of a thread's display, and shows a display setting that could not be saved",
-      "daemon/tests/browser_view_preferences.test.ts: the notes Shore put with each message for the model are a switch of the web UI's own, shown until it is turned off"
+      "daemon/tests/browser_view_preferences.test.ts: the notes Shore put with each message for the model are a switch of the web UI's own, shown until it is turned off",
+      "daemon/tests/dom/message_row.test.tsx: a row says when it was sent unless timestamps are off, and with metadata on, the reply's numbers or else the model it came from",
+      "daemon/tests/dom/message_body.test.tsx: reasoning and tool calls each go when they are turned off, a picture leaves its name, and the words stay",
+      "daemon/tests/dom/message_body.test.tsx: pictures that came with a message are shown after it by caption or file name, open full size, and leave their names when pictures are off",
+      "daemon/tests/dom/message_row.test.tsx: what Shore put with a message for the model is shown word for word where the model reads it, with words read in its place marked so, until notes are turned off",
+      "daemon/tests/dom/transcript.test.tsx: a message stands in the thread from the moment it is sent, under the day it was sent, until the saved one takes its place"
     ],
     "The model of the character, the project and the thread": [
       "daemon/tests/dom/settings_models.test.tsx: needs a character, then shows the model and effort each part uses and where that choice comes from",
@@ -906,7 +924,8 @@
       "daemon/tests/dom/settings_models.test.tsx: the default model and its effort are changed together in the picker, and the page then shows both"
     ],
     "The settings of a model are saved for one character or for all": [
-      "daemon/tests/dom/settings_models.test.tsx: model settings are saved for the character or everyone, reset, and say where a value is set"
+      "daemon/tests/dom/settings_models.test.tsx: model settings are saved for the character or everyone, reset, and say where a value is set",
+      "daemon/tests/dom/settings_models.test.tsx: settings for everyone show the shared values, and going back to the character saves for the character"
     ],
     "A system prompt is saved when the user says so": [
       "daemon/tests/dom/settings_people.test.tsx: edits the shown character's system prompt, keeping what is typed until it is saved or discarded, and takes none in while it saves"
@@ -949,21 +968,25 @@
     ],
     "The row of a pinned project or folder": [
       "daemon/tests/dom/sidebar_threads.test.tsx: a pinned project's row opens its page, says when something in it is being written, and has a menu that starts a thread in it, edits it, unpins it, moves it to a folder or archives it",
-      "daemon/tests/dom/sidebar_threads.test.tsx: a pinned folder leads the pinned projects with how many are in it, opens on the Projects page as the place shown, and has the menu it has there"
+      "daemon/tests/dom/sidebar_threads.test.tsx: a pinned folder leads the pinned projects with how many are in it, opens on the Projects page as the place shown, and has the menu it has there",
+      "daemon/tests/dom/projects_page.test.tsx: a folder's chip shows only its projects and keeps that in the address, and any name there that isn't a folder shows them all",
+      "daemon/tests/dom/projects_page.test.tsx: a folder's menu makes a project in it, renames it, or removes it and keeps its projects"
     ],
     "The age of a thread": [
       "daemon/tests/dom/row_time.test.tsx: a row's time is now, minutes, hours, days or weeks ago, then the date, with the whole date and time in its tooltip"
     ],
     "The marks on a row": [
       "daemon/tests/dom/thread_row.test.tsx: a row shows unread messages, an unsent message, and a reply or an opening under way",
-      "daemon/tests/dom/sidebar_threads.test.tsx: a thread being compacted spins as one being replied in does, and says which, with a reply named first where both are under one row"
+      "daemon/tests/dom/sidebar_threads.test.tsx: a thread being compacted spins as one being replied in does, and says which, with a reply named first where both are under one row",
+      "daemon/tests/dom/sidebar_threads.test.tsx: a thread with an unsent message in this tab shows it, unless it is the open thread, and the mark follows the draft"
     ],
     "The open thread is not unread while the user is looking at it": [
       "daemon/tests/browser_thread_order.test.ts: unread counts leave out the open thread while the window has focus, and add up every character's",
       "daemon/tests/dom/sidebar_threads.test.tsx: the open thread shows its unread count while the window is in the background"
     ],
     "A quiet wake is not listed": [
-      "daemon/tests/browser_thread_order.test.ts: a wake that wrote nothing is in neither layout until it is open or pinned"
+      "daemon/tests/browser_thread_order.test.ts: a wake that wrote nothing is in neither layout until it is open or pinned",
+      "daemon/tests/dom/pages.test.tsx: lists every wake there was newest first, with when, whether it wrote to you, its name if it has one, where, and what its reminder says, and opens one"
     ],
     "A quiet wake is listed while it is open": [
       "daemon/tests/dom/sidebar_threads.test.tsx: a quiet wake has a row only while it is open"
@@ -983,7 +1006,8 @@
       "daemon/tests/dom/sidebar_threads.test.tsx: a project's arrow folds its threads away even while one of them is open, with their marks and count on its row, and the fold is kept for that character"
     ],
     "Folding a project from the keyboard": [
-      "daemon/tests/dom/rows.test.tsx: Left folds a group or a project and Right unfolds it, and Left in a project's thread goes to the project"
+      "daemon/tests/dom/rows.test.tsx: Left folds a group or a project and Right unfolds it, and Left in a project's thread goes to the project",
+      "daemon/tests/dom/sidebar_threads.test.tsx: by project, the left arrow goes from a thread to its project and then folds it, and the right arrow unfolds it"
     ],
     "Projects with no thread to show are summed up": [
       "daemon/tests/dom/sidebar_threads.test.tsx: by project, the pinned projects lead, then the rest by last message; a project with one thread has it under it like any other, and the last row says how many have nothing to open"
@@ -994,13 +1018,16 @@
     ],
     "Changing the width": [
       "daemon/tests/dom/sidebar_width.test.tsx: dragging the edge resizes the sidebar as it moves and keeps the width where it is let go, and a double-click lets it fit the window again",
-      "daemon/tests/dom/sidebar_width.test.tsx: a stored width is read as a whole number of pixels between the narrowest and widest, and anything else lets the sidebar fit the window"
+      "daemon/tests/dom/sidebar_width.test.tsx: a stored width is read as a whole number of pixels between the narrowest and widest, and anything else lets the sidebar fit the window",
+      "daemon/tests/dom/shell.test.tsx: on a wide screen the sidebar is as wide as was chosen at its edge, kept for this browser, and the narrow screen's drawer has no edge to drag"
     ],
     "Putting the sidebar away": [
-      "daemon/tests/dom/chat_topbar.test.tsx: with the sidebar closed the topbar offers to open it, as a menu on a phone, and marks unread messages in another thread only"
+      "daemon/tests/dom/chat_topbar.test.tsx: with the sidebar closed the topbar offers to open it, as a menu on a phone, and marks unread messages in another thread only",
+      "daemon/tests/dom/shell.test.tsx: on a wide screen the sidebar shows until it is collapsed or hidden, and the choice is kept"
     ],
     "The sidebar on a phone": [
-      "daemon/tests/dom/sidebar.test.tsx: choosing a character or thread shows the chat, closes the phone drawer, and opens it only when it isn't the one shown"
+      "daemon/tests/dom/sidebar.test.tsx: choosing a character or thread shows the chat, closes the phone drawer, and opens it only when it isn't the one shown",
+      "daemon/tests/dom/shell.test.tsx: on a narrow screen the sidebar is a drawer that the scrim, Escape, another thread or a wider screen closes"
     ],
     "Another character has something new": [
       "daemon/tests/dom/sidebar.test.tsx: another character's unread replies show in the switcher and as a dot on its chevron, the open character's are left to its threads, and those of characters not pinned count on All characters"
@@ -1011,10 +1038,13 @@
     "Looking through all characters": [
       "daemon/tests/dom/character_picker.test.tsx: the picker finds a character by name, moves with the arrow keys, and opens the one picked with Enter, closing first",
       "daemon/tests/dom/character_picker.test.tsx: with nothing pinned the sidebar lists everyone as before, and the picker says so and offers them all, most recent first, with their unread",
-      "daemon/tests/dom/character_picker.test.tsx: pinning puts pinned characters at the top of the sidebar menu without hiding the rest"
+      "daemon/tests/dom/character_picker.test.tsx: pinning puts pinned characters at the top of the sidebar menu without hiding the rest",
+      "daemon/tests/dom/character_picker.test.tsx: unpinning the last pinned character, or pinning only ones that are gone, shows everyone again",
+      "daemon/tests/dom/shell.test.tsx: the sidebar's character menu, and with no characters its own button, open the new character dialog, and All characters in it lists every one"
     ],
     "Making a character": [
-      "daemon/tests/dom/sidebar_dialogs.test.tsx: a new character is created under its trimmed name and chosen, the chat comes back and the dialog closes, and a refusal stays in the dialog until the next try"
+      "daemon/tests/dom/sidebar_dialogs.test.tsx: a new character is created under its trimmed name and chosen, the chat comes back and the dialog closes, and a refusal stays in the dialog until the next try",
+      "daemon/tests/dom/shell.test.tsx: the sidebar's character menu, and with no characters its own button, open the new character dialog, and All characters in it lists every one"
     ]
   },
   "thread_menu.feature": {
@@ -1024,18 +1054,23 @@
     "Ways to open the menu of a row": [
       "daemon/tests/dom/row_menu.test.ts: opens where it was asked for, below the row when asked from the keyboard, and closes",
       "daemon/tests/dom/row_menu.test.ts: a long touch opens it where the finger is, and swallows the one click that follows",
-      "daemon/tests/dom/sidebar_threads.test.tsx: a thread's row opens it with a click, and its options with a right click"
+      "daemon/tests/dom/sidebar_threads.test.tsx: a thread's row opens it with a click, and its options with a right click",
+      "daemon/tests/dom/thread_row.test.tsx: a finger held on a row opens its menu, and lifting it doesn't open the thread as well"
     ],
     "The menu of the open thread": [
-      "daemon/tests/dom/chat_topbar.test.tsx: the thread menu pins the open thread or unpins it, edits it, moves it to a project and hides it from the sidebar, only edits an archived thread, and offers none of these for one not in the list"
+      "daemon/tests/dom/chat_topbar.test.tsx: the thread menu pins the open thread or unpins it, edits it, moves it to a project and hides it from the sidebar, only edits an archived thread, and offers none of these for one not in the list",
+      "daemon/tests/dom/chat_topbar.test.tsx: the thread menu leaves redoing a reply to the reply itself, with a reply there or not"
     ],
     "Choosing Edit thread": [
       "daemon/tests/dom/thread_dialogs.test.tsx: editing a thread starts on its name, focused, sends the new name or none when emptied, and can have the title generated instead, along with a model chosen before that",
-      "daemon/tests/dom/thread_controls.test.tsx: editing a thread opens on what the thread has, save nothing that wasn't changed, and choose its model in a picker for that thread alone"
+      "daemon/tests/dom/thread_controls.test.tsx: editing a thread opens on what the thread has, save nothing that wasn't changed, and choose its model in a picker for that thread alone",
+      "daemon/tests/dom/thread_controls.test.tsx: saving an edited thread sends each change: a cleared name, and going back to the default model",
+      "daemon/tests/dom/thread_controls.test.tsx: an effort changed on its own is saved with the thread, with the model it had"
     ],
     "What the character is told in the thread": [
       "daemon/tests/dom/thread_prompt.test.tsx: Refresh now refreshes the thread's prompt and shows it again, says why it couldn't, and waits while the thread is replying",
-      "daemon/tests/dom/thread_prompt.test.tsx: the prompt shows each part with its size, opens the ones Shore writes, marks a part changed since, gives the handover the conversation opens with, and lists the project's files as the next message sends them"
+      "daemon/tests/dom/thread_prompt.test.tsx: the prompt shows each part with its size, opens the ones Shore writes, marks a part changed since, gives the handover the conversation opens with, and lists the project's files as the next message sends them",
+      "daemon/tests/kept_prompt.test.ts: shows the prompt it really sends, marks what has changed since, and gets a new one when it is refreshed"
     ],
     "Choosing Fork": [
       "daemon/tests/browser_thread_names.test.ts: a thread's id is made from its name, and the name is kept as its label when the two differ",
@@ -1051,23 +1086,28 @@
     ],
     "A choice that asks nothing": [
       "daemon/tests/dom/actions.test.ts: hiding a thread shows the daemon's listing and says where the thread went, as does showing it again, and a failure relists with the reason",
-      "daemon/tests/dom/actions.test.ts: pinning a thread shows the daemon's listing, or relists with the reason"
+      "daemon/tests/dom/actions.test.ts: pinning a thread shows the daemon's listing, or relists with the reason",
+      "daemon/tests/dom/sidebar_threads.test.tsx: a thread's menu pins it or unpins it, hides it or, once hidden, shows it again, and asks for the edit, fork, move and archive dialogs",
+      "daemon/tests/dom/sidebar_threads.test.tsx: a hidden thread is in neither layout, unread or pinned or open though it is, and Hidden counts those there are, marks what is new in them, is the place shown for an open one and opens their page"
     ]
   },
   "thread_view.feature": {
     "A thread of a project in a folder": [
-      "daemon/tests/dom/chat_topbar.test.tsx: the topbar names the project of a thread in one and the folder that is in, and nothing for a thread in none"
+      "daemon/tests/dom/chat_topbar.test.tsx: the topbar names the project of a thread in one and the folder that is in, and nothing for a thread in none",
+      "daemon/tests/browser/projects.e2e.ts: on a phone a tap on the project's name in a thread's row opens the thread, whose top bar opens the project and the folder, and the folder can be pinned"
     ],
     "A thread that takes a while to open": [
       "daemon/tests/dom/chat_topbar.test.tsx: the topbar shows the character's own picture and the open thread's label, the thread a switch is opening, and no thread while a character opens",
-      "daemon/tests/dom/composer.test.tsx: while another character or thread is opening, the box shows its draft but can't be changed"
+      "daemon/tests/dom/composer.test.tsx: while another character or thread is opening, the box shows its draft but can't be changed",
+      "daemon/tests/browser_workspace.test.ts: opening a thread or character says where it is going until the conversation arrives"
     ],
     "No character is open": [
       "daemon/tests/dom/chat_topbar.test.tsx: with no character open the chat asks for one to be chosen, or to be made when there are none"
     ],
     "A reply comes in while the end is in view": [
       "daemon/tests/dom/transcript.test.tsx: the thread follows new messages until the user scrolls up, and Latest brings it back",
-      "daemon/tests/browser_end_follower.test.ts: it keeps to the end as the thread grows and as the room for it changes"
+      "daemon/tests/browser_end_follower.test.ts: it keeps to the end as the thread grows and as the room for it changes",
+      "daemon/tests/dom/transcript.test.tsx: a small scroll up during a reply is enough to stop following it, and a message sent from there shows"
     ],
     "A reply comes in while the user reads further up": [
       "daemon/tests/dom/transcript.test.tsx: a reply ending doesn't bring back someone who scrolled up while it was written",
@@ -1092,15 +1132,18 @@
       "daemon/tests/dom/presence.test.ts: a touch screen that shows the page needs no sign and no focus"
     ],
     "How the day is named": [
-      "daemon/tests/browser_transcript.test.ts: a day reads as today or yesterday, then by weekday within a week, and with its year only when it differs"
+      "daemon/tests/browser_transcript.test.ts: a day reads as today or yesterday, then by weekday within a week, and with its year only when it differs",
+      "daemon/tests/dom/transcript.test.tsx: a message stands in the thread from the moment it is sent, under the day it was sent, until the saved one takes its place"
     ],
     "A code block": [
       "daemon/tests/dom/markdown_deep.test.tsx: the copy button of a code block says so for a second and a half after the last copy, also without a clipboard, and says why when it can't copy",
-      "daemon/tests/browser/chat.e2e.ts: a long line in a code block wraps beside its number, and selecting the code leaves the numbers out"
+      "daemon/tests/browser/chat.e2e.ts: a long line in a code block wraps beside its number, and selecting the code leaves the numbers out",
+      "daemon/tests/dom/markdown_deep.test.tsx: copying a code block in a message leaves out the numbers before its lines"
     ],
     "The browser can't copy": [
       "daemon/tests/dom/markdown_deep.test.tsx: the copy button of a code block says so for a second and a half after the last copy, also without a clipboard, and says why when it can't copy",
-      "daemon/tests/dom/clipboard.test.ts: says how to copy by hand when the browser refuses, and still cleans up"
+      "daemon/tests/dom/clipboard.test.ts: says how to copy by hand when the browser refuses, and still cleans up",
+      "daemon/tests/dom/message_row.test.tsx: Delete asks before it removes a message, and Copy puts the message's words on the clipboard"
     ],
     "A picture from elsewhere on the web": [
       "daemon/tests/dom/markdown.test.tsx: a remote picture without words is a link named by its address, a reference link shows its words, and an escaped embed stays plain text"
@@ -1109,7 +1152,10 @@
       "daemon/tests/dom/markdown.test.tsx: a line break tag breaks the line, and any other tag is shown as written"
     ],
     "Opening an archived thread": [
-      "daemon/tests/dom/chat_topbar.test.tsx: an archived thread opens to read, with one bar that unarchives it, and a menu that unarchives it instead of offering to redo or move it"
+      "daemon/tests/dom/chat_topbar.test.tsx: an archived thread opens to read, with one bar that unarchives it, and a menu that unarchives it instead of offering to redo or move it",
+      "daemon/tests/dom/reply_marks.test.tsx: a reply's like and dislike show its mark, liking it opens a place to say why, and the reason is kept with tags",
+      "daemon/tests/dom/message_row.test.tsx: a selected message's keys copy, quote, edit, delete, like, step through its responses and open its steps",
+      "daemon/tests/dom/message_row.test.tsx: on a phone a row's actions are in its menu, where Delete is marked as dangerous, and its avatar is smaller"
     ],
     "Unarchiving the thread that is open": [
       "daemon/tests/dom/chat_topbar.test.tsx: an archived thread opens to read, with one bar that unarchives it, and a menu that unarchives it instead of offering to redo or move it",
