@@ -32,6 +32,8 @@ interface Segment {
   seen?: string;
 }
 
+const OWN_COMMIT = /^This (reverts|reapplies) ([0-9a-f]+)\.\.([0-9a-f]+)\.$/m;
+
 interface CompleteSegment {
   before: Snapshot;
   after: Snapshot;
@@ -504,13 +506,19 @@ async function moveHead(turns: WorkspaceTurns, record: CompleteSegment, from: Sn
   const trees = await workspaceGit(turns, ["rev-parse", `${current}^{tree}`, `${from.head}^{tree}`, `${to.head}^{tree}`]);
   const [currentTree, fromTree, toTree] = trees?.split("\n") ?? [];
   if (toTree === undefined) return leave("the reply's commits are gone");
-  if (currentTree !== fromTree) return leave("HEAD has moved since");
+  if (currentTree !== fromTree || await committedSince(turns, current, from.head)) return leave("HEAD has moved since");
   const dropped = await workspaceGit(turns, ["rev-list", "--count", current, "--not", to.head]);
   const unpushed = await workspaceGit(turns, ["rev-list", "--count", current, "--not", to.head, "--remotes"]);
   const droppable = (options.dropPushed === true && current === from.head) || (dropped !== undefined && dropped === unpushed);
   const target = droppable ? to.head : await headCommit(turns, record, current, toTree, direction);
   if (target === undefined) return leave("git commit-tree failed");
   if ((await workspaceGit(turns, ["reset", "--quiet", target])) === undefined) leave("git reset failed");
+}
+
+async function committedSince(turns: WorkspaceTurns, current: string, head: string): Promise<boolean> {
+  if (current === head || (await workspaceGit(turns, ["merge-base", "--is-ancestor", head, current])) === undefined) return false;
+  const [, verb, before, after] = OWN_COMMIT.exec((await workspaceGit(turns, ["log", "-1", "--format=%b", current])) ?? "") ?? [];
+  return (verb === "reverts" ? before : after) !== head;
 }
 
 async function headCommit(turns: WorkspaceTurns, record: CompleteSegment, parent: string, tree: string, direction: Direction): Promise<string | undefined> {

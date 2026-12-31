@@ -442,6 +442,53 @@ describe("workspace turns", () => {
     expect(await gitHead(turns.workspace)).toBe(later);
   });
 
+  test("a commit made since that changes no file keeps HEAD where it is too, and so does one made after an undo", async () => {
+    const { turns, start } = await startedRepo();
+    const empty = (): string => gitIn(turns, "-c", "user.name=Ada", "-c", "user.email=ada@shore.local", "commit", "--quiet", "--allow-empty", "-m", "a note");
+    await turn(turns, "mv_1", () => {
+      write(turns, "a.md", "a\n");
+      gitIn(turns, "add", "-A");
+      commit(turns, "a");
+    });
+    const made = gitIn(turns, "rev-parse", "HEAD");
+    empty();
+    const later = await gitHead(turns.workspace);
+    expect(await warningsFrom(() => undoTurns(turns, "main", ["mv_1"]))).toEqual([leftHeadAlone(turns, "HEAD has moved since")]);
+    expect([await gitHead(turns.workspace), existsSync(file(turns, "a.md"))]).toEqual([later, false]);
+
+    gitIn(turns, "reset", "--quiet", "--hard", made);
+    await undoTurns(turns, "main", ["mv_1"]);
+    expect(await gitHead(turns.workspace)).toBe(start);
+    empty();
+    const after = await gitHead(turns.workspace);
+    await redoTurns(turns, "main", ["mv_1"]);
+    expect([await gitHead(turns.workspace), read(turns, "a.md")]).toEqual([after, "a\n"]);
+  });
+
+  test("two replies whose commits were pushed are undone and redone one after the other, back to the last pushed commit", async () => {
+    const { turns } = await startedRepo();
+    const remote = `${turns.workspace}-remote.git`;
+    execFileSync("git", ["init", "--quiet", "--bare", remote]);
+    gitIn(turns, "remote", "add", "origin", remote);
+    for (const [version, name] of [["mv_1", "a"], ["mv_2", "b"]] as const) {
+      await turn(turns, version, () => {
+        write(turns, `${name}.md`, `${name}\n`);
+        gitIn(turns, "add", "-A");
+        commit(turns, name);
+        gitIn(turns, "push", "--quiet", "--set-upstream", "origin", "HEAD");
+      });
+    }
+    const last = (): string => gitIn(turns, "log", "-1", "--format=%s");
+    const there = (): boolean[] => ["a.md", "b.md"].map((name) => existsSync(file(turns, name)));
+    const steps: [string, boolean[]][] = [];
+    for (const step of [() => undoTurns(turns, "main", ["mv_2"]), () => undoTurns(turns, "main", ["mv_1"]), () => redoTurns(turns, "main", ["mv_1"]), () => redoTurns(turns, "main", ["mv_2"])]) {
+      await step();
+      steps.push([last(), there()]);
+      expect(gitIn(turns, "status", "--porcelain")).toBe("");
+    }
+    expect(steps).toEqual([['Revert "b"', [true, false]], ['Revert "a"', [false, false]], ['Reapply "a"', [true, false]], ["b", [true, true]]]);
+  });
+
   test("a missing workspace records nothing", async () => {
     const turns = setup();
     rmSync(turns.workspace, { recursive: true });

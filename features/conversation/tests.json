@@ -494,13 +494,15 @@
       "daemon/tests/workspace_turns.test.ts: undoing a turn that committed moves HEAD back, and redo moves it forward"
     ],
     "The commit has been pushed": [
-      "daemon/tests/workspace_turns.test.ts: undoing a pushed commit reverts it instead of rewriting history"
+      "daemon/tests/workspace_turns.test.ts: undoing a pushed commit reverts it instead of rewriting history",
+      "daemon/tests/workspace_turns.test.ts: two replies whose commits were pushed are undone and redone one after the other, back to the last pushed commit"
     ],
     "The branch can't be taken back safely": [
       "daemon/tests/workspace_turns.test.ts: commits made after the turn keep HEAD where it is",
       "daemon/tests/workspace_turns.test.ts: undoing a reply's commit after another branch was checked out leaves HEAD alone, and says so",
       "daemon/tests/workspace_turns.test.ts: undoing a reply that switched branches leaves HEAD alone, and says so",
-      "daemon/tests/workspace_turns.test.ts: undoing a reply that made the workspace's first commit leaves HEAD alone, and says so"
+      "daemon/tests/workspace_turns.test.ts: undoing a reply that made the workspace's first commit leaves HEAD alone, and says so",
+      "daemon/tests/workspace_turns.test.ts: a commit made since that changes no file keeps HEAD where it is too, and so does one made after an undo"
     ]
   },
   "sending_messages.feature": {
