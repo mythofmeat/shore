@@ -221,6 +221,26 @@ describe("an archive", () => {
     expect(world.remoteHead()).toBe(own);
   });
 
+  test("still archives when the remote refuses the push, and says in the log that it wasn't pushed and why", async () => {
+    const world = await kept(true);
+    world.git("--git-dir", world.git("remote", "get-url", "origin"), "config", "receive.hideRefs", "refs/heads/main");
+    world.write("lamp.md", "lit\n");
+    const warn = spyOn(shoreLog, "warn").mockImplementation(() => {});
+    let warned: string[];
+    try {
+      await world.archive();
+      warned = warn.mock.calls.map(([line]) => String(line));
+    } finally {
+      warn.mockRestore();
+    }
+    expect(world.compacted).toEqual([2]);
+    expect(world.segments()).toBe(1);
+    expect(world.git("log", "-1", "--format=%s")).toBe(SAVED);
+    expect(world.remoteHead()).toBe(world.start);
+    expect(warned).toEqual([expect.stringContaining(`could not push the workspace at ${world.workspace}: Error: git push failed: `) as string]);
+    expect(warned[0]).toContain("deny updating a hidden ref");
+  });
+
   test("settles the thread after the archive", async () => {
     const world = await kept(false);
     const settled: string[] = [];

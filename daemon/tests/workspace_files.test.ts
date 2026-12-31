@@ -17,6 +17,7 @@ test("the workspace listing stays inside the workspace and offers only what a th
   await writeFile(join(workspace, ".git", "config"), "git");
   await writeFile(join(workspace, ".env"), "KEY=1");
   await writeFile(join(workspace, "photo.png"), "picture");
+  await writeFile(join(workspace, "notes", "roof.mp4"), "video");
   await symlink(join(outside, "secret.md"), join(workspace, "linked.md"));
   await symlink(outside, join(workspace, "linked"));
 

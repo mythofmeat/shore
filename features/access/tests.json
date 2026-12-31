@@ -7,7 +7,8 @@
       "daemon/tests/web.test.ts: LAN, Tailscale and arbitrary DNS hostnames and ports support authenticated HTTP and WebSocket"
     ],
     "The daemon was told to take no connections": [
-      "daemon/tests/config_sections.test.ts: [daemon] holds the web listener, on by default, and the cache forensics switch; a change to it needs a restart, and one to [notifications] doesn't"
+      "daemon/tests/config_sections.test.ts: [daemon] holds the web listener, on by default, and the cache forensics switch; a change to it needs a restart, and one to [notifications] doesn't",
+      "daemon/tests/daemon_run.test.ts: told to take no connections, runs without listening anywhere, unless it is started with an address"
     ],
     "The daemon serves HTTPS itself": [
       "daemon/tests/web.test.ts: HTTPS serves a verified TLS connection and a host-only secure cookie for WSS"
@@ -32,18 +33,21 @@
     ],
     "A client on another thread": [
       "daemon/tests/swp.test.ts: a conversation reaches only the sessions viewing that character and thread",
-      "daemon/tests/swp.test.ts: a thread's unread count reaches every registered session, whatever character or thread it is on"
+      "daemon/tests/swp.test.ts: a thread's unread count reaches every registered session, whatever character or thread it is on",
+      "daemon/tests/router.test.ts: a viewer that switches character or thread, or disconnects, stops getting the reply"
     ],
     "A client asks for a thread that isn't there": [
       "daemon/tests/swp_handshake.test.ts: a history for a character opens the thread asked for when it has one, else its usual one, and names the model that thread uses"
     ],
     "The connection is lost in the middle of a reply": [
       "daemon/tests/daemon_run.test.ts: a browser that opens the thread mid-reply, or switches into it, gets everything said so far and stays connected",
-      "daemon/tests/router.test.ts: disconnecting leaves every generation running"
+      "daemon/tests/router.test.ts: disconnecting leaves every generation running",
+      "daemon/tests/router.test.ts: a session that arrives mid-reply first sees what was said so far, and one that arrives after the end sees nothing"
     ],
     "A browser comes back": [
       "daemon/tests/web.test.ts: a request that finished while its browser was away is told to the next socket, once",
-      "daemon/tests/router.test.ts: disconnecting stops the session's read-only commands, lets its changes finish, and forgets it as a viewer"
+      "daemon/tests/router.test.ts: disconnecting stops the session's read-only commands, lets its changes finish, and forgets it as a viewer",
+      "daemon/tests/web_requests.test.ts: what a request comes to is written down: that it was taken, its result, and how it finished, with the reason cut to 4096 characters"
     ],
     "The daemon goes down before it has finished": [
       "daemon/tests/web_requests.test.ts: a history written down before a restart comes back with a running request as uncertain, without what ran out to the millisecond, and without what no sign-in owns"
@@ -54,7 +58,8 @@
     ],
     "A client doesn't keep up": [
       "daemon/tests/web.test.ts: gets a stream whole however far behind it is, but one that outgrows its queue is closed and told to reconnect",
-      "daemon/tests/local_peer.test.ts: a peer that falls behind on broadcasts is told how far, and cut off only if it has limits"
+      "daemon/tests/local_peer.test.ts: a peer that falls behind on broadcasts is told how far, and cut off only if it has limits",
+      "daemon/tests/web_socket.test.ts: a frame that fills the socket's queue exactly is sent, one byte more closes it, and a frame the socket drops closes it too"
     ],
     "There are too many browsers": [
       "daemon/tests/web.test.ts: is limited to the daemon's connections, answers in the page's protocol, needs an upgrade, and lets go when closed"
@@ -66,27 +71,35 @@
       "daemon/tests/http_api.test.ts: the device list marks only the asker as this one, and leaves out when a device was used until it has been"
     ],
     "The name of a browser": [
-      "daemon/tests/devices.test.ts: a browser is named by what its user agent says it is and runs on"
+      "daemon/tests/devices.test.ts: a browser is named by what its user agent says it is and runs on",
+      "daemon/tests/http_api.test.ts: a signed-in browser can run an operation from its page, and nothing without a page can use its cookie"
     ],
     "A name that Shore refuses": [
-      "daemon/tests/devices.test.ts: a device's name is trimmed, and one that is blank, too long or holds a control character won't do"
+      "daemon/tests/devices.test.ts: a device's name is trimmed, and one that is blank, too long or holds a control character won't do",
+      "daemon/tests/web.test.ts: signs a browser in, and signs a CLI in as a device of its own"
     ],
     "The user signs out a lost laptop": [
       "daemon/tests/cli_access.test.ts: a device is signed out by its id, and can't be used after",
       "daemon/tests/devices.test.ts: a revoked device is gone from the list and the file, and revoking it again finds nothing"
     ],
     "A browser that is in use is signed out": [
-      "daemon/tests/web.test.ts: logout revokes active sockets and prevents cookie reuse"
+      "daemon/tests/web.test.ts: logout revokes active sockets and prevents cookie reuse",
+      "daemon/tests/http_api.test.ts: a signed-in browser can run an operation from its page, and nothing without a page can use its cookie",
+      "daemon/tests/web_socket.test.ts: a socket takes its listener off its sign-in when it closes, and one whose sign-in ends is told to sign in again"
     ],
     "No device has the id": [
       "daemon/tests/http_api.test.ts: signing a device out needs to say which, and an unknown one is not found"
     ],
     "A restart signs nobody out": [
       "daemon/tests/web.test.ts: a daemon that restarts keeps its browsers signed in and remembers their archive transfers",
-      "daemon/tests/http_api.test.ts: keys are kept on disk as digests, owner-only, and survive a restart of their store"
+      "daemon/tests/http_api.test.ts: keys are kept on disk as digests, owner-only, and survive a restart of their store",
+      "daemon/tests/devices.test.ts: starts empty without a file, and finds a device by its token only"
     ],
     "One more than there is room for": [
-      "daemon/tests/sign_in.test.ts: the oldest session gives way at capacity, and no capacity means no sessions"
+      "daemon/tests/sign_in.test.ts: the oldest session gives way at capacity, and no capacity means no sessions",
+      "daemon/tests/web.test.ts: session storage is bounded, and a place gets 60 failed sign-ins before the next is refused",
+      "daemon/tests/web.test.ts: HTTP archive endpoints authenticate and enforce origin before attaching a bounded worker alongside a browser",
+      "daemon/tests/web.test.ts: a sign-in store names its cookie after its origin, secures it for HTTPS, and keeps from before only what fits, is well formed and hasn't run out"
     ],
     "The user makes a key": [
       "daemon/tests/http_api.test.ts: keys are kept on disk as digests, owner-only, and survive a restart of their store"
@@ -136,13 +149,18 @@
       "daemon/tests/web.test.ts: sign-in codes expire, and only the newest eight stay usable"
     ],
     "A browser that is used now and then": [
-      "daemon/tests/web.test.ts: signing in again from a browser already signed in ends its old sign-in, and renewing hands the cookie back"
+      "daemon/tests/web.test.ts: signing in again from a browser already signed in ends its old sign-in, and renewing hands the cookie back",
+      "daemon/tests/sign_in.test.ts: renews only for the browser holding its cookie, and the renewal outlives the original expiry",
+      "daemon/tests/browser_connection.test.ts: the session is renewed halfway to its expiry, kept between a second and twelve hours, and retried a minute after a failure",
+      "daemon/tests/web.test.ts: a browser stays signed in while it's opened within the config's session lifetime, and signs in again once that has gone by without it"
     ],
     "A browser that isn't used": [
-      "daemon/tests/web_auth.test.ts: a sign-in ends the moment its time is up, however long or short its lifetime"
+      "daemon/tests/web_auth.test.ts: a sign-in ends the moment its time is up, however long or short its lifetime",
+      "daemon/tests/web.test.ts: a browser stays signed in while it's opened within the config's session lifetime, and signs in again once that has gone by without it"
     ],
     "The daemon gets another address": [
-      "daemon/tests/web.test.ts: changing the origin invalidates old credentials and transfers before serving"
+      "daemon/tests/web.test.ts: changing the origin invalidates old credentials and transfers before serving",
+      "daemon/tests/web.test.ts: a daemon that starts at another address keeps its browsers signed in only if it has a public origin and that is the same"
     ],
     "Signing in": [
       "daemon/tests/cli_access.test.ts: on a terminal the password is asked for once, and the CLI goes by this computer's name unless named",

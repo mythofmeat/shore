@@ -1401,6 +1401,31 @@ describe("a daemon coming up", () => {
     }
   });
 
+  test("told to take no connections, runs without listening anywhere, unless it is started with an address", async () => {
+    const free = await listening();
+    await free.close();
+    const place = await layout(`${MODEL_CONFIG}[daemon.web]\nenabled = false\nbind_addr = "127.0.0.1:${String(free.port)}"\n`);
+    const options = { env: place.env, providers: {}, instancesPath: place.instancesPath, watchConfig: false, autoDiscovery: false };
+    const before = listeningPorts();
+    const silent = await startDaemon({ ...options, argv: ["--config", place.configPath] });
+    running.push(silent);
+    expect([silent.web, openedSince(before)]).toEqual([undefined, []]);
+    expect(await outcomeOf(fetch(`http://127.0.0.1:${String(free.port)}/api/sign-in`))).toThrow();
+    const client = await Client.open(silent, "ada");
+    try {
+      expect((await runCommand(client, "status", {}))["type"]).toBe("command_output");
+    } finally {
+      client.close();
+    }
+    silent.stop();
+    await silent.done;
+    running.length = 0;
+
+    const heard = await startDaemon({ ...options, argv: ["--config", place.configPath, "--addr", "127.0.0.1:0"] });
+    running.push(heard);
+    expect((await fetch(`http://127.0.0.1:${String(required(heard.web).port)}/api/sign-in`)).status).toBe(200);
+  });
+
   test("makes the workspace folder SHORE_WORKSPACE_DIR names, with the folders above it", async () => {
     const place = await layout("", []);
     const workspace = join(place.root, "deep", "nested", "workspace");

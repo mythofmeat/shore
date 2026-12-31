@@ -410,6 +410,17 @@ describe("a runtime's MCP servers", () => {
     expect(headers).toEqual([{ Authorization: "Bearer tk-runtime" }]);
   });
 
+  test("a server's command starts in the folder its config names, which is under the plugins folder unless it is a whole path", async () => {
+    const config = await install('[mcp.garden]\ncommand = "beds"\nworking_dir = "garden"\n[mcp.shed]\ncommand = "tools"\nworking_dir = "/srv/garden"\n');
+    const folders: Record<string, string | undefined> = {};
+    const connectMcp = (spec: McpServerSpec): Promise<McpClient> => {
+      if (spec.transport.kind === "stdio") folders[spec.name] = spec.transport.cwd;
+      return Promise.resolve({ server: spec.name, listTools: () => Promise.resolve([]), call: () => Promise.resolve(null), shutdown: () => Promise.resolve() } as unknown as McpClient);
+    };
+    await start(config, { connectMcp });
+    expect(folders).toEqual({ garden: join(config.dirs.data, "plugins", "garden"), shed: "/srv/garden" });
+  });
+
   test("a server in a character's own config is connected, once for every character that defines it alike, and only those characters get its tools", async () => {
     const shared = '[mcp.notes]\ncommand = "notes"\n';
     const config = await install('[mcp.web]\nurl = "http://web.test"\n', ["ada", "bea", "cy", "dee"]);

@@ -94,18 +94,20 @@ describe("running an operation over HTTP", () => {
   test("an automation key runs the operations it was given, with no Origin header, and nothing else", async () => {
     const place = await daemon();
     const key = await automationKey(place, ["halt"]);
+    const other = await automationKey(place, ["halt"], "Tablet");
 
     const set = await post(place, "/api/op/halt", key.token, { on: true });
     expect(set.status).toBe(200);
     expect(((await set.json()) as { halted: boolean }).halted).toBe(true);
 
-    for (const [path, body] of [["/api/op/status", {}], ["/api/devices/list", undefined], ["/api/login-code", undefined], ["/api/devices/automation", { name: "more", operations: ["status"] }]] as const) {
+    for (const [path, body] of [["/api/op/status", {}], ["/api/devices/list", undefined], ["/api/login-code", undefined], ["/api/devices/automation", { name: "more", operations: ["status"] }], ["/api/devices/revoke", { id: other.id }]] as const) {
       const refused = await post(place, path, key.token, body);
       expect(refused.status).toBe(403);
       expect(((await refused.json()) as { code: string }).code).toBe("forbidden");
     }
     const socket = await fetch(`${place.origin}/api/swp`, { headers: { authorization: `Bearer ${key.token}` } });
     expect(socket.status).toBe(403);
+    expect((await post(place, "/api/op/halt", other.token, {})).status, "the other device is still signed in").toBe(200);
 
     expect((await post(place, "/api/devices/revoke", TOKEN, { id: key.id })).status).toBe(204);
     const revoked = await post(place, "/api/op/halt", key.token, {});

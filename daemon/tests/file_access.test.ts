@@ -1,5 +1,5 @@
 import { expect, spyOn, test } from "bun:test";
-import type { Stats } from "node:fs";
+import { constants, type Stats } from "node:fs";
 import * as fsPromises from "node:fs/promises";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -9,6 +9,7 @@ import { openFileToRead, openRegularFile, readBoundedFile } from "../src/tools/f
 import { handlesUnder } from "./support/handles.ts";
 import { rejectionOf } from "./support/outcome.ts";
 import { testTmp } from "./support/tmp.ts";
+import { until } from "./support/until.ts";
 
 const texts = new Texts();
 
@@ -27,6 +28,22 @@ test("only a regular file is opened to read, and what isn't one is closed again 
   expect(handlesUnder(dir)).toBe(0);
   const file = await openFileToRead(texts, join(dir, "ten.txt"));
   await file.close();
+});
+
+test("a named pipe is refused at once, without waiting for something to write to it", async () => {
+  const dir = await folder();
+  const pipe = join(dir, "pipe");
+  expect(Bun.spawnSync(["mkfifo", pipe]).exitCode).toBe(0);
+  let answer: string | undefined;
+  const reading = rejectionOf(openFileToRead(texts, pipe)).then((error) => { answer = String(error); });
+  try {
+    await until(() => answer !== undefined, "the pipe's refusal", 2_000);
+  } finally {
+    await (await fsPromises.open(pipe, constants.O_RDWR | constants.O_NONBLOCK)).close();
+    await reading;
+  }
+  expect(answer).toBe(`ToolIoError: io: ${pipe} is not a regular file`);
+  expect(handlesUnder(dir)).toBe(0);
 });
 
 test("a file whose kind can't be told is closed again and the reason passed on", async () => {

@@ -60,6 +60,13 @@ test("a link to a file in a folder fits it by any trailing run of its folders, o
   expect(await found(root, "two")).toBe("tried as [[two]]: 2 files match: [[b/notes/two]], [[/notes/two]]");
 });
 
+test("a link fits a name only as it is written, capitals included", async () => {
+  const root = await workspaceWith({ "garden/beds.md": "beans" });
+  expect(await found(root, "beds")).toBe("[[beds]]");
+  expect(await found(root, "Beds")).toBe("tried as [[Beds]]: no file or folder matches; did you mean [[beds]]?");
+  expect(await outcomeOf(linkedFile(texts, await workspaceNames(root), false, "Beds"))).toThrow(/^no file matches; did you mean \[\[beds\]\]\?$/);
+});
+
 test("a file no shorter link picks out on its own is linked by its whole path from the top", async () => {
   const root = await workspaceWith({ "notes/plan.txt": "one", "b/notes/plan.txt": "two" });
   expect(await found(root, "plan.txt")).toBe("tried as [[plan.txt]]: 2 files match: [[b/notes/plan.txt]], [[/notes/plan.txt]]");
@@ -98,6 +105,14 @@ test("the workspace's own git folder is not looked into", async () => {
   const root = await workspaceWith({ ".git/config": "git", "notes.md": "notes" });
   expect(await found(root, "config")).toBe("tried as [[config]]: no file or folder matches");
   expect(await found(root, ".git")).toBe("tried as [[.git]]: no file or folder matches");
+});
+
+test("a note in a hidden folder, or hidden itself, is found by no link and offered by none", async () => {
+  const root = await workspaceWith({ ".drafts/plan.md": "a draft", "garden/.beds.md": "a draft", "garden/roof.md": "notes" });
+  expect(await found(root, "plan")).toBe("tried as [[plan]]: no file or folder matches");
+  expect(await found(root, ".drafts/plan")).toBe("tried as [[.drafts/plan]]: no file or folder matches");
+  expect(await found(root, ".beds")).toBe("tried as [[.beds]]: no file or folder matches");
+  expect(await found(root, "roof")).toBe("[[roof]]");
 });
 
 test("a git worktree inside the workspace offers neither its files nor itself, but a submodule and a nested clone do", async () => {

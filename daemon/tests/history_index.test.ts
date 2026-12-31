@@ -6,7 +6,7 @@ import { join } from "node:path";
 
 import { archiveKey, threadDataDir } from "../src/config/dirs.ts";
 import { HISTORY_DB_FILE, HistoryStore, type SegmentEntry } from "../src/engine/history_store.ts";
-import { createThread, readThreadsIndex, writeThreadsIndex } from "../src/engine/threads.ts";
+import { archiveThread, createThread, readThreadsIndex, writeThreadsIndex } from "../src/engine/threads.ts";
 import { recordAttempt, removeMark, setMark, type AttemptAsked, type MarkInput } from "../src/engine/marks.ts";
 import { serializeMessages } from "../src/engine/message_store.ts";
 import type { Message } from "../src/engine/types.ts";
@@ -245,24 +245,38 @@ describe("what the chat logs hold", () => {
     expect(w.rows("SELECT last_user_message_at FROM threads WHERE id = 'ring'")).toEqual([{ last_user_message_at: "2026-11-01 09:00:00" }]);
   });
 
+  test("what was said in a thread is still found once the thread is archived, with who said it, in which thread and when", async () => {
+    const w = await archive();
+    await createThread(w.data, "frank", "house", "2026-11-01T00:00:00Z");
+    w.live("house", [message("u1", "The roof leaks again", 0), message("a1", "I'll fetch a bucket.", 1)]);
+    const found = () => w.rows("SELECT m.text, m.speaker, m.thread, m.at FROM messages m JOIN messages_fts f ON f.rowid = m.id WHERE messages_fts MATCH 'roof'");
+    const roof = [{ text: "The roof leaks again", speaker: "user", thread: "house", at: "2026-11-01 09:00:00" }];
+    await w.refresh();
+    expect(found()).toEqual(roof);
+    await archiveThread(w.data, "frank", "house", { now: () => "2026-11-02T00:00:00Z" });
+    await w.refresh();
+    expect(w.rows("SELECT archived FROM threads WHERE id = 'house'")).toEqual([{ archived: "2026-11-02 00:00:00" }]);
+    expect(found()).toEqual(roof);
+  });
+
   test("holds the character's model calls from the ledger, and no other character's", async () => {
     const w = await archive();
     const ledger = ledgerFor(w.ref.dbPath);
     if (ledger === null) throw new Error("the ledger did not open");
-    const call = (character: string, model: string): void => {
+    const call = (character: string, model: string, cost: number): void => {
       ledger.record({
         provider: "anthropic", model, call_type: "message", character, finish_reason: "end_turn", thinking_enabled: false,
-        usage: { input_tokens: 10, output_tokens: 5, cache_read_tokens: 0, cache_creation_tokens: 0 }, timing: { total_ms: 1500, time_to_first_token_ms: 1 },
+        usage: { input_tokens: 10, output_tokens: 5, cache_read_tokens: 0, cache_creation_tokens: 0, total_cost_usd: cost }, timing: { total_ms: 1500, time_to_first_token_ms: 1 },
       }, () => new Date("2026-11-01T09:00:00Z"));
     };
-    call("frank", "claude-one");
-    call("ada", "claude-other");
+    call("frank", "claude-one", 0.25);
+    call("ada", "claude-other", 4);
     await w.refresh();
-    call("frank", "claude-two");
+    call("frank", "claude-two", 0.5);
     await w.refresh();
-    expect(w.rows("SELECT at, model, kind, input_tokens, output_tokens, seconds FROM usage")).toEqual([
-      { at: "2026-11-01 09:00:00", model: "claude-one", kind: "message", input_tokens: 10, output_tokens: 5, seconds: 1.5 },
-      { at: "2026-11-01 09:00:00", model: "claude-two", kind: "message", input_tokens: 10, output_tokens: 5, seconds: 1.5 },
+    expect(w.rows("SELECT at, model, kind, input_tokens, output_tokens, cost, seconds FROM usage")).toEqual([
+      { at: "2026-11-01 09:00:00", model: "claude-one", kind: "message", input_tokens: 10, output_tokens: 5, cost: 0.25, seconds: 1.5 },
+      { at: "2026-11-01 09:00:00", model: "claude-two", kind: "message", input_tokens: 10, output_tokens: 5, cost: 0.5, seconds: 1.5 },
     ]);
   });
 

@@ -6,6 +6,7 @@ import { hostname, tmpdir } from "node:os";
 import type { ServerMessage } from "../src/protocol/server.ts";
 import type { WebArchiveInfo, WebLoginCode, WebProblem, WebSessionInfo } from "../src/protocol/web.ts";
 import { defaultWebConfig } from "../src/config/app.ts";
+import { ConfigDuration } from "../src/config/duration.ts";
 import { DEVICES_FILE } from "../src/web/devices.ts";
 import { BrowserSocket } from "./support/browser.ts";
 import { browserConnection } from "./support/browser_connection.ts";
@@ -327,6 +328,19 @@ describe("browser authentication boundary", () => {
 });
 
 describe("staying signed in and signing in other devices", () => {
+  test("a browser stays signed in while it's opened within the config's session lifetime, and signs in again once that has gone by without it", async () => {
+    const day = 86_400_000;
+    for (const lifetime of [30, 7]) {
+      const f = await fixture({ config: { ...defaultWebConfig(), enabled: true, bind_addr: "127.0.0.1:0", session_lifetime: ConfigDuration.fromMillis(lifetime * day) } }); f.web.activate();
+      const { cookie } = await f.login();
+      const start = Date.now();
+      const opened = async (days: number): Promise<number> => {
+        setSystemTime(new Date(start + days * day));
+        try { return (await f.api("/api/session", cookie)).status; } finally { setSystemTime(); }
+      };
+      expect([lifetime, await opened(lifetime - 1), await opened(2 * lifetime - 2), await opened(3 * lifetime - 1)]).toEqual([lifetime, 200, 200, 401]);
+    }
+  });
 
   test("a signed-in browser's code lasts five minutes and signs in one other browser, once", async () => {
     const f = await fixture(); f.web.activate();
@@ -585,11 +599,11 @@ async function freePort(): Promise<number> {
   return port;
 }
 
-function recoveringServer(recovery: WebRecoveryOptions, port: number, sessionLifetimeMs = 60_000, drainTimeoutMs?: number) {
+function recoveringServer(recovery: WebRecoveryOptions, port: number, sessionLifetimeMs = 60_000, drainTimeoutMs?: number, publicOrigin?: string) {
   const swp = new Server({ handshake: { hello: async () => ({ characters: [{ name: "ada" }] }), history: async (selectedCharacter) => ({ messages: [], previousSegment: null, handover: null, config: {}, selectedCharacter, selectedThread: "main", revision: 0 }), select: async (character) => ({ character, thread: null }) } });
-  const web = startWebServer({ server: swp, dataDir: signedInData(), config: { ...defaultWebConfig(), enabled: true, bind_addr: `127.0.0.1:${String(port)}` }, recovery, sessionLifetimeMs, ...(drainTimeoutMs === undefined ? {} : { drainTimeoutMs }) });
+  const web = startWebServer({ server: swp, dataDir: signedInData(), config: { ...defaultWebConfig(), enabled: true, bind_addr: `127.0.0.1:${String(port)}`, public_origin: publicOrigin }, recovery, sessionLifetimeMs, ...(drainTimeoutMs === undefined ? {} : { drainTimeoutMs }) });
   web.activate();
-  return { swp, web, post: (path: string, cookie: string, body: NonNullable<RequestInit["body"]> = "{}", headers: Record<string, string> = {}) => fetch(`${web.origin}/api${path}`, { method: "POST", body, headers: { cookie, origin: web.origin, "content-type": "application/json", ...headers } }) };
+  return { swp, web, post: (path: string, cookie: string, body: NonNullable<RequestInit["body"]> = "{}", headers: Record<string, string> = {}) => fetch(`${web.address}/api${path}`, { method: "POST", body, headers: { cookie, origin: web.origin, "content-type": "application/json", ...headers } }) };
 }
 
 test("a daemon that restarts keeps its browsers signed in and remembers their archive transfers", async () => {
@@ -605,6 +619,27 @@ test("a daemon that restarts keeps its browsers signed in and remembers their ar
   expect((await second.post("/session", cookie)).status).toBe(200);
   const listed = await (await second.post("/archives/list", cookie)).json() as { archives: { id: string; phase: string }[] };
   expect(listed.archives.map((archive) => [archive.id, archive.phase])).toEqual([[uploaded.id, "failed"]]);
+});
+
+test("a daemon that starts at another address keeps its browsers signed in only if it has a public origin and that is the same", async () => {
+  const cases = [
+    [undefined, undefined, 401],
+    ["https://shore.example", "https://garden.example", 401],
+    ["https://shore.example", "https://shore.example", 200],
+  ] as const;
+  for (const [before, after, status] of cases) {
+    const recovery = await recoveryOptions();
+    const first = recoveringServer(recovery, await freePort(), undefined, undefined, before);
+    const { code } = await (await fetch(`${first.web.address}/api/login-code`, { method: "POST", headers: { authorization: `Bearer ${TOKEN}` } })).json() as WebLoginCode;
+    const cookie = (await first.post("/login", "", JSON.stringify({ code }))).headers.get("set-cookie")?.split(";")[0] ?? "";
+    expect((await first.post("/session", cookie)).status).toBe(200);
+    const elsewhere = await freePort();
+    await first.web.stop(); first.swp.stop();
+    const second = recoveringServer(recovery, elsewhere, undefined, undefined, after);
+    cleanups.push(async () => { await second.web.stop(); second.swp.stop(); });
+    expect(second.web.address).not.toBe(first.web.address);
+    expect([before, after, (await second.post("/session", cookie)).status]).toEqual([before, after, status]);
+  }
 });
 
 test("a listener that fails to start lets go of its port, its stored sign-ins and its recovery store, and says why", async () => {
@@ -894,6 +929,7 @@ describe("the daemon's password", () => {
     const f = await fixture(); f.web.activate();
     await f.api("/api/password", "", { password: PASSWORD });
     const { cookie } = await f.login();
+    const { token } = await (await cli(f, { name: "laptop", password: PASSWORD })).json() as { token: string };
     expect(await said(await f.api("/api/password", "", { current: "not it at all", password: "battery staple" }))).toEqual([401, { code: "unauthorized", message: "That password isn’t right" }]);
     expect(await said(await f.api("/api/password", "", { current: PASSWORD, password: "short" }))).toEqual([400, { code: "invalid_request", message: "Choose a password of at least 8 characters" }]);
     expect(await said(await f.api("/api/password", "", { current: PASSWORD, password: "battery staple" }))).toEqual([204, null]);
@@ -901,6 +937,7 @@ describe("the daemon's password", () => {
     expect((await f.api("/api/login", "", { password: "battery staple" })).status).toBe(200);
     expect((await cli(f, { name: "desk", password: "battery staple" })).status).toBe(200);
     expect((await f.api("/api/session", cookie)).status, "a browser already in stays in").toBe(200);
+    expect((await fetch(`${f.web.address}/api/hello`, { headers: { authorization: `Bearer ${token}` } })).status, "and so does a command line").toBe(200);
   });
 
   test("is guessed at most so often a minute from one place, whichever door the guesses come through", async () => {

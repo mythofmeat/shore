@@ -328,6 +328,14 @@ describe("the shell a command runs in", () => {
   });
 });
 
+test("a command run in another folder finds the workspace, and what it commits is the character's, by name and address", async () => {
+  const { ctx, run } = await world();
+  await mkdir(join(ctx.workspaceDir, "notes"), { recursive: true });
+  expect((await run("echo \"$SHORE_WORKSPACE_DIR\"", "notes")).raw.split("\n").at(-1)).toBe(ctx.workspaceDir);
+  const committed = await run("git init --quiet && echo beans > beds.md && git add beds.md && git commit --quiet -m beds && git log -1 --format='%an|%ae|%cn|%ce'", "notes");
+  expect(committed.raw.split("\n").at(-1)).toBe("Juniper Vale|juniper-vale@shore.local|Juniper Vale|juniper-vale@shore.local");
+});
+
 describe("a command that changes a workspace file the prompt lists", () => {
   test("queues the prompt reload and says so, for a listed file under any name and for no other", async () => {
     const { ctx } = await world();
