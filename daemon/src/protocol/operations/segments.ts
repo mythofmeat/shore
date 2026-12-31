@@ -95,6 +95,7 @@ export const CompactionReport = OneOf([
     character: Type.String(),
     compacted_turns: Usize(),
     retained_turns: Usize(),
+    kept_unread: Omittable(Type.Boolean()),
     dry_run: Type.Boolean(),
     handover: Omittable(Type.String()),
   }),

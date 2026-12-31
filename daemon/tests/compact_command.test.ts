@@ -127,7 +127,8 @@ describe("compacting from a command", () => {
     const unread = said("d", "assistant", "shut", { timestamp: "2026-11-18T10:05:00.000Z" });
     const w = await world({ main: [...TALK.slice(0, 3), unread] });
     markThreadRead(w.data, "ada", "main", Date.parse("2026-11-18T10:01:00.000Z"));
-    expect(await compact(engine("main"), command(w.config), { keep_turns: 0 })).toMatchObject({ compacted_turns: 2, retained_turns: 0 });
+    expect(await compact(engine("main"), command(w.config), { keep_turns: 0, dry_run: true })).toMatchObject({ compacted_turns: 2, retained_turns: 0, kept_unread: true });
+    expect(await compact(engine("main"), command(w.config), { keep_turns: 0 })).toMatchObject({ compacted_turns: 2, retained_turns: 0, kept_unread: true });
     expect(readArchivedSegment(w.data, "ada", "main", 0).map((message) => message.msg_id)).toEqual(["a", "b", "c"]);
     expect(w.active("main").split("\n").filter(Boolean)).toEqual([JSON.stringify(unread)]);
   });

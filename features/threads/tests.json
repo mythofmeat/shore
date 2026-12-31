@@ -118,7 +118,9 @@
     ],
     "A reply the user has not read stays in the thread": [
       "daemon/tests/archival_plan.test.ts: before the first reply the user hasn't read, when that comes before the turns to keep",
-      "daemon/tests/compact_command.test.ts: a reply the user hasn't read stays in the thread when no turns are kept, and everything before it moves into a segment"
+      "daemon/tests/compact_command.test.ts: a reply the user hasn't read stays in the thread when no turns are kept, and everything before it moves into a segment",
+      "daemon/tests/browser_transcript.test.ts: an archive is told in a sentence",
+      "daemon/tests/cli_segments.test.ts: says what it archived and kept, in turns"
     ],
     "A trial run changes nothing": [
       "daemon/tests/compact_command.test.ts: a dry run only reads and asks nothing first, while compacting for real asks for the archive to be confirmed",

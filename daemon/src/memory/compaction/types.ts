@@ -8,6 +8,7 @@ export interface CompactionOutcome {
   dryRun: boolean;
   compactedTurns: number;
   retainedTurns: number;
+  keptUnread?: true;
   handover?: string;
 }
 

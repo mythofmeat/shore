@@ -321,4 +321,6 @@ describe("a reply still arriving", () => {
 test("an archive is told in a sentence", () => {
   expect(compactionSummary({ status: "rotated", character: "ada", compacted_turns: 4, retained_turns: 1, dry_run: false })).toBe("Compacted 4 turns, keeping the last 1.");
   expect(compactionSummary({ status: "rotated", character: "ada", compacted_turns: 4, retained_turns: 1, dry_run: false, handover: "The lamp is lit." })).toBe("Compacted 4 turns, keeping the last 1. Handover added at the top of the thread.");
+  expect(compactionSummary({ status: "rotated", character: "ada", compacted_turns: 4, retained_turns: 0, dry_run: false })).toBe("Compacted 4 turns, keeping none.");
+  expect(compactionSummary({ status: "rotated", character: "ada", compacted_turns: 4, retained_turns: 0, kept_unread: true, dry_run: false })).toBe("Compacted 4 turns, keeping the unread reply.");
 });

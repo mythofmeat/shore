@@ -63,7 +63,7 @@ export function segmentsText(screen: Screen, data: SegmentsResult, now: Date = n
 }
 
 export function compactText(screen: Screen, data: CompactionReport): string {
-  const kept = data.retained_turns === 0 ? "0 turns" : `last ${turns(data.retained_turns)}`;
+  const kept = data.kept_unread === true ? "the unread reply" : data.retained_turns === 0 ? "0 turns" : `last ${turns(data.retained_turns)}`;
   if (data.dry_run) return `Would compact ${turns(data.compacted_turns)} and keep ${kept}\n`;
   const compacted = `Compacted ${turns(data.compacted_turns)} and kept ${kept}\n`;
   return data.handover === undefined ? compacted : `${compacted}\n${section(screen, "handover")}${data.handover}\n\n${note(screen, "Run `shore handover --edit` to edit")}`;

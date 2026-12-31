@@ -52,6 +52,7 @@ Feature: Compacting a thread
       When the user compacts the thread, keeping no turns
       Then everything before that reply moves into a segment
       And the reply stays in the thread
+      And the user is told that the unread reply was kept
 
     Scenario: A trial run changes nothing
       Given "Garden" has 10 turns

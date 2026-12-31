@@ -276,5 +276,6 @@ export function regenReplaces(messages: readonly Message[], visible: readonly { 
 }
 
 export function compactionSummary(report: CompactionReport): string {
-  return `Compacted ${turnCount(report.compacted_turns)}, keeping ${report.retained_turns === 0 ? "none" : `the last ${String(report.retained_turns)}`}.${report.handover === undefined ? "" : " Handover added at the top of the thread."}`;
+  const kept = report.kept_unread === true ? "the unread reply" : report.retained_turns === 0 ? "none" : `the last ${String(report.retained_turns)}`;
+  return `Compacted ${turnCount(report.compacted_turns)}, keeping ${kept}.${report.handover === undefined ? "" : " Handover added at the top of the thread."}`;
 }

@@ -79,6 +79,7 @@ export async function compact(
     dry_run: outcome.dryRun,
     compacted_turns: outcome.compactedTurns,
     retained_turns: outcome.retainedTurns,
+    ...(outcome.keptUnread === undefined ? {} : { kept_unread: true }),
     ...(outcome.handover === undefined ? {} : { handover: outcome.handover }),
   };
 }

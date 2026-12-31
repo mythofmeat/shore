@@ -234,6 +234,8 @@ describe("compact", () => {
     expect((await daemon.run(["compact"])).stdout).toBe("Compacted 30 turns and kept last 8 turns\n");
     expect((await daemon.run(["compact", "0", "--dry-run"])).stdout).toBe("Would compact 30 turns and keep last 8 turns\n");
     expect(compactText(PLAIN, { ...rotated(false), retained_turns: 0 } as never)).toBe("Compacted 30 turns and kept 0 turns\n");
+    expect(compactText(PLAIN, { ...rotated(false), retained_turns: 0, kept_unread: true } as never)).toBe("Compacted 30 turns and kept the unread reply\n");
+    expect(compactText(PLAIN, { ...rotated(true), retained_turns: 0, kept_unread: true } as never)).toBe("Would compact 30 turns and keep the unread reply\n");
   });
 
   test("on a terminal says who is being waited for, and not for a dry run or without a handover, which ask nobody", async () => {
