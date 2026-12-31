@@ -3,6 +3,7 @@ import type { SidecarProvider, SidecarRequest, StreamEvent, WireMessage } from "
 import { capRequestImages, countImageBlocks, isImageRejection, requestImageCapFor, stripImageBlocks, textOnlyReason } from "./image_support.ts";
 import { requestTexts } from "./images.ts";
 import { limitRequestMedia } from "./media_support.ts";
+import { watchedNative, type ToolPhase } from "../tools/execute.ts";
 
 export interface ImagePolicy {
   rejected: (request: SidecarRequest) => void;
@@ -28,41 +29,54 @@ export function withToolImages(provider: SidecarProvider, policy: ImagePolicy): 
     policy.warn(`${model} does not accept images; ${stripped.stripped} image(s) omitted from this request. Original images remain in conversation history.`);
     return { ...req, messages: stripped.messages };
   };
-  const stream = async function* (req: SidecarRequest, signal?: AbortSignal): AsyncIterable<StreamEvent> {
+  const askedAgain = async function* (
+    req: SidecarRequest,
+    signal: AbortSignal | undefined,
+    ask: (call: SidecarRequest) => AsyncIterable<StreamEvent>,
+    acted: () => boolean = () => false,
+  ): AsyncIterable<StreamEvent> {
     let visible = false;
     const call = project(req);
+    const pictured = countImageBlocks(call.messages) > 0;
     try {
-      for await (const event of provider.stream(call, signal)) {
-        if (event.type === "error" && !visible && countImageBlocks(call.messages) > 0 && isImageRejection(event.cause ?? { kind: "stream_errored", ...event })) {
+      for await (const event of ask(call)) {
+        if (event.type === "error" && !visible && !acted() && pictured && isImageRejection(event.cause ?? { kind: "stream_errored", ...event })) {
           throw event.cause ?? { kind: "stream_errored", ...event };
         }
         if (!["start", "ping", "provider_warning", "error"].includes(event.type)) visible = true;
         yield event;
       }
     } catch (error) {
-      if (visible || signal?.aborted || countImageBlocks(call.messages) === 0 || !isImageRejection(error)) throw error;
+      if (visible || acted() || signal?.aborted || !pictured || !isImageRejection(error)) throw error;
       refused = true;
       policy.rejected(req);
-      yield* provider.stream(project(req), signal);
+      yield* ask(project(req));
     }
   };
   const native = provider.streamWithTools?.bind(provider);
   return {
-    stream,
+    stream: (req, signal) => askedAgain(req, signal, (call) => provider.stream(call, signal)),
     generate: (req, signal) => provider.generate(project(req), signal),
     ...(native === undefined ? {} : {
       streamWithTools: (req, tools, signal, options) => {
         const originals = new Map<string, ContentBlock>();
-        return native(project(req), {
+        let acted = false;
+        const phase: ToolPhase = {
           ...tools,
           runTool: async (use) => {
+            acted = true;
             const result = await tools.runTool(use);
             if (result.type === "tool_result") originals.set(result.tool_use_id, result);
             const message: WireMessage = { role: "user", content: [result] };
             return project({ ...req, messages: [message] }).messages[0]?.content[0] ?? result;
           },
-          recordTurn: (role, blocks) => tools.recordTurn(role, blocks.map((block) => block.type === "tool_result" ? originals.get(block.tool_use_id) ?? block : block)),
-        }, signal, options);
+          recordTurn: (role, blocks) => {
+            acted = true;
+            return tools.recordTurn(role, blocks.map((block) => block.type === "tool_result" ? originals.get(block.tool_use_id) ?? block : block));
+          },
+          ...(tools.native === undefined ? {} : { native: watchedNative(tools.native, () => {}, () => { acted = true; }) }),
+        };
+        return askedAgain(req, signal, (call) => native(call, phase, signal, options), () => acted);
       },
     }),
   };

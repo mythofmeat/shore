@@ -189,4 +189,42 @@ describe("a provider's own tool loop", () => {
     expect(sent[1]).toBe(plain);
     expect(recorded).toEqual([[result, plain, { type: "text", text: "after" }]]);
   });
+
+  test("that refuses a picture is asked again without it, but not once a tool has run or a turn is kept", async () => {
+    const refusing = (first: (tools: ToolPhase) => AsyncIterable<StreamEvent>) => {
+      const asked: number[] = [];
+      const seen = { rejected: 0, warnings: 0 };
+      const provider: SidecarProvider = {
+        stream: () => events(),
+        generate: () => Promise.resolve(done),
+        streamWithTools: (req, tools) => {
+          asked.push(images(req));
+          return asked.length === 1 ? first(tools) : events({ type: "text", text: "a reply" });
+        },
+      };
+      const wrapped = withToolImages(provider, { rejected: () => { seen.rejected += 1; }, warn: () => { seen.warnings += 1; } });
+      const phase: ToolPhase = {
+        messages: [],
+        runTool: () => Promise.resolve({ type: "text", text: "noted" }),
+        recordTurn: () => {},
+        native: { shell: () => Promise.reject(new Error("no shell here")), begin: () => Promise.resolve({ refused: "not now" }) },
+      };
+      return { asked, seen, reply: () => collect(required(wrapped.streamWithTools?.bind(wrapped))(request(), phase)) };
+    };
+    const refusal = errorEvent("this model does not support image input", REFUSED);
+    for (const first of [() => events({ type: "start", model: "m" }, refusal), () => failing([{ type: "start", model: "m" }], REFUSED)]) {
+      const early = refusing(first);
+      expect(await early.reply()).toEqual([{ type: "start", model: "m" }, { type: "text", text: "a reply" }]);
+      expect([early.asked, early.seen]).toEqual([[1, 0], { rejected: 1, warnings: 1 }]);
+    }
+    const use = { id: "t1", name: "note", input: {} };
+    for (const act of [(tools: ToolPhase) => tools.runTool(use), (tools: ToolPhase) => tools.recordTurn("user", []), (tools: ToolPhase) => tools.native?.begin(use)]) {
+      const late = refusing(async function* (tools) {
+        await act(tools);
+        yield refusal;
+      });
+      expect(await late.reply()).toEqual([refusal]);
+      expect([late.asked, late.seen]).toEqual([[1], { rejected: 0, warnings: 0 }]);
+    }
+  });
 });

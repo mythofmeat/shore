@@ -18,7 +18,7 @@ import { applyIntermediateMessages, generationEngine, OrderedDelivery, runGenera
 import type { ImageUpload } from "../src/protocol/client.ts";
 import { AbortError } from "../src/llm/abort.ts";
 import { CACHE_VERSION, cachePath, writeCache } from "../src/llm/discovery.ts";
-import { readLearnedImageSupport } from "../src/llm/image_support.ts";
+import { countImageBlocks, readLearnedImageSupport } from "../src/llm/image_support.ts";
 import { sentPicturesDir } from "../src/storage/sent_pictures.ts";
 import { CharacterWorkspace } from "../src/tools/character_workspace.ts";
 import { sizedImage } from "./support/sized_image.ts";
@@ -1243,6 +1243,26 @@ describe("what a reply checks before it runs and leaves behind after", () => {
     });
     expect(run.error).toBe(NOT_SENT);
     expect(learned(run.dataDir)).toBe(false);
+  });
+
+  test("a model that turns a picture down while it has its tools is asked again without it, and its reply is kept", async () => {
+    const asked: number[] = [];
+    const sent: ServerMessage[] = [];
+    const run = await runTurn({
+      history: [], regen: false, events: [], tools: ["read"], pictures: [await lamp()], sent,
+      provider: {
+        stream: () => { throw new Error("a tool reply streams with its tools"); },
+        generate: () => { throw new Error("no turn here generates"); },
+        async *streamWithTools(request) {
+          asked.push(countImageBlocks(request.messages));
+          if (asked.length === 1) throw new Error("this model does not support image input");
+          yield* answered;
+        },
+      },
+    });
+    expect([run.error, asked, learned(run.dataDir)]).toEqual([undefined, [1, 0], false]);
+    expect(sent.flatMap((frame) => frame.type === "provider_warning" ? [frame.message] : [])).toEqual(["anthropic/claude-fixture does not accept images; 1 image(s) omitted from this request. Original images remain in conversation history."]);
+    expect((await readBack(run.dataDir)).map((message) => [message.role, message.images.length])).toEqual([["user", 1], ["assistant", 0]]);
   });
 
   test("a model that turns a picture down though its provider lists it as taking them is sent no other: the next one is refused before anything is kept, and a message without one says what the model takes", async () => {
