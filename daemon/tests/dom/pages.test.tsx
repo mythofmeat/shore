@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { afterAll, beforeEach, describe, expect, setSystemTime, spyOn, test } from "bun:test";
 
 import type { ReminderView, ProjectView, ThreadView } from "../../src/protocol/operations.ts";
 import type { Frame } from "../../src/browser/pages/Page.tsx";
@@ -7,13 +7,15 @@ import { useApp } from "./app.ts";
 import { acting, button, click, mount, type } from "./dom.ts";
 import { iconsIn } from "./icons.tsx";
 
+setSystemTime(new Date("2026-12-15T12:00:00.000Z"));
 const app = useApp();
+afterAll(() => { setSystemTime(); });
 const answer = (more: (request: Record<string, unknown>) => unknown = () => undefined) => {
   app.answer((request) => request["name"] === "switch_thread" ? { character: "ada", thread: (request["args"] as { name: string }).name, changed: false } : more(request));
 };
 beforeEach(() => { answer(); });
 const settle = async (ms = 5) => { await acting(() => Bun.sleep(ms)); };
-const YEAR = new Date().getFullYear();
+const YEAR = 2026;
 const AT = `${String(YEAR)}-03-04T15:30:00.000Z`;
 const day = (at: string) => new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short" }).format(Date.parse(at));
 const weekday = (at: string) => new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short" }).format(Date.parse(at));

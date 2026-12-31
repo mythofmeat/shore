@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
 
 import { ROOT } from "../src/cli/commands.ts";
 import { candidates } from "../src/cli/completion.ts";
@@ -12,7 +12,10 @@ const running: StandIn[] = [];
 const PLAIN: Screen = { coloured: false, decorated: false, width: 80 };
 const DRAWN: Screen = { coloured: false, decorated: true, width: 80 };
 
+beforeEach(() => { setSystemTime(new Date("2026-12-15T12:00:00Z")); });
+
 afterEach(async () => {
+  setSystemTime();
   await Promise.all(running.splice(0).map((daemon) => daemon.stop()));
 });
 
